@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Protocol, runtime_checkable
 
+from memassure.core.contracts.isolation import IsolationProof
 from memassure.core.domain.check import CheckResult
 
 
@@ -126,6 +127,19 @@ class ProviderPort(Protocol):
     def list_banks(self) -> List[MemoryBank]:
         """List memory banks. Empty when the provider has no banks."""
         ...
+
+    def isolation_proof(self, resource_id: str) -> IsolationProof:
+        """Prove, or refuse to prove, that *resource_id* is isolated.
+
+        The provider is the only thing that knows whether a resource is
+        a disposable test bank or a customer's production data. The
+        application layer never guesses from the resource's name
+        (MEMASSURE-AUD-002 F03).
+
+        A provider that cannot determine this returns a proof whose
+        state is ``NOT_VERIFIABLE``. It must not return a permissive
+        proof it cannot justify.
+        """
 
     def diagnose(self) -> ProviderHealth:
         """Explain why the provider is unhealthy."""

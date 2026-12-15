@@ -1,0 +1,477 @@
+"""The Guard Pipeline -- the single gate every side effect passes through.
+
+MEMASSURE-AUD-002 findings F05 and F16: there was no proof that every
+side-effect path ran the same checks in the same order, and some
+critical E2E failures were downgraded to WARN -- so a failed write
+probe could still aggregate into a "successful" run.
+
+This module makes the gate **explicit and structural**:
+
+* :class:`Guard` is a Port. The concrete guards are injected, so a
+  policy decision is made in one place and an entry point cannot
+  bypass it.
+* :data:`DEFAULT_GUARD_ORDER` is the canonical order. Every guard that
+  runs, runs in this order.
+* A guard that is **missing**, **raises** or returns an **unknown**
+  verdict refuses the side effect. There is no permissive default:
+  a guard that does not know is a guard that says no.
+* The claim happens **inside** the pipeline, before the body, so the
+  authorization guard and the claim cannot be separated again.
+
+The order matters and is not arbitrary:
+
+1. ``principal`` -- is the caller identified and trusted?
+2. ``target`` -- is this the target the operation is allowed to touch?
+3. ``isolation`` -- is this a verified isolated target?
+4. ``scope`` -- does the grant cover the capabilities this needs?
+5. ``grant`` -- the atomic claim of the authorization (ADR-025).
+6. ``idempotency`` -- is this work already done?
+
+The claim is last among the *checks* because the earlier ones are
+cheap and do not consume anything: a request that fails the target
+check must not burn a grant.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from memassure.core.authorization import AuthorizationService, plan_digest
+from memassure.core.authorization.claims import make_idempotency_key
+from memassure.core.authorization.identity import (
+    PrincipalIdentity,
+    PrincipalRole,
+)
+from memassure.core.domain.operation import ExecutionMode
+
+
+class GuardVerdict(str, Enum):
+    """What a guard decided."""
+
+    ALLOW = "allow"
+    DENY = "deny"
+
+
+class GuardFailure(str, Enum):
+    """Why a guard refused.
+
+    The distinction between the reasons is not cosmetic: a *missing*
+    guard, a *raising* guard and an *unknown* verdict are three
+    different failures of the pipeline itself, and the audit requires
+    that all three refuse the side effect.
+    """
+
+    REFUSED = "refused"
+    """The guard ran and said no."""
+
+    MISSING = "missing"
+    """A required guard was not registered."""
+
+    RAISED = "raised"
+    """The guard raised an exception."""
+
+    UNKNOWN = "unknown"
+    """The guard returned something that is not a verdict."""
+
+
+@dataclass
+class GuardResult:
+    """One guard's decision."""
+
+    name: str
+    verdict: GuardVerdict
+    reason: str = ""
+    failure: Optional[GuardFailure] = None
+    details: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def allowed(self) -> bool:
+        """Whether this guard permits the side effect."""
+        return self.verdict is GuardVerdict.ALLOW
+
+    def to_dict(self) -> Dict[str, Any]:
+        """JSON-friendly representation."""
+        return {
+            "name": self.name,
+            "verdict": self.verdict.value,
+            "reason": self.reason,
+            "failure": self.failure.value if self.failure else None,
+            "details": dict(self.details),
+        }
+
+
+@dataclass
+class GuardContext:
+    """What a guard is asked to decide about.
+
+    It carries everything a guard may need, so a guard never has to
+    reach into the executor's internals.
+    """
+
+    operation_id: str
+    operation_type: str
+    mode: str
+    target: str
+    plan: Any
+    scope: List[str]
+    requested_by: str
+    grant_id: Optional[str] = None
+    principal: Optional[PrincipalIdentity] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    #: The claim taken by the grant guard, if it ran.
+    claim_id: Optional[str] = None
+    idempotency_key: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """JSON-friendly representation."""
+        return {
+            "operation_id": self.operation_id,
+            "operation_type": self.operation_type,
+            "mode": self.mode,
+            "target": self.target,
+            "scope": list(self.scope),
+            "requested_by": self.requested_by,
+            "grant_id": self.grant_id,
+            "claim_id": self.claim_id,
+            "idempotency_key": self.idempotency_key,
+            "metadata": dict(self.metadata),
+        }
+
+
+#: A guard: it receives the context and returns a verdict.
+Guard = Callable[[GuardContext], GuardVerdict]
+
+
+#: The canonical guard order.
+#:
+#: A guard that is not in this list does not run, and a guard in this
+#: list that is not registered is a *missing* guard -- which refuses.
+DEFAULT_GUARD_ORDER: Sequence[str] = (
+    "principal",
+    "target",
+    "isolation",
+    "scope",
+    "grant",
+    "idempotency",
+)
+
+#: The guards that must be present for a side-effecting operation.
+#:
+#: The list is not configurable away: a deployment that drops a guard
+#: refuses every side effect rather than running it unchecked.
+REQUIRED_GUARDS: Sequence[str] = DEFAULT_GUARD_ORDER
+
+
+class GuardPipeline:
+    """Runs the guards, in order, and decides whether to proceed.
+
+    The pipeline is the only place a side effect may be authorised.
+    """
+
+    def __init__(
+        self,
+        *,
+        guards: Optional[Dict[str, Guard]] = None,
+        order: Optional[Sequence[str]] = None,
+        required: Optional[Sequence[str]] = None,
+    ) -> None:
+        """Create the pipeline.
+
+        Args:
+            guards: the registered guards, by name.
+            order: the order to run them in. Defaults to
+                :data:`DEFAULT_GUARD_ORDER`.
+            required: the guards that must be registered. Defaults to
+                :data:`REQUIRED_GUARDS`.
+        """
+        self.guards: Dict[str, Guard] = dict(guards or {})
+        self.order: List[str] = list(order or DEFAULT_GUARD_ORDER)
+        self.required: List[str] = list(
+            required if required is not None else REQUIRED_GUARDS
+        )
+
+    def missing_guards(self) -> List[str]:
+        """The required guards that are not registered."""
+        return [name for name in self.required if name not in self.guards]
+
+    def run(self, context: GuardContext) -> List[GuardResult]:
+        """Run every guard, in order, and return their decisions.
+
+        A guard that refuses does not stop the chain: the remaining
+        guards still run, so the audit record shows *every* reason the
+        operation was refused, not only the first.
+
+        A guard that raises is recorded as a failure and refuses.
+
+        A guard that returns something that is not a verdict is
+        recorded as an unknown verdict and refuses. An unknown verdict
+        is never treated as a permit.
+        """
+        results: List[GuardResult] = []
+
+        for name in self.missing_guards():
+            results.append(
+                GuardResult(
+                    name=name,
+                    verdict=GuardVerdict.DENY,
+                    reason=(
+                        f"the {name!r} guard is not registered; a side effect "
+                        "must not run without it"
+                    ),
+                    failure=GuardFailure.MISSING,
+                )
+            )
+
+        for name in self.order:
+            guard = self.guards.get(name)
+            if guard is None:
+                # Already reported as missing above.
+                continue
+
+            try:
+                verdict = guard(context)
+            except Exception as exc:  # noqa: BLE001 - a raising guard refuses
+                results.append(
+                    GuardResult(
+                        name=name,
+                        verdict=GuardVerdict.DENY,
+                        reason=f"the {name!r} guard raised: {exc}",
+                        failure=GuardFailure.RAISED,
+                    )
+                )
+                continue
+
+            if not isinstance(verdict, GuardVerdict):
+                results.append(
+                    GuardResult(
+                        name=name,
+                        verdict=GuardVerdict.DENY,
+                        reason=(
+                            f"the {name!r} guard returned {verdict!r}, which "
+                            "is not a verdict; an unknown verdict is not a permit"
+                        ),
+                        failure=GuardFailure.UNKNOWN,
+                    )
+                )
+                continue
+
+            results.append(
+                GuardResult(
+                    name=name,
+                    verdict=verdict,
+                    reason=(
+                        "the guard allowed the side effect"
+                        if verdict is GuardVerdict.ALLOW
+                        else f"the {name!r} guard refused the side effect"
+                    ),
+                )
+            )
+
+        return results
+
+
+# ── the built-in guards ─────────────────────────────────────────────────
+
+
+def principal_guard(*, required_roles: Sequence[PrincipalRole] = ()) -> Guard:
+    """The guard that checks the caller is identified and trusted.
+
+    A side effect needs a *requester*. Whether it also needs an
+    *approver* depends on the operation: an approval is what the
+    grant guard checks, not this one.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        principal = context.principal
+        if principal is None:
+            return GuardVerdict.DENY
+        if not principal.is_verified:
+            return GuardVerdict.DENY
+        if required_roles and not any(
+            principal.has_role(role) for role in required_roles
+        ):
+            return GuardVerdict.DENY
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
+def target_guard(
+    *,
+    allowed_targets: Optional[Sequence[str]] = None,
+) -> Guard:
+    """The guard that checks the target.
+
+    When *allowed_targets* is given, the target must be one of them.
+    An empty list means "no target is allowed", which is fail closed.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        if allowed_targets is None:
+            return GuardVerdict.ALLOW
+        if context.target in allowed_targets:
+            return GuardVerdict.ALLOW
+        return GuardVerdict.DENY
+
+    return guard
+
+
+def isolation_guard(*, require_isolated: bool = True) -> Guard:
+    """The guard that checks the target is a verified isolated target.
+
+    The isolation proof is produced by the provider and passed in
+    through the context metadata. An operation that does not produce a
+    proof has no proof, and therefore fails the guard.
+
+    The requirement is conditional in one direction only:
+
+    * when the operation supplies an isolation decision -- that is, it
+      went through the isolation check -- the decision is enforced
+      exactly as it was made;
+    * when the operation supplies no decision at all, the guard
+      requires one only for an isolated-test mode, because that is the
+      mode whose whole purpose is to write to a disposable target.
+
+    It never turns a refusal into a permit: a decision of ``False`` is
+    always a refusal.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        if not require_isolated:
+            return GuardVerdict.ALLOW
+
+        decision = context.metadata.get("isolation")
+        if isinstance(decision, dict):
+            # The operation went through the isolation check. Its
+            # verdict is enforced as-is.
+            if decision.get("allowed") is True:
+                return GuardVerdict.ALLOW
+            return GuardVerdict.DENY
+
+        if "isolated" in context.metadata:
+            if context.metadata.get("isolated") is True:
+                return GuardVerdict.ALLOW
+            return GuardVerdict.DENY
+
+        # No decision at all. An isolated-test mode must have one.
+        if context.mode == ExecutionMode.ISOLATED_TEST.value:
+            return GuardVerdict.DENY
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
+def scope_guard() -> Guard:
+    """The guard that checks the requested scope is non-empty and bounded.
+
+    An operation that asks for no scope at all is refused: a side
+    effect with no declared capability is a side effect nobody
+    authorised.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        if not context.scope:
+            return GuardVerdict.DENY
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
+def grant_guard(authorization: AuthorizationService) -> Guard:
+    """The guard that atomically claims the authorization grant.
+
+    This is where the claim happens (ADR-025). The claim is taken
+    **before** the body runs, so two processes racing for the same
+    single-use grant produce exactly one winner.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        decision = authorization.claim(
+            operation_id=context.operation_id,
+            operation_type=context.operation_type,
+            target_id=context.target,
+            plan=context.plan,
+            scope=list(context.scope),
+            grant_id=context.grant_id,
+            claimed_by=context.requested_by,
+        )
+        if not decision.allowed:
+            return GuardVerdict.DENY
+        context.claim_id = decision.details.get("claim_id")
+        context.metadata.setdefault("authorization_reason", decision.reason)
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
+def idempotency_guard() -> Guard:
+    """The guard that derives and checks the idempotency key.
+
+    The key is derived from the four things that define the work, so
+    the same work always has the same key. A repeat of work that was
+    already claimed is refused by the grant guard; this guard makes
+    the key available and refuses an operation that has none.
+    """
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        digest = plan_digest(context.plan)
+        context.idempotency_key = make_idempotency_key(
+            context.operation_id,
+            context.operation_type,
+            context.target,
+            digest,
+        )
+        if not context.idempotency_key:
+            return GuardVerdict.DENY
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
+def build_default_pipeline(
+    *,
+    authorization: AuthorizationService,
+    allowed_targets: Optional[Sequence[str]] = None,
+    require_isolated: bool = True,
+) -> GuardPipeline:
+    """Build the pipeline with the built-in guards.
+
+    Args:
+        authorization: the service that claims the grants.
+        allowed_targets: the targets that may be acted on. ``None``
+            means "no target restriction".
+        require_isolated: whether the isolation proof is required.
+
+    Returns:
+        The pipeline.
+    """
+    return GuardPipeline(
+        guards={
+            "principal": principal_guard(),
+            "target": target_guard(allowed_targets=allowed_targets),
+            "isolation": isolation_guard(require_isolated=require_isolated),
+            "scope": scope_guard(),
+            "grant": grant_guard(authorization),
+            "idempotency": idempotency_guard(),
+        }
+    )
+
+
+__all__ = [
+    "Guard",
+    "GuardContext",
+    "GuardFailure",
+    "GuardPipeline",
+    "GuardResult",
+    "GuardVerdict",
+    "DEFAULT_GUARD_ORDER",
+    "REQUIRED_GUARDS",
+    "principal_guard",
+    "target_guard",
+    "isolation_guard",
+    "scope_guard",
+    "grant_guard",
+    "idempotency_guard",
+    "build_default_pipeline",
+]

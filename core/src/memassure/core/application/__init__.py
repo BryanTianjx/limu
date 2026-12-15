@@ -138,6 +138,7 @@ class UseCaseContext:
         requested_by: str = "local-operator",
         provider_factory: Optional[Any] = None,
         operations_factory: Optional[Any] = None,
+        principal: Optional[Any] = None,
     ) -> None:
         """Create the context.
 
@@ -150,6 +151,8 @@ class UseCaseContext:
                 the provider must be built lazily.
             operations_factory: a callable returning the operations Port,
                 used when it must be built lazily.
+            principal: the verified principal on whose behalf the
+                operation runs. The principal guard checks it.
         """
         self.executor = executor
         self._provider = provider
@@ -157,6 +160,7 @@ class UseCaseContext:
         self.requested_by = requested_by
         self._provider_factory = provider_factory
         self._operations_factory = operations_factory
+        self.principal = principal
 
     @property
     def provider(self) -> ProviderPort:
