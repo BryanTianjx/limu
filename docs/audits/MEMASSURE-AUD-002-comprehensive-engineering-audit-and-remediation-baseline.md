@@ -504,20 +504,20 @@
 
 本轮将审计发现归并为 12 个可执行工作包。Issue 是整改追踪入口；本报告是统一基线，Issue 不应各自重新定义审计结论。
 
-| Task ID | Priority | Issue 标题 | 覆盖发现 | 主要交付 |
+| Task ID | Priority | GitHub Issue | 覆盖发现 | 主要交付 |
 |---|---|---|---|---|
-| AUD-002-001 | P0 | Authorization Trust Boundary & Principal Identity | F01 | 可信身份、审批提供者、SoD、负向测试 |
-| AUD-002-002 | P0 | Grant Lifecycle, Atomic Claim & Replay Protection | F02/F06/F07 | 原子 Claim、状态机、幂等、防并发重放 |
-| AUD-002-003 | P0 | E2E Isolation Proof & Production Target Guard | F03 | IsolationProof、生产目标排除、清理证据 |
-| AUD-002-004 | P0 | Credential Redaction Must Be Enforced at Every Level | F04 | 强制凭据脱敏、全入口输出测试 |
-| AUD-002-005 | P0 | Unified Execution Guard Pipeline | F05/F16 | 唯一副作用入口、Guard 顺序、失败关闭 |
-| AUD-002-006 | P1 | Evidence Integrity & Persistent Event Store | F11/F12/F13 | EventStore、Hash 语义、状态机、文件安全 |
-| AUD-002-007 | P1 | Enforce Ports-and-Adapters Dependency Rules | F09 | Port 重构、严格架构测试、依赖矩阵 |
-| AUD-002-008 | P1 | CLI / SDK / MCP Contract and Input Validation | F08/F10 | 可复现 Plan、严格 MCP Schema、契约一致性 |
-| AUD-002-009 | P1 | Hindsight Provider Error, Command and Capability Audit | F14 | 结构化错误、安全命令、Provider 边界 |
-| AUD-002-010 | P1 | Independent Distribution Packaging & Install Matrix | F15 | 五包构建安装矩阵、PEP 420 验证 |
-| AUD-002-011 | P1 | Remove Personal Runtime Data and Legacy Repository Artifacts | F18 | 个人数据隔离、旧资产清理、文档脚本修复 |
-| AUD-002-012 | P1 | CI/CD Release Gates and Product Capability Accuracy | F17/F19/F20 | CI 根因、Release Gates、版本指纹、能力状态 |
+| AUD-002-001 | P0 | [AUD-002-001](https://github.com/BryanTianjx/memassure/issues/1) — Authorization Trust Boundary & Principal Identity | F01 | 可信身份、审批提供者、SoD、负向测试 |
+| AUD-002-002 | P0 | [AUD-002-002](https://github.com/BryanTianjx/memassure/issues/2) — Grant Lifecycle, Atomic Claim & Replay Protection | F02/F06/F07 | 原子 Claim、状态机、幂等、防并发重放 |
+| AUD-002-003 | P0 | [AUD-002-003](https://github.com/BryanTianjx/memassure/issues/3) — E2E Isolation Proof & Production Target Guard | F03 | IsolationProof、生产目标排除、清理证据 |
+| AUD-002-004 | P0 | [AUD-002-004](https://github.com/BryanTianjx/memassure/issues/4) — Credential Redaction Must Be Enforced at Every Level | F04 | 强制凭据脱敏、全入口输出测试 |
+| AUD-002-005 | P0 | [AUD-002-005](https://github.com/BryanTianjx/memassure/issues/5) — Unified Execution Guard Pipeline | F05/F16 | 唯一副作用入口、Guard 顺序、失败关闭 |
+| AUD-002-006 | P1 | [AUD-002-006](https://github.com/BryanTianjx/memassure/issues/6) — Evidence Integrity & Persistent Event Store | F11/F12/F13 | EventStore、Hash 语义、状态机、文件安全 |
+| AUD-002-007 | P1 | [AUD-002-007](https://github.com/BryanTianjx/memassure/issues/7) — Enforce Ports-and-Adapters Dependency Rules | F09 | Port 重构、严格架构测试、依赖矩阵 |
+| AUD-002-008 | P1 | [AUD-002-008](https://github.com/BryanTianjx/memassure/issues/8) — CLI / SDK / MCP Contract and Input Validation | F08/F10 | 可复现 Plan、严格 MCP Schema、契约一致性 |
+| AUD-002-009 | P1 | [AUD-002-009](https://github.com/BryanTianjx/memassure/issues/9) — Hindsight Provider Error, Command and Capability Audit | F14 | 结构化错误、安全命令、Provider 边界 |
+| AUD-002-010 | P1 | [AUD-002-010](https://github.com/BryanTianjx/memassure/issues/10) — Independent Distribution Packaging & Install Matrix | F15 | 五包构建安装矩阵、PEP 420 验证 |
+| AUD-002-011 | P1 | [AUD-002-011](https://github.com/BryanTianjx/memassure/issues/11) — Remove Personal Runtime Data and Legacy Repository Artifacts | F18 | 个人数据隔离、旧资产清理、文档脚本修复 |
+| AUD-002-012 | P1 | [AUD-002-012](https://github.com/BryanTianjx/memassure/issues/12) — CI/CD Release Gates and Product Capability Accuracy | F17/F19/F20 | CI 根因、Release Gates、版本指纹、能力状态 |
 
 ### 5.1 依赖关系
 
