@@ -1,0 +1,323 @@
+"""Execution runtime -- preflight, plan, run, verify, record.
+
+SAD-001 §4 L4 names the stages: Preflight, Plan, Authorization
+Enforcement, Execution, Verification, Event Recording, Secret Access,
+Process Management.
+
+This module implements the *orchestration* of those stages. It is where
+the cross-cutting rules are applied in one place, so that every entry
+point gets the same sequence:
+
+1. preflight -- can this operation run at all here?
+2. plan -- compute what would change; produce a plan and its digest.
+3. authorize -- if the mode has side effects, validate the grant.
+4. execute -- run the body.
+5. verify -- turn the body's outcome into check results.
+6. record -- write the event and the evidence.
+
+The body is a callable the caller supplies. This module never imports a
+provider or a host: it only knows about the operation model, the
+authorization service, the policy and the evidence store.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional
+
+from memassure.core.authorization import (
+    AuthorizationDenied,
+    AuthorizationService,
+    plan_digest,
+)
+from memassure.core.contracts.store import EventStorePort
+from memassure.core.domain.check import CheckResult
+from memassure.core.domain.operation import ExecutionMode, OperationContext
+from memassure.core.evidence.store import EvidenceStore
+from memassure.core.policy import ExecutionPolicy, PolicyError
+
+#: A use-case body: receives the operation context, returns a result dict.
+OperationBody = Callable[[OperationContext], Dict[str, Any]]
+
+
+@dataclass
+class ExecutionOutcome:
+    """The result of running one operation."""
+
+    context: OperationContext
+    result: Dict[str, Any] = field(default_factory=dict)
+    checks: List[Dict[str, Any]] = field(default_factory=list)
+    evidence_ids: List[str] = field(default_factory=list)
+    refused: bool = False
+    error: str = ""
+
+    @property
+    def results(self) -> List[CheckResult]:
+        """The check results produced by the operation."""
+        return [
+            CheckResult.coerce(c.get("result")) for c in self.checks if "result" in c
+        ]
+
+    def to_dict(self) -> Dict[str, Any]:
+        """JSON-friendly representation."""
+        return {
+            "operation": self.context.to_dict(),
+            "result": dict(self.result),
+            "checks": list(self.checks),
+            "evidence_ids": list(self.evidence_ids),
+            "refused": self.refused,
+            "error": self.error,
+        }
+
+
+class Executor:
+    """Runs operations under the shared policy, authorization and evidence rules."""
+
+    def __init__(
+        self,
+        *,
+        authorization: AuthorizationService,
+        evidence: EvidenceStore,
+        policy: Optional[ExecutionPolicy] = None,
+        events: Optional[EventStorePort] = None,
+    ) -> None:
+        """Create the executor."""
+        self.authorization = authorization
+        self.evidence = evidence
+        self.policy = policy or ExecutionPolicy()
+        self.events = events
+
+    def run(
+        self,
+        *,
+        operation_type: str,
+        mode: ExecutionMode,
+        target: str,
+        body: OperationBody,
+        requested_by: str = "unknown",
+        plan: Optional[Any] = None,
+        scope: Optional[List[str]] = None,
+        grant_id: Optional[str] = None,
+        preconditions: Optional[List[str]] = None,
+        evidence_type: str = "execution",
+        subject: Optional[str] = None,
+    ) -> ExecutionOutcome:
+        """Run one operation end to end.
+
+        Args:
+            operation_type: what kind of operation this is.
+            mode: the execution mode.
+            target: what the operation acts on.
+            body: the callable that does the work.
+            requested_by: the principal asking for it.
+            plan: the plan this operation would execute; bound into the
+                authorization check.
+            scope: the capabilities this operation needs.
+            grant_id: the authorization grant to use, if any.
+            preconditions: human-readable preconditions for the record.
+            evidence_type: the evidence class to file under.
+            subject: the evidence subject; defaults to *target*.
+
+        Returns:
+            The outcome. A refusal is returned, not raised, so that the
+            caller can render it as evidence and exit with the REFUSED
+            code rather than crashing.
+        """
+        context = OperationContext(
+            operation_type=operation_type,
+            mode=mode,
+            target=target,
+            requested_by=requested_by,
+            preconditions=list(preconditions or []),
+        )
+
+        # ── 1. preflight ──────────────────────────────────────────────
+        try:
+            self.policy.validate_mode(mode)
+        except PolicyError as exc:
+            context.mark_failed(result_ref="preflight")
+            self._record_event(context, "preflight_blocked", {"reason": str(exc)})
+            return ExecutionOutcome(
+                context=context,
+                refused=True,
+                error=str(exc),
+                checks=[{"name": "preflight", "result": CheckResult.FAIL.value,
+                         "detail": str(exc)}],
+            )
+
+        # ── 2. plan ───────────────────────────────────────────────────
+        effective_plan = plan if plan is not None else {"operation": operation_type,
+                                                        "target": target}
+        digest = plan_digest(effective_plan)
+        context.plan_digest = digest
+        if mode is ExecutionMode.PLAN:
+            context.mark_planned()
+            self._record_event(context, "planned", {"plan_digest": digest})
+
+        # ── 3. authorize ──────────────────────────────────────────────
+        if self.policy.requires_grant(mode):
+            decision = self.authorization.validate(
+                operation_id=context.operation_id,
+                operation_type=operation_type,
+                target_id=target,
+                plan=effective_plan,
+                scope=list(scope or []),
+                grant_id=grant_id,
+            )
+            if not decision.allowed:
+                context.mark_awaiting_authorization()
+                context.authorization_ref = decision.grant_id
+                self._record_event(context, "authorization_denied",
+                                   decision.to_dict())
+                ev = self.evidence.build(
+                    operation_id=context.operation_id,
+                    evidence_type="authorization",
+                    subject=subject or target,
+                    status=CheckResult.FAIL,
+                    payload={
+                        "decision": decision.to_dict(),
+                        "operation_type": operation_type,
+                        "mode": mode.value,
+                    },
+                )
+                path = self.evidence.write(ev)
+                context.add_evidence(ev.evidence_id)
+                context.mark_failed(result_ref=str(path))
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error=decision.reason,
+                    checks=[{
+                        "name": "authorization",
+                        "result": CheckResult.FAIL.value,
+                        "detail": decision.reason,
+                    }],
+                    evidence_ids=list(context.evidence_refs),
+                )
+            context.authorization_ref = decision.grant_id
+
+        # ── 4. execute ────────────────────────────────────────────────
+        context.mark_running()
+        self._record_event(context, "started", {})
+        try:
+            result = body(context) or {}
+        except AuthorizationDenied as exc:
+            context.mark_failed(result_ref="authorization")
+            self._record_event(context, "authorization_denied", {"reason": str(exc)})
+            return ExecutionOutcome(
+                context=context,
+                refused=True,
+                error=str(exc),
+                checks=[{"name": "authorization", "result": CheckResult.FAIL.value,
+                         "detail": str(exc)}],
+            )
+        except Exception as exc:  # noqa: BLE001 - the boundary must not leak
+            context.mark_failed(result_ref="exception")
+            self._record_event(context, "failed", {"error": str(exc)})
+            ev = self.evidence.build(
+                operation_id=context.operation_id,
+                evidence_type=evidence_type,
+                subject=subject or target,
+                status=CheckResult.FAIL,
+                payload={"error": str(exc), "operation_type": operation_type},
+            )
+            path = self.evidence.write(ev)
+            context.add_evidence(ev.evidence_id)
+            return ExecutionOutcome(
+                context=context,
+                error=str(exc),
+                checks=[{"name": "execution", "result": CheckResult.FAIL.value,
+                         "detail": str(exc)}],
+                evidence_ids=list(context.evidence_refs),
+            )
+
+        # ── 5. verify ────────────────────────────────────────────────
+        checks = list(result.get("checks", []))
+        verdict_error = ""
+        for check in checks:
+            if "result" in check:
+                # An unknown verdict is a schema error, not a silent PASS
+                # (NEG-013). It is recorded as a failure of the check,
+                # not raised out of the executor: the operation itself
+                # completed, and the caller deserves a result that says
+                # what went wrong.
+                try:
+                    CheckResult.coerce(check["result"])
+                except ValueError as exc:
+                    verdict_error = str(exc)
+                    check["result"] = CheckResult.FAIL.value
+                    check["detail"] = (
+                        f"{check.get('detail', '')} | {verdict_error}".strip(" |")
+                    )
+
+        # ── 6. record ────────────────────────────────────────────────
+        overall = _worst(checks)
+        if verdict_error:
+            overall = CheckResult.FAIL
+        ev = self.evidence.build(
+            operation_id=context.operation_id,
+            evidence_type=evidence_type,
+            subject=subject or target,
+            status=overall,
+            payload={
+                "operation_type": operation_type,
+                "mode": mode.value,
+                "checks": checks,
+                "result": result.get("summary", {}),
+                "plan_digest": digest,
+            },
+            source={"engine": "memassure-core"},
+        )
+        path = self.evidence.write(ev)
+        context.add_evidence(ev.evidence_id)
+
+        if overall is CheckResult.FAIL:
+            # The operation ran, but a check failed. The distinction
+            # matters: the *status* says the work did not succeed, while
+            # the check list says which check failed (NEG-010).
+            context.mark_failed(result_ref=str(path))
+        else:
+            context.mark_succeeded(result_ref=str(path))
+
+        # A consumed grant cannot be replayed (NEG-008).
+        if context.authorization_ref:
+            try:
+                self.authorization.consume(context.authorization_ref)
+            except AuthorizationDenied:
+                pass
+
+        self._record_event(context, "completed", {"status": context.status.value})
+        return ExecutionOutcome(
+            context=context,
+            result=result,
+            checks=checks,
+            evidence_ids=list(context.evidence_refs),
+        )
+
+    def _record_event(self, context: OperationContext, event: str,
+                      payload: Dict[str, Any]) -> None:
+        if self.events is None:
+            return
+        self.events.append({
+            "event": event,
+            "operation_id": context.operation_id,
+            "operation_type": context.operation_type,
+            "mode": context.mode.value,
+            "target": context.target,
+            "status": context.status.value,
+            **payload,
+        })
+
+
+def _worst(checks: List[Dict[str, Any]]) -> CheckResult:
+    """Reduce check dicts to one verdict.
+
+    An empty check list means nothing was verified, which is
+    ``NOT_CHECKED`` rather than ``PASS``.
+    """
+    results = [CheckResult.coerce(c["result"]) for c in checks if "result" in c]
+    if not results:
+        return CheckResult.NOT_CHECKED
+    return max(results, key=lambda r: r.severity)
+
+
+__all__ = ["Executor", "ExecutionOutcome", "OperationBody"]

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memassure-cli"
+version = "0.1.0"
+description = "MemAssure command line interface"
+requires-python = ">=3.12"
+dependencies = [
+    "memassure-core",
+    "typer>=0.12",
+    "click>=8.1",
+]
+
+[project.scripts]
+memassure = "memassure.apps.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true

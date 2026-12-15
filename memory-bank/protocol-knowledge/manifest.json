@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "version": 1,
+  "bank_id": "protocol-knowledge",
+  "name": "Protocol Knowledge",
+  "purpose": "protocol_knowledge_engineering",
+  "description": "",
+  "mission": "记录跨协议的通用标准知识：消息结构、编解码抽象、状态机与一致性要求。",
+  "ownership": {
+    "type": "shared",
+    "project_id": "protocol-knowledge"
+  },
+  "scope": [
+    "Cross-protocol abstractions: framing, presence flags, endianness",
+    "State machine boundaries between codec and protocol layers",
+    "Traceability rules from spec clause to generated code"
+  ],
+  "exclusions": [
+    "API keys, tokens, passwords and other credentials",
+    "Personal identifiers or unrelated personal history",
+    "Unverified assumptions presented as facts",
+    "Transient logs with no expected reuse value",
+    "Project-specific protocol implementation details"
+  ],
+  "template": "seed.md",
+  "tags": [
+    "seed",
+    "protocol",
+    "knowledge"
+  ],
+  "provisioning": {
+    "bank_policy": "ensure_present",
+    "seed": {
+      "enabled": true,
+      "source": "seed.md",
+      "mode": "once_per_seed_revision"
+    }
+  },
+  "recording_policy": {
+    "require_source_and_date": true,
+    "require_verification_status": true,
+    "separate_facts_from_hypotheses": true,
+    "prefer_updates_over_duplicate_entries": true
+  }
+}

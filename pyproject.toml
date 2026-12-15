@@ -1,0 +1,32 @@
+
+[project]
+name = "memassure-workspace"
+version = "0.1.0"
+description = "MemAssure workspace root"
+requires-python = ">=3.12"
+dependencies = [
+    "memassure-core",
+    "memassure-cli",
+    "memassure-provider-hindsight",
+    "memassure",
+    "memassure-mcp",
+]
+
+[tool.uv.workspace]
+members = [
+    "core",
+    "apps/cli",
+    "providers/hindsight",
+    "interfaces/sdk-python",
+    "interfaces/mcp-server",
+]
+
+[tool.uv.sources]
+memassure-core = { workspace = true }
+memassure-cli = { workspace = true }
+memassure-provider-hindsight = { workspace = true }
+memassure = { workspace = true }
+memassure-mcp = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.5"]

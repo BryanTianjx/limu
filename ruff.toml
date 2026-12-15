@@ -1,0 +1,46 @@
+# Ruff configuration for MemAssure.
+#
+# The rule set is pinned deliberately. Ruff's default rule set grows
+# between releases, so a bare `ruff check` produces a different number of
+# findings every time the dependency is refreshed -- mostly typing
+# modernisation noise. That makes a lint gate meaningless: it fails on
+# pre-existing style and nobody can tell whether a change introduced a
+# *new* defect.
+#
+# The rule set below is pinned deliberately:
+#   * F      -- real correctness problems (unused names, undefined names,
+#               f-strings without placeholders). Always on.
+#   * E9     -- the pycodestyle errors that catch genuine mistakes.
+#   * B      -- bugbear: real footguns.
+#
+# Deliberately NOT enabled:
+#   * UP (pyupgrade) -- the `typing` spellings (Dict, Optional, List) are
+#     used throughout the codebase on purpose; converting them is churn.
+#   * E7 -- the compact one-line style used in the ops layer.
+#   * SIM -- the explicit try/except/pass documents what is tolerated.
+#   * B008 -- `typer.Option(...)` in a default argument is the documented
+#     Typer idiom, not a defect.
+#   * PLW1510 -- the ops layer inspects returncode and raises a domain
+#     error with context, which is more informative than a raised
+#     exception.
+#
+# When a new rule set is adopted, raise the bar in one commit with the
+# mechanical fixes alongside it, not gradually while features are in flight.
+
+target-version = "py312"
+
+[lint]
+select = ["F", "E9", "B"]
+ignore = [
+    # Typer's documented idiom: the default value IS the Option declaration.
+    "B008",
+    # The ops layer inspects returncode and raises a domain error with
+    # context; `check=True` would lose that message.
+    "PLW1510",
+    # Deliberate: the client adapter reports a verbatim probe error.
+    "BLE001",
+]
+
+[lint.per-file-ignores]
+# Test modules import helpers to assert they are importable.
+"tests/*" = ["F401"]

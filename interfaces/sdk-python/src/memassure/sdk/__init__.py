@@ -1,0 +1,269 @@
+"""The MemAssure Python SDK.
+
+This is the fourth entry point (after the CLI, the MCP server and a host
+Plugin). It exists to satisfy FR-SDK-002: *SDK calls the stable
+Application API / Use Cases*, and FR-SDK-003: *the SDK does not bypass
+the authorization and execution model*.
+
+Both properties hold by construction: the SDK is a thin wrapper around
+the same use cases the CLI calls, through the same executor, with the
+same policy and the same evidence store. It contains no business rule
+of its own -- if it did, it would be a second implementation (NEG-021).
+
+The SDK is also the reference for what "the stable Application API"
+means. Anything an SDK caller can do here is something the MCP server
+and the CLI can do too.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from memassure.core.application import UseCaseContext, UseCaseResult
+from memassure.core.application.backup import create_backup, test_restore, verify_backup
+from memassure.core.application.deployment import plan_deployment
+from memassure.core.application.doctor import doctor
+from memassure.core.application.hosts import available_hosts, discover_host
+from memassure.core.application.integration import (
+    run_memory_e2e_test,
+    validate_agent_connection,
+)
+from memassure.core.application.provider import (
+    diagnose_provider,
+    inspect_environment,
+    inspect_memory_banks,
+    inspect_provider,
+)
+from memassure.core.application.report import build_report, render_markdown
+from memassure.core.authorization import AuthorizationService
+from memassure.core.authorization.store import AuthorizationStore
+from memassure.core.evidence import EvidenceStore
+from memassure.core.execution import Executor
+
+
+class MemAssure:
+    """The stable Application API.
+
+    Example:
+        >>> client = MemAssure()
+        >>> result = client.inspect_provider()
+        >>> result.exit_code
+        <ExitCode.SUCCESS: 0>
+    """
+
+    def __init__(
+        self,
+        *,
+        mode: str = "basic",
+        requested_by: str = "sdk-caller",
+        provider_factory: Optional[Any] = None,
+        operations_factory: Optional[Any] = None,
+        authorization: Optional[AuthorizationService] = None,
+        evidence: Optional[EvidenceStore] = None,
+    ) -> None:
+        """Create the client.
+
+        Args:
+            mode: the deployment profile.
+            requested_by: the principal on whose behalf operations run.
+            provider_factory: override the provider construction.
+            operations_factory: override the operations construction.
+            authorization: override the authorization service.
+            evidence: override the evidence store.
+        """
+        self.mode = mode
+        self.requested_by = requested_by
+        self.authorization = authorization or AuthorizationService(
+            store=AuthorizationStore()
+        )
+        self.evidence = evidence or EvidenceStore()
+        self.executor = Executor(
+            authorization=self.authorization, evidence=self.evidence
+        )
+
+        def default_provider_factory() -> Any:
+            from memassure.providers.hindsight.adapter import HindsightProvider
+
+            return HindsightProvider(mode=mode)
+
+        def default_operations_factory() -> Any:
+            from memassure.providers.hindsight.operations import HindsightOperations
+
+            return HindsightOperations(mode=mode)
+
+        # The hosts are registered by the provider distribution; the
+        # SDK only asks the registry. Importing the provider's host
+        # module is the composition step, and it is optional.
+        try:
+            from memassure.providers.hindsight import hosts as _hosts  # noqa: F401
+        except Exception:  # noqa: BLE001 - the provider may not be installed
+            pass
+
+        self._context = UseCaseContext(
+            executor=self.executor,
+            provider_factory=provider_factory or default_provider_factory,
+            operations_factory=operations_factory or default_operations_factory,
+            requested_by=requested_by,
+        )
+
+    # ── read-only inspections ────────────────────────────────────────────
+    def doctor(self) -> UseCaseResult:
+        """Check the local prerequisites."""
+        return doctor(self._context)
+
+    def inspect_environment(self, *, check_llm: bool = False) -> UseCaseResult:
+        """Inspect the provider deployment's environment."""
+        return inspect_environment(self._context, check_llm=check_llm)
+
+    def inspect_provider(self, *, check_llm: bool = False) -> UseCaseResult:
+        """Inspect the provider's identity, health and configuration."""
+        return inspect_provider(self._context, check_llm=check_llm)
+
+    def diagnose_provider(
+        self, *, status_code: Optional[int] = None
+    ) -> UseCaseResult:
+        """Explain a provider failure."""
+        return diagnose_provider(self._context, status_code=status_code)
+
+    def inspect_memory_banks(self) -> UseCaseResult:
+        """List the provider's memory banks."""
+        return inspect_memory_banks(self._context)
+
+    def validate_agent_connection(self, *, host: str = "hermes") -> UseCaseResult:
+        """Check how an agent host is wired to the provider."""
+        return validate_agent_connection(self._context, host=host)
+
+    def verify_backup(self, *, target: Optional[str] = None) -> UseCaseResult:
+        """Verify backup integrity (not restorability)."""
+        return verify_backup(self._context, target=target, mode=self.mode)
+
+    # ── controlled side effects ──────────────────────────────────────────
+    def run_memory_e2e_test(
+        self,
+        *,
+        bank_id: str,
+        host: str = "hermes",
+        write_probe: bool = True,
+        cleanup: bool = True,
+        grant_id: Optional[str] = None,
+    ) -> UseCaseResult:
+        """Run an isolated end-to-end memory write/read/cleanup cycle."""
+        return run_memory_e2e_test(
+            self._context,
+            bank_id=bank_id,
+            host=host,
+            write_probe=write_probe,
+            cleanup=cleanup,
+            grant_id=grant_id,
+        )
+
+    def create_backup(
+        self, *, label: Optional[str] = None, grant_id: Optional[str] = None
+    ) -> UseCaseResult:
+        """Create a backup. Requires an authorization grant."""
+        return create_backup(
+            self._context, label=label, mode=self.mode, grant_id=grant_id
+        )
+
+    def test_restore(
+        self, *, target: str, grant_id: Optional[str] = None
+    ) -> UseCaseResult:
+        """Prove a backup can be restored, in an isolated target."""
+        return test_restore(
+            self._context, target=target, mode=self.mode, grant_id=grant_id
+        )
+
+    def plan_deployment(
+        self, *, plan_only: bool = True, grant_id: Optional[str] = None
+    ) -> UseCaseResult:
+        """Plan or apply a provider deployment."""
+        return plan_deployment(
+            self._context,
+            mode=self.mode,
+            plan_only=plan_only,
+            grant_id=grant_id,
+        )
+
+    # ── authorization ─────────────────────────────────────────────────────
+    def request_authorization(
+        self,
+        *,
+        operation_type: str,
+        target: str,
+        scope: List[str],
+        plan: Any,
+        requested_by: Optional[str] = None,
+        justification: str = "",
+    ) -> Dict[str, Any]:
+        """Request an authorization. This does not grant anything."""
+        from memassure.core.domain.operation import new_operation_id
+
+        request = self.authorization.request(
+            operation_id=new_operation_id(),
+            operation_type=operation_type,
+            target_id=target,
+            allowed_scope=list(scope),
+            plan=plan,
+            requested_by=requested_by or self.requested_by,
+            justification=justification,
+        )
+        store = AuthorizationStore()
+        store.save_request(request)
+        return request.to_dict()
+
+    def approve_authorization(
+        self,
+        request_id: str,
+        *,
+        approved_by: str,
+        expires_in_seconds: Optional[int] = 3600,
+        max_uses: int = 1,
+    ) -> Dict[str, Any]:
+        """Approve a request and issue a grant.
+
+        Raises:
+            AuthorizationDenied: when the approver is not trusted or is
+                the requester.
+        """
+        grant = self.authorization.approve(
+            request_id,
+            approved_by=approved_by,
+            approval_source="sdk",
+            expires_in_seconds=expires_in_seconds,
+            max_uses=max_uses,
+        )
+        AuthorizationStore().save_grant(grant)
+        return grant.to_dict()
+
+    # ── reporting ────────────────────────────────────────────────────────
+    def generate_report(
+        self, *, operation_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Generate a report from the evidence that already exists.
+
+        This never runs a check of its own (NEG-022).
+        """
+        from memassure.core.domain.compatibility import VersionFingerprint
+
+        return build_report(
+            evidence_store=self.evidence,
+            operation_id=operation_id,
+            fingerprint=VersionFingerprint(contract_version="1.0"),
+        )
+
+    def render_report(self, report: Dict[str, Any]) -> str:
+        """Render a report as Markdown."""
+        return render_markdown(report)
+
+    # ── hosts ────────────────────────────────────────────────────────────
+    @staticmethod
+    def hosts() -> List[str]:
+        """The agent hosts this installation knows about."""
+        return available_hosts()
+
+    @staticmethod
+    def host_info(host: str) -> Dict[str, Any]:
+        """Discover one agent host."""
+        return discover_host(host).discover().to_dict()
+
+
+__all__ = ["MemAssure"]
