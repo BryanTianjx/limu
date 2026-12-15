@@ -35,13 +35,13 @@ denied, never as a success (NEG-009).
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from memassure.core.contracts.authorization import make_idempotency_key
+from memassure.core.contracts.operation import plan_digest
 from memassure.core.contracts.store import EventStorePort
 
 from .claims import (
@@ -49,7 +49,6 @@ from .claims import (
     GrantClaim,
     GrantState,
     IllegalGrantTransition,
-    make_idempotency_key,
 )
 from .identity import (
     IdentityError,
@@ -77,24 +76,6 @@ class AuthorizationDenied(AuthorizationError):
     Kept distinct from :class:`AuthorizationError` so the CLI can map it
     to the REFUSED exit code (3) rather than the FAILURE code (1).
     """
-
-
-def plan_digest(plan: Any) -> str:
-    """Compute a stable digest of a plan.
-
-    The digest binds an approval to the exact plan that was reviewed. Any
-    change to the plan -- added step, changed target, altered parameter --
-    produces a different digest and therefore invalidates the grant
-    (NEG-006).
-
-    Args:
-        plan: any JSON-serialisable structure describing the change.
-
-    Returns:
-        The hex SHA-256 of the plan's canonical form.
-    """
-    canonical = json.dumps(plan, sort_keys=True, ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _now_ts() -> float:

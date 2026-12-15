@@ -24,18 +24,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from memassure.core.authorization import (
-    AuthorizationDenied,
-    AuthorizationService,
-    plan_digest,
-)
+from memassure.core.authorization import AuthorizationDenied
 from memassure.core.authorization.identity import PrincipalIdentity
+from memassure.core.contracts.authorization import AuthorizationPort
+from memassure.core.contracts.operation import plan_digest
+from memassure.core.contracts.policy import PolicyPort
 from memassure.core.contracts.store import EventStorePort
+from memassure.core.policy import ExecutionPolicy, PolicyError
+from memassure.core.contracts.evidence import EvidencePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
-from memassure.core.evidence.store import EvidenceStore
 from memassure.core.execution.guards import GuardContext, GuardPipeline
-from memassure.core.policy import ExecutionPolicy, PolicyError
 
 #: A use-case body: receives the operation context, returns a result dict.
 OperationBody = Callable[[OperationContext], Dict[str, Any]]
@@ -71,7 +70,7 @@ class ExecutionOutcome:
         }
 
 
-def _default_guards(authorization: AuthorizationService) -> Dict[str, Any]:
+def _default_guards(authorization: AuthorizationPort) -> Dict[str, Any]:
     """The guards the executor uses when none are injected.
 
     The isolation guard is present but *conditional*: it requires the
@@ -100,19 +99,20 @@ class Executor:
     def __init__(
         self,
         *,
-        authorization: AuthorizationService,
-        evidence: EvidenceStore,
-        policy: Optional[ExecutionPolicy] = None,
+        authorization: AuthorizationPort,
+        evidence: EvidencePort,
+        policy: Optional[PolicyPort] = None,
         events: Optional[EventStorePort] = None,
         guards: Optional[GuardPipeline] = None,
     ) -> None:
         """Create the executor.
 
         Args:
-            authorization: the service that claims the grants.
-            evidence: where the evidence is filed.
-            policy: the execution policy.
-            events: the optional event store.
+            authorization: the authorization port. The concrete service
+                satisfies it structurally; a test may inject a stub.
+            evidence: the evidence port.
+            policy: the policy port.
+            events: the optional event store port.
             guards: the Guard Pipeline. When it is not given, the
                 default pipeline is built over *authorization*, so the
                 executor always has one and the body can never run
