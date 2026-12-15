@@ -40,7 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from types import MappingProxyType
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from memassure.core.contracts.authorization import AuthorizationPort, make_idempotency_key
 from memassure.core.contracts.operation import plan_digest
@@ -208,7 +209,27 @@ class GuardPipeline:
     """Runs the guards, in order, and decides whether to proceed.
 
     The pipeline is the only place a side effect may be authorised.
+
+    REV-004-003: the pipeline's state is language-level immutable after
+    construction. ``_guards`` is a ``MappingProxyType``, ``_order`` a
+    ``tuple``, ``_required`` a ``frozenset`` and ``_guard_identities`` a
+    ``MappingProxyType`` -- none of them can be mutated in place. The
+    ``__slots__`` and the post-construction lock on ``__setattr__``
+    prevent the attributes from being rebound, so ``pipeline._guards =
+    {}`` and ``pipeline._order = []`` both raise instead of taking
+    effect. The Executor-side cross-check remains as defence in depth
+    (a pipeline that escapes the class entirely cannot exist here),
+    but it is no longer the only thing standing between an attacker and
+    a bypass.
     """
+
+    __slots__ = (
+        "_guards",
+        "_order",
+        "_required",
+        "_guard_identities",
+        "_locked",
+    )
 
     def __init__(
         self,
@@ -232,25 +253,29 @@ class GuardPipeline:
             ValueError: when a required guard is not registered, or when
                 a required guard is not present in the execution order.
         """
-        self._guards: Dict[str, Guard] = dict(guards or {})
-        self._order: List[str] = list(order or DEFAULT_GUARD_ORDER)
-        # The canonical required set cannot be reduced; a caller may only
-        # add guards to it. Stored as a private frozenset so external code
-        # cannot shrink the required guard set after construction
-        # (REV-003-P0-002 / REV-004-003).
-        self._required: frozenset[str] = frozenset(_REQUIRED_GUARDS_CANONICAL)
+        # Build mutable copies while the pipeline is still unlocked.
+        # The required set cannot be reduced; a caller may only add
+        # guards to it. Frozen before the lock, so external code cannot
+        # shrink it after construction (REV-003-P0-002 / REV-004-003).
+        mutable_guards: Dict[str, Guard] = dict(guards or {})
+        mutable_order: List[str] = list(order or DEFAULT_GUARD_ORDER)
+        mutable_required: FrozenSet[str] = frozenset(_REQUIRED_GUARDS_CANONICAL)
         if required is not None:
-            self._required = self._required | frozenset(required)
-
-        # Capture the identity (id()) of every trusted guard function at
-        # construction time. The Executor cross-checks these at run time,
-        # so a replaced guard implementation cannot masquerade as the
-        # trusted one (REV-004-001).
-        self._guard_identities: Dict[str, int] = {
+            mutable_required = mutable_required | frozenset(required)
+        mutable_identities: Dict[str, int] = {
             name: id(guard)
-            for name, guard in self._guards.items()
-            if name in self._required
+            for name, guard in mutable_guards.items()
+            if name in mutable_required
         }
+
+        # Publish as immutable containers, then lock the instance. The
+        # lock is the last statement of __init__.
+        self._guards: Mapping[str, Guard] = MappingProxyType(mutable_guards)
+        self._order: Tuple[str, ...] = tuple(mutable_order)
+        self._required: FrozenSet[str] = mutable_required
+        self._guard_identities: Mapping[str, int] = MappingProxyType(
+            mutable_identities
+        )
 
         missing = [
             name for name in _REQUIRED_GUARDS_CANONICAL if name not in self._guards
@@ -269,30 +294,56 @@ class GuardPipeline:
                 + ", ".join(repr(m) for m in not_in_order)
             )
 
-    @property
-    def guards(self) -> Dict[str, Guard]:
-        """A copy of the registered guards; external mutation is ignored."""
-        return dict(self._guards)
+        # Lock: after this, no attribute of the pipeline can be rebound.
+        # The constructors above used the unlocked slot; anything later
+        # is rejected (REV-004-003).
+        object.__setattr__(self, "_locked", True)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Reject any rebinding of the pipeline's state.
+
+        The pipeline's configuration is fixed at construction time:
+        the guard set, the execution order and the required set are
+        security decisions, not mutable runtime state (REV-004-003).
+        Construction must go through ``object.__setattr__`` or the
+        values would be rejected too.
+        """
+        if getattr(self, "_locked", False) and name in self.__slots__:
+            raise AttributeError(
+                f"GuardPipeline.{name} is immutable after construction; "
+                "build a new GuardPipeline instead of mutating this one"
+            )
+        object.__setattr__(self, name, value)
 
     @property
-    def order(self) -> List[str]:
-        """A copy of the execution order; external mutation is ignored."""
-        return list(self._order)
+    def guards(self) -> Mapping[str, Guard]:
+        """The registered guards, as a read-only view.
+
+        The mapping proxy cannot be mutated in place; a caller that wants
+        a mutable copy can ``dict(...)`` it. The pipeline itself is
+        locked after construction (REV-004-003).
+        """
+        return self._guards
 
     @property
-    def required(self) -> frozenset[str]:
+    def order(self) -> Tuple[str, ...]:
+        """The execution order, as a tuple (immutable)."""
+        return self._order
+
+    @property
+    def required(self) -> FrozenSet[str]:
         """The immutable required guard set."""
         return self._required
 
     @property
-    def guard_identities(self) -> Dict[str, int]:
-        """A copy of the trusted guard identities captured at build time.
+    def guard_identities(self) -> Mapping[str, int]:
+        """The trusted guard identities, as a read-only view.
 
         The Executor uses this to verify each executed guard is the
         original implementation, not a replacement
         (REV-004-001).
         """
-        return dict(self._guard_identities)
+        return self._guard_identities
 
     def missing_guards(self) -> List[str]:
         """The required guards that are not registered."""
