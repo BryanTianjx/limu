@@ -74,10 +74,10 @@ class RestoreManager:
         reaches the database.
         """
         if target.is_dir():
-            artifacts = []
+            found: List[Path] = []
             for pattern in ARTIFACT_PATTERNS:
-                artifacts.extend(target.glob(pattern))
-            artifacts = sorted(artifacts)
+                found.extend(target.glob(pattern))
+            artifacts = sorted(found)
             if not artifacts:
                 raise RestoreError(f"no backup artifact found in {target}")
             if len(artifacts) > 1:

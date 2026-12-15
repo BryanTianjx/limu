@@ -98,7 +98,7 @@ def plan_deployment(
 
     def body(_op: Any) -> Dict[str, Any]:
         if plan_only:
-            checks = [
+            plan_checks = [
                 check(
                     "deployment.plan",
                     CheckResult.PASS,
@@ -107,7 +107,7 @@ def plan_deployment(
                 )
             ]
             return {
-                "checks": checks,
+                "checks": plan_checks,
                 "summary": {"plan": plan, "plan_digest": digest, "applied": False},
             }
 

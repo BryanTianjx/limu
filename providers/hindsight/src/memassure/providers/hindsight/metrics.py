@@ -371,7 +371,7 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
         round(memory / (1024 ** 3), 2) if memory else None
     )
 
-    resources = [
+    resources: List[Dict[str, Any]] = [
         {
             "resource": "cpu_cores",
             "measured": cores,

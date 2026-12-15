@@ -52,9 +52,10 @@ class Policy:
         """Decide whether a write should proceed, and say which rule decided."""
         decision = GovernanceDecision(bank_id=self.bank_id, actor=actor)
 
-        owners = self.ownership.get("owners") or self.ownership.get("owner")
-        if isinstance(owners, str):
-            owners = [owners]
+        owners_raw = self.ownership.get("owners") or self.ownership.get("owner")
+        owners: List[str] = (
+            [owners_raw] if isinstance(owners_raw, str) else list(owners_raw or [])
+        )
         if owners:
             if actor not in owners:
                 decision.deny(
@@ -63,10 +64,15 @@ class Policy:
                 )
                 return decision
 
-        excluded = self.exclusions.get("patterns") or self.exclusions.get("content")
-        if isinstance(excluded, str):
-            excluded = [excluded]
-        for pattern in excluded or []:
+        excluded_raw = self.exclusions.get("patterns") or self.exclusions.get(
+            "content"
+        )
+        excluded: List[str] = (
+            [excluded_raw]
+            if isinstance(excluded_raw, str)
+            else list(excluded_raw or [])
+        )
+        for pattern in excluded:
             if fnmatch.fnmatch(content.lower(), str(pattern).lower()):
                 decision.deny("exclusions", f"content matches excluded pattern {pattern!r}")
                 return decision
