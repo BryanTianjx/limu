@@ -184,7 +184,9 @@ def _context(
     authorization service, so the whole pipeline is exercised.
     """
     store = EvidenceStore(Path(tempfile.mkdtemp()))
-    authorization = AuthorizationService()
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     executor = Executor(authorization=authorization, evidence=store)
 
     principal = PrincipalIdentity(
@@ -215,9 +217,7 @@ def _context(
             plan=_plan_for(provider_bank(provider)),
             requester=principal,
         )
-        grant = authorization.approve(
-            request.request_id, approver=_approver()
-        )
+        grant = authorization.approve(request.request_id)
         context.grant_id = grant.grant_id
         context.operation_id = operation_id
     return context
@@ -261,12 +261,16 @@ def _plan_for(bank_id: str) -> Dict[str, Any]:
 
 
 def _approver() -> PrincipalIdentity:
-    """A trusted approver."""
+    """A trusted approver.
+
+    Uses TRUSTED_SESSION (interactive verification) because TRUSTED_LOCAL
+    alone cannot approve (REV-003-P0-001).
+    """
     return PrincipalIdentity(
         principal_id="local:approver",
         display_name="approver",
         roles=(PrincipalRole.APPROVER,),
-        trust_level=TrustLevel.TRUSTED_LOCAL,
+        trust_level=TrustLevel.TRUSTED_SESSION,
         verification=VerificationContext(
             mechanism="test", verified_at="2026-12-15T00:00:00Z"
         ),

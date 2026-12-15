@@ -42,7 +42,7 @@ def _verified(
     principal_id: str,
     *,
     roles=(PrincipalRole.REQUESTER, PrincipalRole.APPROVER),
-    trust_level: TrustLevel = TrustLevel.TRUSTED_LOCAL,
+    trust_level: TrustLevel = TrustLevel.TRUSTED_SESSION,
 ) -> PrincipalIdentity:
     """A principal with a verification context."""
     return PrincipalIdentity(
@@ -85,8 +85,11 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         trust_level=TrustLevel.UNTRUSTED,
         verification=None,
     )
+    service = AuthorizationService(
+        approver_resolver=lambda: claiming_agent,
+    )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approver=claiming_agent)
+        service.approve(request.request_id)
 
     # The same is true when it carries a verification of an untrusted
     # mechanism.
@@ -97,8 +100,11 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         trust_level=TrustLevel.UNTRUSTED,
         verification=VerificationContext(mechanism="self-declared"),
     )
+    service = AuthorizationService(
+        approver_resolver=lambda: forged,
+    )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approver=forged)
+        service.approve(request.request_id)
 
 
 # ── NEG-AUTH-002 ─────────────────────────────────────────────────────────
@@ -113,11 +119,11 @@ def test_neg_auth_002_a_forged_approved_by_parameter_elevates_nothing() -> None:
     # And the caller cannot inject an approver through the request
     # either: the request carries a principal, and the requester's
     # identity is not the approver's.
+    service = AuthorizationService(
+        approver_resolver=lambda: _verified("local:requester"),
+    )
     with pytest.raises(AuthorizationDenied):
-        service.approve(
-            request.request_id,
-            approver=_verified("local:requester"),
-        )
+        service.approve(request.request_id)
 
 
 def test_neg_auth_002_the_cli_has_no_approved_by_option() -> None:
@@ -135,12 +141,14 @@ def test_neg_auth_002_the_cli_has_no_approved_by_option() -> None:
 # ── NEG-AUTH-003 ─────────────────────────────────────────────────────────
 def test_neg_auth_003_the_requester_and_the_approver_must_differ() -> None:
     """NEG-AUTH-003: self-approval is refused."""
-    service = AuthorizationService()
     same = _verified("local:same-person")
+    service = AuthorizationService(
+        approver_resolver=lambda: same,
+    )
     request = _request(service, requester=same)
-
+    # The same principal is both requester and approver.
     with pytest.raises(AuthorizationDenied) as excinfo:
-        service.approve(request.request_id, approver=same)
+        service.approve(request.request_id)
     assert "separation of duties" in str(excinfo.value)
 
 
@@ -162,10 +170,11 @@ def test_neg_auth_004_an_approval_without_a_trusted_identity_is_refused() -> Non
     service = AuthorizationService()
     request = _request(service)
 
+    service = AuthorizationService(
+        approver_resolver=lambda: untrusted_principal("no identity"),
+    )
     with pytest.raises(AuthorizationDenied):
-        service.approve(
-            request.request_id, approver=untrusted_principal("no identity")
-        )
+        service.approve(request.request_id)
 
 
 def test_neg_auth_004_the_untrusted_principal_cannot_approve() -> None:
@@ -179,11 +188,11 @@ def test_neg_auth_004_the_untrusted_principal_cannot_approve() -> None:
 # ── the positive path ────────────────────────────────────────────────────
 def test_a_verified_local_principal_can_approve() -> None:
     """The trust boundary must permit a legitimate approval."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _verified("local:approver"),
+    )
     request = _request(service)
-
-    approver = _verified("local:approver")
-    grant = service.approve(request.request_id, approver=approver)
+    grant = service.approve(request.request_id)
 
     assert grant.approver is not None
     assert grant.approver.principal_id == "local:approver"
@@ -192,15 +201,15 @@ def test_a_verified_local_principal_can_approve() -> None:
 
 def test_the_approval_records_the_verification_context_but_no_secret() -> None:
     """The audit record carries the verification, never the material."""
-    service = AuthorizationService()
-    request = _request(service)
-    grant = service.approve(
-        request.request_id, approver=_verified("local:approver")
+    service = AuthorizationService(
+        approver_resolver=lambda: _verified("local:approver"),
     )
+    request = _request(service)
+    grant = service.approve(request.request_id)
 
     record = grant.to_dict()
     assert record["approver"]["principal_id"] == "local:approver"
-    assert record["approver"]["trust_level"] == "trusted_local"
+    assert record["approver"]["trust_level"] == "trusted_session"
     assert record["approver"]["verification"]["mechanism"] == "test"
 
     # The whole record must be free of anything that looks like a
@@ -220,7 +229,6 @@ def test_the_local_principal_is_resolved_from_the_environment() -> None:
     # Whether it may approve depends on the session, but it is always
     # identified.
     assert principal.trust_level in (
-        TrustLevel.TRUSTED_LOCAL,
         TrustLevel.TRUSTED_SESSION,
         TrustLevel.UNTRUSTED,
     )
@@ -229,11 +237,8 @@ def test_the_local_principal_is_resolved_from_the_environment() -> None:
 def test_a_non_interactive_session_is_not_trusted_to_approve() -> None:
     """A CI runner or an agent harness must not be able to approve."""
     principal = resolve_local_principal(require_interactive=True)
-    if not principal.verification or not principal.verification.details.get(
-        "interactive"
-    ):
-        assert principal.can_approve is False
-        assert principal.trust_level is TrustLevel.UNTRUSTED
+    assert principal.can_approve is False
+    assert principal.trust_level is TrustLevel.UNTRUSTED
 
 
 # ── the client side ─────────────────────────────────────────────────────
@@ -276,10 +281,18 @@ def test_separation_of_duties_is_enforced_by_the_service() -> None:
     )
 
     # The client cannot approve its own request.
+    client_service = AuthorizationService(
+        approver_resolver=lambda: client,
+    )
+    client_service._requests[request.request_id] = request
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approver=client)
+        client_service.approve(request.request_id)
 
-    # The local operator can.
-    grant = service.approve(request.request_id, approver=resolve_local_principal())
+    # A verified local operator can.
+    operator_service = AuthorizationService(
+        approver_resolver=lambda: _verified("local:operator"),
+    )
+    operator_service._requests[request.request_id] = request
+    grant = operator_service.approve(request.request_id)
     assert grant.approver is not None
     assert grant.approver.principal_id != client.principal_id

@@ -151,7 +151,7 @@ def _principal(
     principal_id: str,
     *,
     roles=(PrincipalRole.REQUESTER, PrincipalRole.APPROVER),
-    trust_level: TrustLevel = TrustLevel.TRUSTED_LOCAL,
+    trust_level: TrustLevel = TrustLevel.TRUSTED_SESSION,
 ) -> PrincipalIdentity:
     """A principal with a verification context."""
     return PrincipalIdentity(
@@ -191,29 +191,34 @@ def _request(service: AuthorizationService, **overrides):
 
 def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
     """NEG-005: self-approval must be refused."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _requester(),
+    )
     request = _request(service)
 
     # The requester tries to approve its own request.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approver=_requester())
+        service.approve(request.request_id)
 
     # A principal that is not trusted to approve is refused too.
+    service = AuthorizationService(
+        approver_resolver=lambda: _principal(
+            "random-bot", roles=(PrincipalRole.APPROVER,),
+            trust_level=TrustLevel.UNTRUSTED,
+        ),
+    )
+    request2 = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(
-            request.request_id,
-            approver=_principal(
-                "random-bot", roles=(PrincipalRole.APPROVER,),
-                trust_level=TrustLevel.UNTRUSTED,
-            ),
-        )
+        service.approve(request2.request_id)
 
 
 def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
     """NEG-006: changing the plan after approval must invalidate it."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    service.approve(request.request_id, approver=_approver())
+    service.approve(request.request_id)
 
     decision = service.claim(
         operation_id="op_test",
@@ -228,9 +233,11 @@ def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
 
 def test_neg_007_target_and_scope_must_match() -> None:
     """NEG-007: a grant is bound to its target and its scope."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    service.approve(request.request_id, approver=_approver())
+    service.approve(request.request_id)
 
     wrong_target = service.claim(
         operation_id="op_test",
@@ -255,9 +262,11 @@ def test_neg_007_target_and_scope_must_match() -> None:
 
 def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     """NEG-008: an expired, revoked or consumed grant must be refused."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    grant = service.approve(request.request_id, approver=_approver())
+    grant = service.approve(request.request_id)
 
     # Consume it.
     service.consume(grant.grant_id)
@@ -275,9 +284,11 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     assert "consumed" in replay.reason
 
     # Revoke it.
-    service2 = AuthorizationService()
+    service2 = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request2 = _request(service2)
-    grant2 = service2.approve(request2.request_id, approver=_approver())
+    grant2 = service2.approve(request2.request_id)
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
     revoked = service2.claim(
         operation_id="op_test",
