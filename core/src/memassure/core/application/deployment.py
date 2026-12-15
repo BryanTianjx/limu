@@ -141,6 +141,7 @@ def plan_deployment(
         target=mode,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         plan=plan,
         scope=list(DEPLOY_SCOPE) if not plan_only else [],
         grant_id=grant_id,

@@ -99,6 +99,7 @@ def verify_backup(
         target=target or mode,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="backup_restore",
         subject="backup integrity",
     )
@@ -141,6 +142,7 @@ def create_backup(
         target=mode,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         plan=plan,
         scope=list(BACKUP_SCOPE),
         grant_id=grant_id,
@@ -195,6 +197,7 @@ def test_restore(
         target=target,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         plan=plan,
         scope=list(RESTORE_SCOPE),
         grant_id=grant_id,

@@ -139,6 +139,7 @@ def build_context(
     # (MEMASSURE-AUD-002 F01). It is the *client* principal: identified,
     # and never trusted to approve.
     from memassure.core.authorization.identity import resolve_client_principal
+    from memassure.core.authorization.provider import TrustedIdentityProvider
 
     return UseCaseContext(
         executor=executor,
@@ -146,6 +147,9 @@ def build_context(
         operations_factory=operations_factory,
         requested_by=requested_by,
         principal=resolve_client_principal("cli"),
+        identity_provider=TrustedIdentityProvider(
+            requester_resolver=lambda: resolve_client_principal("cli")
+        ),
     )
 
 
