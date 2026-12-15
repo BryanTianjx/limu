@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   trust level and a digest of the authentication context; `approve()`
   no longer accepts an `approved_by` parameter at all.
 
+- **Credential protection is no longer a redaction level** (ADR-026,
+  AUD-002-004). `OFF` used to keep a DSN password, and the DSN rule
+  itself was a regular expression that broke on a password containing
+  `@` -- `postgresql://admin:S3cr3tP@ss@db/d` was redacted to
+  `postgresql://admin:***@ss@db/d`, leaving `ss` in the clear. The
+  credential layer is now unconditional and the DSN is parsed, not
+  pattern-matched. `OFF` only switches off the incidental scrubbing.
+
+- **Every entry point shares one redaction boundary.**
+  `UseCaseResult.to_dict()` is the single serialization the CLI, the
+  SDK, the MCP server and a Plugin use, so it is where the redaction
+  happens. The evidence store redacts again at the point of writing,
+  because a caller can construct a record directly.
+
 - **The grant is claimed atomically before the side effect** (ADR-025,
   AUD-002-002). The previous implementation validated the grant and
   consumed it *after* the side effect, which is a validate-then-act

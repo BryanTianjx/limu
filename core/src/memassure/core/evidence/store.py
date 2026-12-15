@@ -172,8 +172,19 @@ class EvidenceStore:
         return self.directory
 
     def write(self, record: EvidenceRecord) -> Path:
-        """Persist an evidence record and return its path."""
+        """Persist an evidence record and return its path.
+
+        The payload is sanitized **here**, not only in
+        :meth:`build`. A caller that constructs an
+        :class:`EvidenceRecord` directly and writes it must not be able
+        to put a credential on disk -- the redaction boundary belongs
+        at the point of writing, because that is the last point before
+        the data leaves the process.
+        """
         self.ensure_directory()
+        record.payload = redact_mapping(
+            record.payload or {}, level=self.redaction_level
+        )
         data = record.to_dict()
         if self.integrity:
             data.pop("record_hash", None)
