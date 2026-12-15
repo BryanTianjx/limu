@@ -36,6 +36,91 @@ class ToolError(Exception):
     """
 
 
+# ── JSON Schema input validation ────────────────────────────────────────
+# The MCP server validates every tool call against its declared input
+# schema *before* the handler runs (MEMASSURE-AUD-002 F04 / AUD-002-008).
+# A schema failure is a usage error: the application and the provider are
+# never reached, so NEG-MCP-003 holds. The validator covers the subset of
+# JSON Schema the tool surface actually uses: type, enum, required,
+# additionalProperties and per-property type/enum.
+
+
+def _type_matches(value: Any, type_name: str) -> bool:
+    """Whether *value* has JSON Schema type *type_name*."""
+    if type_name == "string":
+        return isinstance(value, str)
+    if type_name == "boolean":
+        return isinstance(value, bool)
+    if type_name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if type_name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if type_name == "object":
+        return isinstance(value, dict)
+    if type_name == "array":
+        return isinstance(value, list)
+    if type_name == "null":
+        return value is None
+    return True  # an unknown type name is not rejected here
+
+
+def _validate_input(
+    arguments: Dict[str, Any], schema: Dict[str, Any], path: str = "input"
+) -> None:
+    """Validate *arguments* against *schema*, raising ToolError on failure.
+
+    Only the schema subset the tool surface uses is enforced. Anything
+    the schema does not describe is left alone unless
+    ``additionalProperties`` is false.
+    """
+    if not isinstance(arguments, dict):
+        arguments = {} if arguments is None else arguments
+
+    schema_type = schema.get("type")
+    if schema_type and schema_type != "object":
+        # Tool input is always an object; other top-level types are not
+        # used by this server.
+        raise ToolError(
+            f"tool input must be an object, got {type(arguments).__name__}"
+        )
+
+    properties = schema.get("properties", {}) or {}
+    required = schema.get("required", []) or []
+    additional = schema.get("additionalProperties", True)
+
+    # Required fields.
+    for key in required:
+        if key not in arguments:
+            raise ToolError(
+                f"tool input is missing required field {path}.{key}"
+            )
+
+    # Per-field type / enum / additional properties.
+    declared = set(properties)
+    for key, value in arguments.items():
+        if key not in declared:
+            if additional is False:
+                raise ToolError(
+                    f"tool input has an undeclared field {path}.{key}; "
+                    "additional properties are not allowed"
+                )
+            continue
+        prop_schema = properties[key] or {}
+        prop_type = prop_schema.get("type")
+        if prop_type and not _type_matches(value, prop_type):
+            raise ToolError(
+                f"tool input field {path}.{key} must be a {prop_type}, "
+                f"got {type(value).__name__}"
+            )
+        enum_values = prop_schema.get("enum")
+        if enum_values is not None and value not in enum_values:
+            raise ToolError(
+                f"tool input field {path}.{key} must be one of "
+                f"{enum_values}, got {value!r}"
+            )
+
+
+
 class ToolDefinition:
     """The description of one MCP tool.
 
@@ -323,6 +408,11 @@ class MemAssureMCPServer:
             )
 
         args = arguments or {}
+        # Validate against the declared input schema *before* the handler
+        # runs. A schema failure is a usage error: the application and the
+        # provider are never reached (NEG-MCP-003).
+        _validate_input(args, tool.input_schema)
+
         missing = [
             key
             for key in tool.input_schema.get("required", [])
