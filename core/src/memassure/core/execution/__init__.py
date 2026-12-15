@@ -35,10 +35,10 @@ from memassure.core.contracts.evidence import EvidencePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
 from memassure.core.execution.guards import (
+    _REQUIRED_GUARDS_CANONICAL,
     GuardContext,
     GuardPipeline,
     GuardResult,
-    REQUIRED_GUARDS,
 )
 
 #: A use-case body: receives the operation context, returns a result dict.
@@ -287,7 +287,7 @@ class Executor:
             # (REV-003-P0-002).
             produced_names = {r.name for r in guard_results}
             canonically_missing = [
-                name for name in REQUIRED_GUARDS if name not in produced_names
+                name for name in _REQUIRED_GUARDS_CANONICAL if name not in produced_names
             ]
             if canonically_missing:
                 reason = (
@@ -555,7 +555,7 @@ class Executor:
         # 2. No forged/extra results — every result name must be a
         # required guard. An unregistered guard result is forged.
         for r in guard_results:
-            if r.name not in REQUIRED_GUARDS:
+            if r.name not in _REQUIRED_GUARDS_CANONICAL:
                 return self._refuse_for_guard_integrity(
                     context=context,
                     reason=(
@@ -572,7 +572,7 @@ class Executor:
         # trusted identity captured at pipeline build time. A replaced
         # guard implementation (e.g. a lambda returning ALLOW) has a
         # different id() and is refused.
-        for name in REQUIRED_GUARDS:
+        for name in _REQUIRED_GUARDS_CANONICAL:
             if name not in produced_by_name:
                 continue  # handled by the missing-guards check above
             result = produced_by_name[name]
@@ -603,9 +603,11 @@ class Executor:
         # REQUIRED_GUARDS is the order source, not DEFAULT_GUARD_ORDER:
         # when a deployment adds an extra required guard, the order
         # check must follow the required set.
-        required_in_order = list(REQUIRED_GUARDS)
+        required_in_order = list(_REQUIRED_GUARDS_CANONICAL)
         result_names_in_order = [
-            r.name for r in guard_results if r.name in REQUIRED_GUARDS
+            r.name
+            for r in guard_results
+            if r.name in _REQUIRED_GUARDS_CANONICAL
         ]
         if required_in_order != result_names_in_order:
             return self._refuse_for_guard_integrity(

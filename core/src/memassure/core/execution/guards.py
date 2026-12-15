@@ -10,8 +10,13 @@ This module makes the gate **explicit and structural**:
 * :class:`Guard` is a Port. The concrete guards are injected, so a
   policy decision is made in one place and an entry point cannot
   bypass it.
-* :data:`DEFAULT_GUARD_ORDER` is the canonical order. Every guard that
-  runs, runs in this order.
+* :data:`DEFAULT_GUARD_ORDER` is the default execution order. Every
+  guard that runs, runs in this order.
+* :data:`REQUIRED_GUARDS` is the *canonical* set, and the Executor
+  verifies the executed order against it -- not against the default
+  order. The two differ when a deployment adds an extra required
+  guard, and it is the required set that decides what "correct order"
+  means (REV-004-002).
 * A guard that is **missing**, **raises** or returns an **unknown**
   verdict refuses the side effect. There is no permissive default:
   a guard that does not know is a guard that says no.
@@ -85,10 +90,11 @@ class GuardResult:
     forged guard implementation cannot pass as the trusted one
     (REV-004-001).
 
-    ``index`` is the position at which the guard executed. The Executor
-    cross-checks it against the canonical order, so reordered or
-    duplicated guards cannot pass
-    (REV-004-002).
+    ``index`` is the position at which the guard executed. It records
+    the execution sequence for the audit trail; the Executor's order
+    check compares the *sequence of guard names* against
+    :data:`REQUIRED_GUARDS`, so a guard that was skipped or duplicated
+    cannot pass (REV-004-002).
     """
 
     name: str
@@ -159,10 +165,13 @@ class GuardContext:
 Guard = Callable[[GuardContext], GuardVerdict]
 
 
-#: The canonical guard order.
+#: The default execution order.
 #:
 #: A guard that is not in this list does not run, and a guard in this
 #: list that is not registered is a *missing* guard -- which refuses.
+#:
+#: This is the *default*, not the authority: the Executor verifies the
+#: executed order against :data:`REQUIRED_GUARDS` (REV-004-002).
 DEFAULT_GUARD_ORDER: Sequence[str] = (
     "principal",
     "target",
@@ -172,11 +181,27 @@ DEFAULT_GUARD_ORDER: Sequence[str] = (
     "idempotency",
 )
 
-#: The guards that must be present for a side-effecting operation.
+#: The authoritative required-guard set, in the order they must run.
 #:
-#: The list is not configurable away: a deployment that drops a guard
+#: This is the *private* source of truth. It is a tuple, so it cannot be
+#: mutated in place, and the module-level :data:`REQUIRED_GUARDS` name is
+#: only a **view** of it: rebinding that name does not change the
+#: authority. The Executor reads this constant directly, so a caller
+#: that rebinds ``guards.REQUIRED_GUARDS`` -- or
+#: ``execution.REQUIRED_GUARDS`` -- cannot shrink the required set and
+#: bypass the checks (REV-004-003).
+#:
+#: The set is not configurable away: a deployment that drops a guard
 #: refuses every side effect rather than running it unchecked.
-REQUIRED_GUARDS: Sequence[str] = DEFAULT_GUARD_ORDER
+_REQUIRED_GUARDS_CANONICAL: Sequence[str] = DEFAULT_GUARD_ORDER
+
+#: The guards that must be present for a side-effecting operation, in
+#: the order they must run.
+#:
+#: This is a convenience view of :data:`_REQUIRED_GUARDS_CANONICAL`.
+#: Treat it as read-only: the enforcement reads the canonical constant,
+#: not this name.
+REQUIRED_GUARDS: Sequence[str] = _REQUIRED_GUARDS_CANONICAL
 
 
 class GuardPipeline:
@@ -213,7 +238,7 @@ class GuardPipeline:
         # add guards to it. Stored as a private frozenset so external code
         # cannot shrink the required guard set after construction
         # (REV-003-P0-002 / REV-004-003).
-        self._required: frozenset[str] = frozenset(REQUIRED_GUARDS)
+        self._required: frozenset[str] = frozenset(_REQUIRED_GUARDS_CANONICAL)
         if required is not None:
             self._required = self._required | frozenset(required)
 
@@ -227,13 +252,17 @@ class GuardPipeline:
             if name in self._required
         }
 
-        missing = [name for name in self._required if name not in self._guards]
+        missing = [
+            name for name in _REQUIRED_GUARDS_CANONICAL if name not in self._guards
+        ]
         if missing:
             raise ValueError(
                 "required guards are not registered: "
                 + ", ".join(repr(m) for m in missing)
             )
-        not_in_order = [name for name in self._required if name not in self._order]
+        not_in_order = [
+            name for name in _REQUIRED_GUARDS_CANONICAL if name not in self._order
+        ]
         if not_in_order:
             raise ValueError(
                 "required guards are not in the execution order: "

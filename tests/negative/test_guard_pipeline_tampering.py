@@ -657,3 +657,55 @@ def test_the_integrity_refusal_is_recorded_as_evidence() -> None:
 
     # And the operation did not succeed.
     assert outcome.context.status.value == "FAILED"
+
+
+# ── REV-004-003: the canonical set cannot be rebound ───────────────────
+
+
+def test_rebinding_the_required_guards_name_cannot_shrink_the_set() -> None:
+    """REV-004-003: the module-level name is only a view.
+
+    Rebinding ``guards.REQUIRED_GUARDS`` must not shrink the
+    authoritative set: the enforcement reads the private canonical
+    constant, so the rebind has no effect.
+    """
+    from memassure.core.execution import guards as guards_module
+
+    original = guards_module.REQUIRED_GUARDS
+    try:
+        guards_module.REQUIRED_GUARDS = ("principal",)
+        with pytest.raises(ValueError) as excinfo:
+            GuardPipeline(
+                guards={"principal": lambda _c: None},
+                order=["principal"],
+            )
+        assert "required guards are not registered" in str(excinfo.value)
+    finally:
+        guards_module.REQUIRED_GUARDS = original
+
+
+def test_the_canonical_required_set_is_not_aliased_to_the_default_order() -> None:
+    """REV-004-003: the default order and the required set are separate.
+
+    Rebinding ``DEFAULT_GUARD_ORDER`` must not affect the required set,
+    and the required set must be the canonical constant the Executor
+    reads.
+    """
+    from memassure.core.execution import guards as guards_module
+
+    original = guards_module.DEFAULT_GUARD_ORDER
+    try:
+        guards_module.DEFAULT_GUARD_ORDER = ("principal",)
+        assert len(guards_module.REQUIRED_GUARDS) == 6, (
+            "rebinding DEFAULT_GUARD_ORDER changed the required set"
+        )
+        assert guards_module._REQUIRED_GUARDS_CANONICAL == (
+            "principal",
+            "target",
+            "isolation",
+            "scope",
+            "grant",
+            "idempotency",
+        )
+    finally:
+        guards_module.DEFAULT_GUARD_ORDER = original
