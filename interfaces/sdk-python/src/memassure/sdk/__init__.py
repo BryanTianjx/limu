@@ -101,13 +101,29 @@ class MemAssure:
         )
 
         def default_provider_factory() -> Any:
-            from memassure.providers.hindsight.adapter import HindsightProvider
-
+            try:
+                from memassure.providers.hindsight.adapter import (
+                    HindsightProvider,
+                )
+            except ImportError as exc:  # pragma: no cover - provider optional
+                raise ImportError(
+                    "the Hindsight provider is not installed; install "
+                    "memassure-provider-hindsight to use the SDK with a "
+                    "live deployment"
+                ) from exc
             return HindsightProvider(mode=mode)
 
         def default_operations_factory() -> Any:
-            from memassure.providers.hindsight.operations import HindsightOperations
-
+            try:
+                from memassure.providers.hindsight.operations import (
+                    HindsightOperations,
+                )
+            except ImportError as exc:  # pragma: no cover - provider optional
+                raise ImportError(
+                    "the Hindsight provider is not installed; install "
+                    "memassure-provider-hindsight to use the SDK with a "
+                    "live deployment"
+                ) from exc
             return HindsightOperations(mode=mode)
 
         # The hosts are registered by the provider distribution; the
