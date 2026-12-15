@@ -557,7 +557,6 @@ def auth_request(
     operation_type: str = typer.Option(..., "--operation-type"),
     target: str = typer.Option(..., "--target"),
     scope: List[str] = typer.Option([], "--scope", help="Repeatable."),
-    requested_by: str = typer.Option("agent", "--requested-by"),
     justification: str = typer.Option("", "--justification"),
     plan_file: Optional[str] = typer.Option(
         None, "--plan-file",
@@ -600,7 +599,6 @@ def auth_request(
         target_id=target,
         allowed_scope=list(scope),
         plan=plan,
-        requested_by=requested_by,
         justification=justification,
     )
     _save_authorization_request(request)
@@ -622,7 +620,6 @@ def auth_request(
 @auth_app.command("approve")
 def auth_approve(
     request_id: str = typer.Option(..., "--request-id"),
-    approved_by: str = typer.Option("local-admin", "--approved-by"),
     expires_in: int = typer.Option(3600, "--expires-in", help="Seconds."),
     max_uses: int = typer.Option(1, "--max-uses"),
     output: str = _output_option,
@@ -630,13 +627,15 @@ def auth_approve(
 ) -> None:
     """Approve a request and issue a grant.
 
-    A requester may not approve their own request (ADR-019, NEG-005).
+    The approver is the local operating-system user. There is no
+    ``--approved-by`` option: a caller-supplied name is not a trust root
+    (MEMASSURE-AUD-002 F01). A requester may not approve their own
+    request (ADR-019, NEG-005).
     """
     service = _authorization_service()
     try:
         grant = service.approve(
             request_id,
-            approved_by=approved_by,
             approval_source="local-cli",
             expires_in_seconds=expires_in,
             max_uses=max_uses,

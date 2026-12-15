@@ -22,6 +22,7 @@ from . import (
     AuthorizationRequest,
     GrantState,
 )
+from .identity import PrincipalIdentity, PrincipalRole, TrustLevel
 
 #: Where the authorization store lives by default.
 DEFAULT_STORE_PATH = Path.home() / ".config" / "memassure" / "authorization.json"
@@ -124,7 +125,7 @@ def _request_from_dict(data: Dict[str, Any]) -> AuthorizationRequest:
         target_id=data.get("target_id", ""),
         allowed_scope=list(data.get("allowed_scope", []) or []),
         plan=data.get("plan", {}) or {},
-        requested_by=data.get("requested_by", "unknown"),
+        requester=_principal_from_dict(data.get("requester")),
         justification=data.get("justification", ""),
         request_id=data.get("request_id", ""),
         created_at=data.get("created_at", ""),
@@ -143,7 +144,7 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
         target_id=data.get("target_id", ""),
         allowed_scope=list(data.get("allowed_scope", []) or []),
         plan_digest=data.get("plan_digest", ""),
-        approved_by=data.get("approved_by", ""),
+        approver=_principal_from_dict(data.get("approver")),
         approval_source=data.get("approval_source", ""),
         issued_at=data.get("issued_at", ""),
         expires_at=data.get("expires_at"),
@@ -152,6 +153,51 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
     )
     grant.state = _state(data.get("state", "issued"))
     return grant
+
+
+def _principal_from_dict(data: Any) -> Optional[PrincipalIdentity]:
+    """Rebuild a principal from its audit record.
+
+    The audit record is enough to restore the principal's *identity* and
+    its *trust level*, which is what the store needs to keep the
+    separation-of-duties check working across processes. The
+    verification context is restored as well, so a restored principal is
+    not silently downgraded to untrusted.
+    """
+    if not isinstance(data, dict):
+        return None
+
+    verification = None
+    raw_verification = data.get("verification")
+    if isinstance(raw_verification, dict):
+        from .identity import VerificationContext
+
+        verification = VerificationContext(
+            mechanism=str(raw_verification.get("mechanism", "none")),
+            verified_at=str(raw_verification.get("verified_at", "")),
+            context_digest=str(raw_verification.get("context_digest", "")),
+            details=dict(raw_verification.get("details", {}) or {}),
+        )
+
+    roles = []
+    for role in data.get("roles", []) or []:
+        try:
+            roles.append(PrincipalRole(role))
+        except ValueError:
+            continue
+
+    try:
+        trust_level = TrustLevel(data.get("trust_level", "untrusted"))
+    except ValueError:
+        trust_level = TrustLevel.UNTRUSTED
+
+    return PrincipalIdentity(
+        principal_id=str(data.get("principal_id", "unknown")),
+        display_name=str(data.get("display_name", "")),
+        roles=tuple(roles),
+        trust_level=trust_level,
+        verification=verification,
+    )
 
 
 def _state(value: str) -> GrantState:

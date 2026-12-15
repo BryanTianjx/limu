@@ -45,6 +45,17 @@ from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.contracts.store import EventStorePort
 
+from .identity import (
+    IdentityError,
+    PrincipalIdentity,
+    PrincipalRole,
+    TrustLevel,
+    assert_separation_of_duties,
+    resolve_client_principal,
+    resolve_local_principal,
+    untrusted_principal,
+)
+
 
 class GrantState(str, Enum):
     """The lifecycle state of an authorization grant."""
@@ -72,13 +83,6 @@ class AuthorizationDenied(AuthorizationError):
     Kept distinct from :class:`AuthorizationError` so the CLI can map it
     to the REFUSED exit code (3) rather than the FAILURE code (1).
     """
-
-
-#: Principals trusted to approve an authorization request.
-#:
-#: An agent runtime, an MCP client and an SDK caller are *not* trusted to
-#: approve. Only a local administrator identity may.
-DEFAULT_TRUSTED_APPROVERS = frozenset({"local-admin", "operator"})
 
 
 def plan_digest(plan: Any) -> str:
@@ -116,7 +120,7 @@ class AuthorizationRequest:
     target_id: str
     allowed_scope: List[str] = field(default_factory=list)
     plan: Any = field(default_factory=dict)
-    requested_by: str = "unknown"
+    requester: Optional[PrincipalIdentity] = None
     justification: str = ""
     request_id: str = field(default_factory=lambda: f"req_{uuid.uuid4().hex}")
     created_at: str = field(default_factory=lambda: _iso(_now_ts()))
@@ -142,7 +146,12 @@ class AuthorizationRequest:
             "allowed_scope": list(self.allowed_scope),
             "plan": self.plan,
             "plan_digest": self.digest,
-            "requested_by": self.requested_by,
+            "requested_by": (
+                self.requester.principal_id if self.requester else "unknown"
+            ),
+            "requester": (
+                self.requester.audit_record() if self.requester else None
+            ),
             "justification": self.justification,
             "created_at": self.created_at,
             "state": self.state.value,
@@ -165,7 +174,7 @@ class AuthorizationGrant:
     target_id: str
     allowed_scope: List[str]
     plan_digest: str
-    approved_by: str
+    approver: Optional[PrincipalIdentity]
     approval_source: str
     issued_at: str = field(default_factory=lambda: _iso(_now_ts()))
     expires_at: Optional[str] = None
@@ -206,7 +215,12 @@ class AuthorizationGrant:
             "target_id": self.target_id,
             "allowed_scope": list(self.allowed_scope),
             "plan_digest": self.plan_digest,
-            "approved_by": self.approved_by,
+            "approved_by": (
+                self.approver.principal_id if self.approver else "unknown"
+            ),
+            "approver": (
+                self.approver.audit_record() if self.approver else None
+            ),
             "approval_source": self.approval_source,
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
@@ -265,7 +279,8 @@ class AuthorizationService:
         self,
         *,
         event_store: Optional[EventStorePort] = None,
-        trusted_approvers: Optional[frozenset] = None,
+        identity_resolver: Optional[Any] = None,
+        approver_resolver: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         store: Optional[Any] = None,
     ) -> None:
@@ -273,8 +288,12 @@ class AuthorizationService:
 
         Args:
             event_store: where authorization decisions are recorded.
-            trusted_approvers: principals permitted to approve. Defaults to
-                :data:`DEFAULT_TRUSTED_APPROVERS`.
+            identity_resolver: a callable returning the identified
+                principal of the calling client (the requester and the
+                executor). Defaults to the local client channel.
+            approver_resolver: a callable returning the verified local
+                principal, which is the only kind that may approve.
+                Defaults to the local operating-system identity.
             clock: monotonic-ish clock, injectable for tests.
             store: an optional :class:`~memassure.core.authorization.store.
                 AuthorizationStore` that persists requests and grants, so
@@ -282,11 +301,10 @@ class AuthorizationService:
                 another. That separation is the point of the lifecycle.
         """
         self._events = event_store
-        self._trusted = (
-            frozenset(trusted_approvers)
-            if trusted_approvers is not None
-            else DEFAULT_TRUSTED_APPROVERS
+        self._identity_resolver = identity_resolver or (
+            lambda: resolve_client_principal("local")
         )
+        self._approver_resolver = approver_resolver or resolve_local_principal
         self._clock = clock or _now_ts
         self._store = store
         self._requests: Dict[str, AuthorizationRequest] = {}
@@ -314,17 +332,21 @@ class AuthorizationService:
         target_id: str,
         allowed_scope: List[str],
         plan: Any,
-        requested_by: str,
+        requester: Optional[PrincipalIdentity] = None,
         justification: str = "",
     ) -> AuthorizationRequest:
-        """Record an authorization request."""
+        """Record an authorization request.
+
+        The requester's identity is resolved from the environment when it
+        is not supplied. A caller cannot assert a different requester.
+        """
         req = AuthorizationRequest(
             operation_id=operation_id,
             operation_type=operation_type,
             target_id=target_id,
             allowed_scope=list(allowed_scope),
             plan=plan,
-            requested_by=requested_by,
+            requester=requester or self._identity_resolver(),
             justification=justification,
         )
         self._requests[req.request_id] = req
@@ -337,16 +359,22 @@ class AuthorizationService:
         self,
         request_id: str,
         *,
-        approved_by: str,
+        approver: Optional[PrincipalIdentity] = None,
         approval_source: str = "local-cli",
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
     ) -> AuthorizationGrant:
         """Approve a request and issue a grant.
 
+        The approver's identity is resolved from the environment when it
+        is not supplied. There is deliberately **no** ``approved_by``
+        parameter: a caller-supplied name is not a trust root
+        (MEMASSURE-AUD-002 F01).
+
         Args:
             request_id: the request to approve.
-            approved_by: the principal approving.
+            approver: the verified principal approving. Resolved from the
+                local identity when omitted.
             approval_source: where the approval came from (audit trail).
             expires_in_seconds: lifetime of the grant; ``None`` means it
                 does not expire on a timer (it is still single-use).
@@ -357,8 +385,9 @@ class AuthorizationService:
 
         Raises:
             AuthorizationDenied: if the request is unknown, already
-                decided, the approver is not trusted, or the approver is
-                the requester (self-approval, NEG-005).
+                decided, the approver is not trusted to approve, or the
+                approver is the requester (separation of duties).
+            IdentityError: when the separation of duties is violated.
         """
         req = self._requests.get(request_id)
         if req is None:
@@ -367,30 +396,42 @@ class AuthorizationService:
             raise AuthorizationDenied(
                 f"authorization request {request_id} is already {req.state.value}"
             )
-        if approved_by not in self._trusted:
+        # The approver is resolved from the environment, not from a
+        # parameter. A caller that passes a name has no effect on who
+        # is trusted.
+        if approver is None:
+            approver = self._approver_resolver()
+
+        if not approver.can_approve:
             self._record(
                 "authorization_rejected",
                 {
                     "request_id": request_id,
-                    "approved_by": approved_by,
-                    "reason": "approver is not a trusted principal",
+                    "approver": approver.audit_record(),
+                    "reason": (
+                        "the approver is not verified and trusted to approve"
+                    ),
                 },
             )
             raise AuthorizationDenied(
-                f"principal {approved_by!r} may not approve authorizations"
+                f"principal {approver.principal_id!r} is not trusted to approve "
+                f"(trust level {approver.trust_level.value})"
             )
-        if approved_by == req.requested_by:
+
+        requester = req.requester or untrusted_principal("no requester recorded")
+        try:
+            assert_separation_of_duties(requester=requester, approver=approver)
+        except IdentityError as exc:
             self._record(
                 "authorization_rejected",
                 {
                     "request_id": request_id,
-                    "approved_by": approved_by,
-                    "reason": "self-approval is not permitted",
+                    "approver": approver.audit_record(),
+                    "requester": requester.audit_record(),
+                    "reason": str(exc),
                 },
             )
-            raise AuthorizationDenied(
-                "an authorization request may not be approved by its own requester"
-            )
+            raise AuthorizationDenied(str(exc)) from exc
 
         expires_at = (
             _iso(self._clock() + expires_in_seconds)
@@ -405,7 +446,7 @@ class AuthorizationService:
             target_id=req.target_id,
             allowed_scope=list(req.allowed_scope),
             plan_digest=req.digest,
-            approved_by=approved_by,
+            approver=approver,
             approval_source=approval_source,
             expires_at=expires_at,
             max_uses=max_uses,
@@ -609,6 +650,14 @@ class AuthorizationService:
 
 __all__ = [
     "AuthorizationService",
+    "PrincipalIdentity",
+    "PrincipalRole",
+    "TrustLevel",
+    "IdentityError",
+    "assert_separation_of_duties",
+    "resolve_client_principal",
+    "resolve_local_principal",
+    "untrusted_principal",
     "AuthorizationRequest",
     "AuthorizationGrant",
     "AuthorizationDecision",
@@ -616,5 +665,5 @@ __all__ = [
     "AuthorizationDenied",
     "GrantState",
     "plan_digest",
-    "DEFAULT_TRUSTED_APPROVERS",
+
 ]
