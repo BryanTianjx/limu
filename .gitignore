@@ -22,3 +22,8 @@ credentials.json
 *-personal-*
 deploy/compose/*/auth.json
 deploy/compose/*/credentials.json
+
+# ── Coverage artifacts — never commit ──
+.coverage
+coverage.xml
+reports/
