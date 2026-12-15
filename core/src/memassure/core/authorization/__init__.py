@@ -358,22 +358,20 @@ class AuthorizationService:
         self,
         request_id: str,
         *,
-        approver: Optional[PrincipalIdentity] = None,
         approval_source: str = "local-cli",
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
     ) -> AuthorizationGrant:
         """Approve a request and issue a grant.
 
-        The approver's identity is resolved from the environment when it
-        is not supplied. There is deliberately **no** ``approved_by``
-        parameter: a caller-supplied name is not a trust root
-        (MEMASSURE-AUD-002 F01).
+        The approver's identity is resolved from the environment through
+        :attr:`_approver_resolver` -- it is never accepted from the
+        caller. There is deliberately **no** ``approver`` parameter: a
+        caller-supplied identity object is not a trust root
+        (MEMASSURE-AUD-002 F01, REV-003-P0-001).
 
         Args:
             request_id: the request to approve.
-            approver: the verified principal approving. Resolved from the
-                local identity when omitted.
             approval_source: where the approval came from (audit trail).
             expires_in_seconds: lifetime of the grant; ``None`` means it
                 does not expire on a timer (it is still single-use).
@@ -396,10 +394,8 @@ class AuthorizationService:
                 f"authorization request {request_id} is already {req.state.value}"
             )
         # The approver is resolved from the environment, not from a
-        # parameter. A caller that passes a name has no effect on who
-        # is trusted.
-        if approver is None:
-            approver = self._approver_resolver()
+        # parameter. A caller cannot inject a forged identity.
+        approver = self._approver_resolver()
 
         if not approver.can_approve:
             self._record(

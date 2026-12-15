@@ -156,11 +156,16 @@ class PrincipalIdentity:
         """True when this principal may approve an authorization.
 
         The name is irrelevant here. What matters is that the identity
-        was verified by a trusted mechanism.
+        was verified by a trusted interactive mechanism. A principal
+        established merely as the local OS user
+        (:attr:`TrustLevel.TRUSTED_LOCAL`) is identified, but that does
+        not by itself prove human approval intent -- it cannot approve.
+        Only :attr:`TrustLevel.TRUSTED_SESSION`, established through an
+        interactive session, carries approval right.
         """
         return (
             self.is_verified
-            and self.trust_level is not TrustLevel.UNTRUSTED
+            and self.trust_level is TrustLevel.TRUSTED_SESSION
             and PrincipalRole.APPROVER in self.roles
         )
 
@@ -202,7 +207,7 @@ def _digest(value: str) -> str:
 def resolve_local_principal(
     *,
     roles: Optional[List[PrincipalRole]] = None,
-    require_interactive: bool = False,
+    require_interactive: bool = True,
 ) -> PrincipalIdentity:
     """Resolve the identity of the local operating-system user.
 

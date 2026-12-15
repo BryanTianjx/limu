@@ -230,6 +230,51 @@ class Executor:
             )
             guard_results = self.guards.run(guard_context)
 
+            # Independently verify that every required guard produced a
+            # result. An empty or incomplete result list means a required
+            # check did not execute, and the side effect must not proceed
+            # (REV-003-P0-002).
+            missing_results = self.guards.required_results_present(guard_results)
+            if missing_results:
+                reason = (
+                    "required guards did not produce a result: "
+                    + ", ".join(repr(m) for m in missing_results)
+                )
+                context.mark_awaiting_authorization()
+                self._record_event(
+                    context,
+                    "guard_incomplete",
+                    {"missing_guards": missing_results},
+                )
+                ev = self.evidence.build(
+                    operation_id=context.operation_id,
+                    evidence_type="authorization",
+                    subject=subject or target,
+                    status=CheckResult.FAIL,
+                    payload={
+                        "missing_guards": missing_results,
+                        "operation_type": operation_type,
+                        "mode": mode.value,
+                    },
+                )
+                path = self.evidence.write(ev)
+                context.add_evidence(ev.evidence_id)
+                context.mark_failed(result_ref=str(path))
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error=reason,
+                    checks=[
+                        {
+                            "name": f"guard.{name}",
+                            "result": CheckResult.FAIL.value,
+                            "detail": "required guard did not produce a result",
+                        }
+                        for name in missing_results
+                    ],
+                    evidence_ids=list(context.evidence_refs),
+                )
+
             denied = [r for r in guard_results if not r.allowed]
             if denied:
                 reason = "; ".join(
