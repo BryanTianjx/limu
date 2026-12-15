@@ -34,6 +34,12 @@ from memassure.core.authorization import (
     AuthorizationService,
     plan_digest,
 )
+from memassure.core.authorization.identity import (
+    PrincipalIdentity,
+    PrincipalRole,
+    TrustLevel,
+    VerificationContext,
+)
 from memassure.core.domain.check import CheckResult, aggregate
 from memassure.core.domain.exit_code import ExitCode, exit_code
 from memassure.core.domain.operation import ExecutionMode
@@ -141,6 +147,34 @@ def test_neg_004_read_only_needs_no_mode_flag() -> None:
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _principal(
+    principal_id: str,
+    *,
+    roles=(PrincipalRole.REQUESTER, PrincipalRole.APPROVER),
+    trust_level: TrustLevel = TrustLevel.TRUSTED_LOCAL,
+) -> PrincipalIdentity:
+    """A principal with a verification context."""
+    return PrincipalIdentity(
+        principal_id=principal_id,
+        display_name=principal_id,
+        roles=tuple(roles),
+        trust_level=trust_level,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-15T00:00:00Z"
+        ),
+    )
+
+
+def _requester() -> PrincipalIdentity:
+    """The requester of the test requests."""
+    return _principal("local:requester", roles=(PrincipalRole.REQUESTER,))
+
+
+def _approver() -> PrincipalIdentity:
+    """The approver of the test requests."""
+    return _principal("local:approver", roles=(PrincipalRole.APPROVER,))
+
+
 def _request(service: AuthorizationService, **overrides):
     """Create an authorization request with sensible defaults."""
     params = {
@@ -149,7 +183,7 @@ def _request(service: AuthorizationService, **overrides):
         "target_id": "target",
         "allowed_scope": ["deployment.apply"],
         "plan": {"steps": ["one"]},
-        "requested_by": "agent",
+        "requester": _requester(),
     }
     params.update(overrides)
     return service.request(**params)
@@ -158,21 +192,28 @@ def _request(service: AuthorizationService, **overrides):
 def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
     """NEG-005: self-approval must be refused."""
     service = AuthorizationService()
-    request = _request(service, requested_by="agent")
+    request = _request(service)
 
+    # The requester tries to approve its own request.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approved_by="agent")
+        service.approve(request.request_id, approver=_requester())
 
-    # A principal that is not trusted is refused too.
+    # A principal that is not trusted to approve is refused too.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approved_by="random-bot")
+        service.approve(
+            request.request_id,
+            approver=_principal(
+                "random-bot", roles=(PrincipalRole.APPROVER,),
+                trust_level=TrustLevel.UNTRUSTED,
+            ),
+        )
 
 
 def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
     """NEG-006: changing the plan after approval must invalidate it."""
     service = AuthorizationService()
     request = _request(service)
-    service.approve(request.request_id, approved_by="local-admin")
+    service.approve(request.request_id, approver=_approver())
 
     decision = service.validate(
         operation_id="op_test",
@@ -189,7 +230,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
     """NEG-007: a grant is bound to its target and its scope."""
     service = AuthorizationService()
     request = _request(service)
-    service.approve(request.request_id, approved_by="local-admin")
+    service.approve(request.request_id, approver=_approver())
 
     wrong_target = service.validate(
         operation_id="op_test",
@@ -216,7 +257,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     """NEG-008: an expired, revoked or consumed grant must be refused."""
     service = AuthorizationService()
     request = _request(service)
-    grant = service.approve(request.request_id, approved_by="local-admin")
+    grant = service.approve(request.request_id, approver=_approver())
 
     # Consume it.
     service.consume(grant.grant_id)
@@ -234,7 +275,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     # Revoke it.
     service2 = AuthorizationService()
     request2 = _request(service2)
-    grant2 = service2.approve(request2.request_id, approved_by="local-admin")
+    grant2 = service2.approve(request2.request_id, approver=_approver())
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
     revoked = service2.validate(
         operation_id="op_test",

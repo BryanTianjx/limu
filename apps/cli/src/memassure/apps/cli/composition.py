@@ -24,21 +24,42 @@ from typing import Any, Optional
 
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import AuthorizationService
+from memassure.core.authorization.identity import resolve_local_principal
 from memassure.core.authorization.store import AuthorizationStore
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
 
 
 def build_authorization_service(
-    *, store_path: Optional[Any] = None
+    *,
+    store_path: Optional[Any] = None,
+    channel: str = "cli",
 ) -> AuthorizationService:
     """Build the authorization service.
 
     The store is what lets a request made by an agent be approved later
     by an operator in a different process -- the separation of duties
     ADR-019 requires.
+
+    Two identity sources are wired:
+
+    * the *client* principal (identified, never trusted to approve) is
+      the requester and the executor -- it is the CLI or the SDK or the
+      MCP client, which is the agent side;
+    * the *local operator* principal (verified against the operating
+      system) is the only kind that may approve.
+
+    Neither is settable by a parameter at the call site: the channel is
+    fixed by this composition root and the operator identity comes from
+    the environment (MEMASSURE-AUD-002 F01).
     """
-    return AuthorizationService(store=AuthorizationStore(store_path))
+    from memassure.core.authorization.identity import resolve_client_principal
+
+    return AuthorizationService(
+        store=AuthorizationStore(store_path),
+        identity_resolver=lambda: resolve_client_principal(channel),
+        approver_resolver=resolve_local_principal,
+    )
 
 
 def build_evidence_store(directory: Optional[Any] = None) -> EvidenceStore:

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **The approval trust boundary is now a real trust root** (ADR-024,
+  AUD-002-001). The approver's identity used to be a caller-supplied
+  string compared against a static set of trusted names, so any caller
+  could declare itself the administrator. The approver is now a
+  verified `PrincipalIdentity` carrying its verification mechanism, its
+  trust level and a digest of the authentication context; `approve()`
+  no longer accepts an `approved_by` parameter at all.
+
+- **Requester, approver and executor are separated by identity.** The
+  client side (CLI, SDK, MCP) is an *identified* principal that can
+  never approve; only the verified local operating-system identity can.
+  A non-interactive session cannot approve at all.
+
 ### Added
 
 - **Architecture.** The codebase is rebuilt on the MemAssure design

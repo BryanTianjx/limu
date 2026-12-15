@@ -21,6 +21,12 @@
 - 过期、撤销或已消费的一次性 Grant 必须拒绝。
 - 授权拒绝不得被记录为执行成功。
 
+## R1.1 修订（ADR-024, 2026-12-15）
+
+「审批主体必须来自可信身份边界」由 ADR-024 落地：审批主体是**已验证的
+`PrincipalIdentity`**，不是调用方传入的字符串；`approve()` 不再接受
+`approved_by` 参数。Requester / Approver / Executor 以主体身份表达分离。
+
 ## Consequences
 
 需要定义本地管理员身份、审批凭据存储和外部审批 Provider 的扩展点。不得把密钥写入普通 Evidence。

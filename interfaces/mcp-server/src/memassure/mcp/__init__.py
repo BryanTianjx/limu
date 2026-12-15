@@ -105,7 +105,14 @@ class MemAssureMCPServer:
 
         self.mode = mode
         self.requested_by = requested_by
-        self.client = MemAssure(mode=mode, requested_by=requested_by)
+        # The MCP channel is its own identity: an MCP client is the agent
+        # side, identified but never trusted to approve
+        # (MEMASSURE-AUD-002 F01).
+        self.client = MemAssure(
+            mode=mode,
+            requested_by=requested_by,
+            authorization_channel="mcp",
+        )
         self._tools: Dict[str, ToolDefinition] = {}
         self._register_tools()
 

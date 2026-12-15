@@ -59,6 +59,7 @@ class MemAssure:
         operations_factory: Optional[Any] = None,
         authorization: Optional[AuthorizationService] = None,
         evidence: Optional[EvidenceStore] = None,
+        authorization_channel: str = "sdk",
     ) -> None:
         """Create the client.
 
@@ -68,12 +69,24 @@ class MemAssure:
             provider_factory: override the provider construction.
             operations_factory: override the operations construction.
             authorization: override the authorization service.
+            authorization_channel: the identity channel of this client.
+                It becomes the client's principal id, so it identifies
+                the entry point in the audit trail.
             evidence: override the evidence store.
         """
         self.mode = mode
         self.requested_by = requested_by
+        from memassure.core.authorization.identity import (
+            resolve_client_principal,
+            resolve_local_principal,
+        )
+
         self.authorization = authorization or AuthorizationService(
-            store=AuthorizationStore()
+            store=AuthorizationStore(),
+            identity_resolver=lambda: resolve_client_principal(
+                authorization_channel
+            ),
+            approver_resolver=resolve_local_principal,
         )
         self.evidence = evidence or EvidenceStore()
         self.executor = Executor(
@@ -191,10 +204,13 @@ class MemAssure:
         target: str,
         scope: List[str],
         plan: Any,
-        requested_by: Optional[str] = None,
         justification: str = "",
     ) -> Dict[str, Any]:
-        """Request an authorization. This does not grant anything."""
+        """Request an authorization. This does not grant anything.
+
+        The requester is the verified local principal. A caller-supplied
+        identity is deliberately not accepted (MEMASSURE-AUD-002 F01).
+        """
         from memassure.core.domain.operation import new_operation_id
 
         request = self.authorization.request(
@@ -203,7 +219,6 @@ class MemAssure:
             target_id=target,
             allowed_scope=list(scope),
             plan=plan,
-            requested_by=requested_by or self.requested_by,
             justification=justification,
         )
         store = AuthorizationStore()
@@ -214,11 +229,14 @@ class MemAssure:
         self,
         request_id: str,
         *,
-        approved_by: str,
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
     ) -> Dict[str, Any]:
         """Approve a request and issue a grant.
+
+        The approver is the verified local principal. There is no
+        ``approved_by`` parameter: a caller-supplied name is not a trust
+        root (MEMASSURE-AUD-002 F01).
 
         Raises:
             AuthorizationDenied: when the approver is not trusted or is
@@ -226,7 +244,6 @@ class MemAssure:
         """
         grant = self.authorization.approve(
             request_id,
-            approved_by=approved_by,
             approval_source="sdk",
             expires_in_seconds=expires_in_seconds,
             max_uses=max_uses,
