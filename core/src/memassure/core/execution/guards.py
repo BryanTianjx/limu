@@ -37,8 +37,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from memassure.core.authorization import AuthorizationService, plan_digest
-from memassure.core.authorization.claims import make_idempotency_key
+from memassure.core.contracts.authorization import AuthorizationPort, make_idempotency_key
+from memassure.core.contracts.operation import plan_digest
 from memassure.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
@@ -378,7 +378,7 @@ def scope_guard() -> Guard:
     return guard
 
 
-def grant_guard(authorization: AuthorizationService) -> Guard:
+def grant_guard(authorization: AuthorizationPort) -> Guard:
     """The guard that atomically claims the authorization grant.
 
     This is where the claim happens (ADR-025). The claim is taken
@@ -431,7 +431,7 @@ def idempotency_guard() -> Guard:
 
 def build_default_pipeline(
     *,
-    authorization: AuthorizationService,
+    authorization: AuthorizationPort,
     allowed_targets: Optional[Sequence[str]] = None,
     require_isolated: bool = True,
 ) -> GuardPipeline:

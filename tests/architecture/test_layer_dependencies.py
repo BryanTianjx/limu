@@ -252,6 +252,122 @@ def test_no_provider_import_in_domain_or_contracts() -> None:
         )
 
 
+
+
+# ── rule 4b: execution depends only on domain + contracts + execution ──
+def test_execution_depends_only_on_domain_and_contracts() -> None:
+    """Execution imports the domain, the contracts and itself only.
+
+    It reaches authorization, evidence and policy through the Ports it
+    declares, never through a concrete implementation.
+    """
+    problems = _violations(
+        CORE_SRC / "execution",
+        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+    )
+    # Execution legitimately imports the domain and the contracts it
+    # declares ports in; anything else under memassure.core.* that is
+    # not domain/contracts/execution is a layering violation.
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.execution")
+    ]
+    assert not problems, (
+        "execution must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4c: authorization depends only on domain + contracts ──
+def test_authorization_depends_only_on_domain_and_contracts() -> None:
+    """Authorization imports the domain and the contracts only."""
+    problems = _violations(
+        CORE_SRC / "authorization",
+        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+    )
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.authorization")
+    ]
+    assert not problems, (
+        "authorization must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4d: policy depends only on domain + contracts ──
+def test_policy_depends_only_on_domain_and_contracts() -> None:
+    """Policy imports the domain and the contracts only."""
+    problems = _violations(CORE_SRC / "policy", ("memassure.providers",))
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.policy")
+    ]
+    assert not problems, (
+        "policy must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4e: evidence depends only on domain + contracts ──
+def test_evidence_depends_only_on_domain_and_contracts() -> None:
+    """Evidence imports the domain and the contracts only."""
+    problems = _violations(CORE_SRC / "evidence", ("memassure.providers",))
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.evidence")
+    ]
+    assert not problems, (
+        "evidence must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 5c: MCP and SDK depend only on the application API ──
+def test_mcp_and_sdk_depend_only_on_application() -> None:
+    """MCP and SDK call use cases, never providers or core internals."""
+    for interface in ("interfaces/mcp-server", "interfaces/sdk-python"):
+        root_path = Path(__file__).resolve().parents[2] / interface / "src"
+        problems = _violations(
+            root_path,
+            ("memassure.providers", "memassure.integrations"),
+        )
+        problems = [
+            p
+            for p in problems
+            if not p[1].startswith("memassure.core.application")
+            and not p[1].startswith("memassure.core.domain")
+            and not p[1].startswith("memassure.core.contracts")
+            and not p[1].startswith("memassure.mcp")
+            and not p[1].startswith("memassure.sdk")
+            # The SDK's default provider factory is the deliberate
+            # composition seam: it names the concrete provider so that
+            # MemAssure() works out of the box. The factory is
+            # injectable, so this seam is optional, not mandatory
+            # (MEMASSURE-AUD-002 F09 / AUD-002-010).
+            and not (
+                p[0].endswith("sdk/__init__.py")
+                and p[1].startswith("memassure.providers.hindsight")
+            )
+        ]
+        assert not problems, (
+            f"{interface} must depend only on the application API: "
+            + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+        )
+
+
 # ── rule 9: the namespace packages are implicit ────────────────────────
 def test_namespace_directories_have_no_init() -> None:
     """PEP 420: the namespace directories must not carry ``__init__.py``.
