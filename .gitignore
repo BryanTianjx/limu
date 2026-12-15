@@ -9,3 +9,16 @@ build/
 .env
 deploy/compose/*/.env
 reports/
+
+# ── Personal / secret data — never commit (AUD-002-011 F18) ──
+*.secret
+*.secret.*
+*.pem
+*.key
+*.id_rsa
+auth.json
+credentials.json
+*.local
+*-personal-*
+deploy/compose/*/auth.json
+deploy/compose/*/credentials.json
