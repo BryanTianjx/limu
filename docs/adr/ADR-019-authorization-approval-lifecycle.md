@@ -27,6 +27,12 @@
 `PrincipalIdentity`**，不是调用方传入的字符串；`approve()` 不再接受
 `approved_by` 参数。Requester / Approver / Executor 以主体身份表达分离。
 
+## R1.1 修订（ADR-025, 2026-12-15）
+
+「支持撤销、过期和防重放」由 ADR-025 落地：防重放发生在**副作用之前**，
+以跨进程文件锁保护的**原子 Claim** 实现。Grant 状态为显式状态机，
+`ISSUED` 之外的状态一律不可执行；Operation ID 绑定默认严格。
+
 ## Consequences
 
 需要定义本地管理员身份、审批凭据存储和外部审批 Provider 的扩展点。不得把密钥写入普通 Evidence。

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import uuid
 from typing import Any, Dict, List, Optional
 
 from . import (
@@ -22,6 +23,7 @@ from . import (
     AuthorizationRequest,
     GrantState,
 )
+from .claims import GrantClaim, file_lock
 from .identity import PrincipalIdentity, PrincipalRole, TrustLevel
 
 #: Where the authorization store lives by default.
@@ -41,6 +43,10 @@ class AuthorizationStore:
             path: where to keep the file. Defaults to the user scope.
         """
         self.path = Path(path) if path else DEFAULT_STORE_PATH
+        #: The lock file that serialises claim operations across
+        #: processes. A claim must be atomic, and an in-process lock is
+        #: not enough: two CLI invocations are two processes.
+        self.lock_path = self.path.with_name(self.path.name + ".lock")
 
     # ── reading ──────────────────────────────────────────────────────────
     def _load(self) -> Dict[str, Any]:
@@ -48,12 +54,15 @@ class AuthorizationStore:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            return {"version": STORE_VERSION, "requests": [], "grants": []}
+            return {"version": STORE_VERSION, "requests": [], "grants": [],
+                    "claims": []}
         if not isinstance(data, dict):
-            return {"version": STORE_VERSION, "requests": [], "grants": []}
+            return {"version": STORE_VERSION, "requests": [], "grants": [],
+                    "claims": []}
         data.setdefault("version", STORE_VERSION)
         data.setdefault("requests", [])
         data.setdefault("grants", [])
+        data.setdefault("claims", [])
         return data
 
     def _save(self, data: Dict[str, Any]) -> None:
@@ -111,6 +120,143 @@ class AuthorizationStore:
         """Write a grant's current state back (use count, consumed, ...)."""
         self.save_grant(grant)
 
+    # ── claims ──────────────────────────────────────────────────────────
+    def claim(
+        self,
+        grant_id: str,
+        *,
+        operation_id: str,
+        idempotency_key: str,
+        claimed_by: str = "",
+        lease_seconds: int = 300,
+    ) -> Optional[GrantClaim]:
+        """Atomically claim a grant for execution.
+
+        The read-modify-write happens under a cross-process file lock, so
+        two processes racing for the same single-use grant produce
+        exactly one claim. The loser gets ``None``.
+
+        Args:
+            grant_id: the grant to claim.
+            operation_id: the operation the claim is for.
+            idempotency_key: the key that identifies this work.
+            claimed_by: who is claiming.
+            lease_seconds: how long the claim lease is held.
+
+        Returns:
+            The claim, or ``None`` when the grant could not be claimed.
+        """
+        import time as _time
+
+        with file_lock(self.lock_path):
+            data = self._load()
+            grants = data.setdefault("grants", [])
+            claims = data.setdefault("claims", [])
+
+            # An existing claim for the same idempotency key means this
+            # is a repeat of work already claimed, not a new side
+            # effect.
+            for claim in claims:
+                if (
+                    claim.get("grant_id") == grant_id
+                    and claim.get("idempotency_key") == idempotency_key
+                ):
+                    return None
+
+            for entry in grants:
+                if entry.get("grant_id") != grant_id:
+                    continue
+
+                state = entry.get("state", GrantState.ISSUED.value)
+                if state != GrantState.ISSUED.value:
+                    return None
+
+                claim = GrantClaim(
+                    claim_id=f"claim_{uuid.uuid4().hex}",
+                    grant_id=grant_id,
+                    operation_id=operation_id,
+                    idempotency_key=idempotency_key,
+                    claimed_by=claimed_by,
+                    claimed_at=_time.strftime(
+                        "%Y-%m-%dT%H:%M:%SZ", _time.gmtime()
+                    ),
+                    lease_expires_at=_time.strftime(
+                        "%Y-%m-%dT%H:%M:%SZ",
+                        _time.gmtime(_time.time() + lease_seconds),
+                    ),
+                )
+                entry["state"] = GrantState.RESERVED.value
+                entry["claimed_at"] = claim.claimed_at
+                entry["claim_id"] = claim.claim_id
+                entry["idempotency_key"] = idempotency_key
+                entry["uses"] = int(entry.get("uses", 0) or 0) + 1
+                claims.append(claim.to_dict())
+                self._save(data)
+                return claim
+            return None
+
+    def complete_claim(
+        self,
+        claim_id: str,
+        *,
+        outcome: str = "succeeded",
+        grant_state: str = "consumed",
+    ) -> bool:
+        """Finish a claim, moving the grant to its terminal state."""
+        with file_lock(self.lock_path):
+            data = self._load()
+            found = False
+            for claim in data.get("claims", []):
+                if claim.get("claim_id") == claim_id:
+                    claim["completed"] = True
+                    claim["outcome"] = outcome
+                    found = True
+            for entry in data.get("grants", []):
+                if entry.get("claim_id") == claim_id:
+                    entry["state"] = grant_state
+                    entry["completed_at"] = _now_iso()
+                    found = True
+            if found:
+                self._save(data)
+            return found
+
+    def release_claim(self, claim_id: str, *, reason: str = "") -> bool:
+        """Release a claim without consuming the grant.
+
+        This is the failure path: the side effect did not happen, so the
+        grant goes back to ``ISSUED`` and may be claimed again -- but
+        only under a new claim, with the same idempotency key recorded
+        as an attempt.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            found = False
+            for claim in data.get("claims", []):
+                if claim.get("claim_id") == claim_id:
+                    claim["completed"] = True
+                    claim["outcome"] = "released"
+                    claim["release_reason"] = reason
+                    found = True
+            for entry in data.get("grants", []):
+                if entry.get("claim_id") == claim_id:
+                    entry["state"] = GrantState.ISSUED.value
+                    entry.pop("claim_id", None)
+                    found = True
+            if found:
+                self._save(data)
+            return found
+
+    def list_claims(self) -> List[Dict[str, Any]]:
+        """Every recorded claim."""
+        return list(self._load().get("claims", []))
+
+    def get_claim(self, claim_id: str) -> Optional[Dict[str, Any]]:
+        """One claim by id."""
+        for claim in self.list_claims():
+            if claim.get("claim_id") == claim_id:
+                return claim
+        return None
+
 
 def _request_from_dict(data: Dict[str, Any]) -> AuthorizationRequest:
     """Rebuild a request from its stored form.
@@ -153,6 +299,13 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
     )
     grant.state = _state(data.get("state", "issued"))
     return grant
+
+
+def _now_iso() -> str:
+    """The current UTC time in the audit timestamp format."""
+    import time
+
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _principal_from_dict(data: Any) -> Optional[PrincipalIdentity]:

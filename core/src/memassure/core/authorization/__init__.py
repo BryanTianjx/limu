@@ -40,11 +40,17 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.contracts.store import EventStorePort
 
+from .claims import (
+    DEFAULT_CLAIM_LEASE_SECONDS,
+    GrantClaim,
+    GrantState,
+    IllegalGrantTransition,
+    make_idempotency_key,
+)
 from .identity import (
     IdentityError,
     PrincipalIdentity,
@@ -55,18 +61,6 @@ from .identity import (
     resolve_local_principal,
     untrusted_principal,
 )
-
-
-class GrantState(str, Enum):
-    """The lifecycle state of an authorization grant."""
-
-    REQUESTED = "requested"
-    APPROVED = "approved"
-    ISSUED = "issued"
-    CONSUMED = "consumed"
-    REVOKED = "revoked"
-    EXPIRED = "expired"
-    REJECTED = "rejected"
 
 
 class AuthorizationError(RuntimeError):
@@ -105,6 +99,16 @@ def plan_digest(plan: Any) -> str:
 
 def _now_ts() -> float:
     return time.time()
+
+
+def _now_iso() -> str:
+    """The current UTC time in the audit timestamp format."""
+    return _iso_timestamp(_now_ts())
+
+
+def _iso_timestamp(ts: float) -> str:
+    """Format a POSIX timestamp as an ISO-8601 UTC timestamp."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
 def _iso(ts: float) -> str:
@@ -182,6 +186,16 @@ class AuthorizationGrant:
     uses: int = 0
     state: GrantState = GrantState.ISSUED
     metadata: Dict[str, Any] = field(default_factory=dict)
+    claim_id: Optional[str] = None
+    """The claim currently held on this grant, if any."""
+    claimed_at: Optional[str] = None
+    """When the claim was taken."""
+    idempotency_key: Optional[str] = None
+    """The idempotency key of the work this grant authorises."""
+    #: Whether this grant binds to one operation id only. The default is
+    #: strict (ADR-024 / MEMASSURE-AUD-002 F07); a reusable plan is an
+    #: explicit mode with its own policy.
+    bind_operation_id: bool = True
 
     # ── state predicates ────────────────────────────────────────────────
     @property
@@ -228,6 +242,10 @@ class AuthorizationGrant:
             "uses": self.uses,
             "state": self.state.value,
             "metadata": dict(self.metadata),
+            "claim_id": self.claim_id,
+            "claimed_at": self.claimed_at,
+            "idempotency_key": self.idempotency_key,
+            "bind_operation_id": self.bind_operation_id,
         }
 
 
@@ -491,7 +509,7 @@ class AuthorizationService:
         return decision
 
     # ── the gate ────────────────────────────────────────────────────────
-    def validate(
+    def claim(
         self,
         *,
         operation_id: str,
@@ -500,20 +518,36 @@ class AuthorizationService:
         plan: Any,
         scope: List[str],
         grant_id: Optional[str] = None,
+        claimed_by: str = "",
+        lease_seconds: int = DEFAULT_CLAIM_LEASE_SECONDS,
     ) -> AuthorizationDecision:
-        """Check whether an operation may proceed.
+        """Atomically claim the authorisation for a side effect.
 
-        This is the function that sits in front of every side effect. It
-        compares the operation against the grant on all four bound
-        dimensions -- operation, target, plan digest and scope -- and
-        checks expiry and use count.
+        This is the gate. It replaces the old validate-then-act pair:
+        the claim happens **before** the side effect, under a
+        cross-process lock, so two processes racing for the same
+        single-use grant produce exactly one winner.
+
+        The checks performed are the same as before, and each one
+        refuses:
+
+        * the grant must exist;
+        * its state must be ``ISSUED`` (a whitelist -- ``REQUESTED``,
+          ``APPROVED``, ``REJECTED``, ``CONSUMED``, ``REVOKED``,
+          ``EXPIRED`` and ``FAILED`` are all refused);
+        * it must not be revoked, expired or spent;
+        * it must bind to this operation type, target, plan digest and
+          scope;
+        * by default it must bind to this operation id.
 
         Returns:
-            The decision. ``allowed`` is False when anything mismatched.
+            The decision. ``allowed`` is True only when the claim was
+            taken; the grant's claim id is in ``details["claim_id"]``.
 
         Raises:
-            AuthorizationDenied: never from here; a refusal is a decision,
-                not an exception, so the caller can record it as evidence.
+            AuthorizationDenied: never from here; a refusal is a
+                decision, not an exception, so the caller can record it
+                as evidence.
         """
         grant = self._resolve_grant(grant_id, operation_id)
         if grant is None:
@@ -521,13 +555,25 @@ class AuthorizationService:
                 operation_id, "no authorization grant is present for this operation"
             )
 
+        # ── state whitelist ──────────────────────────────────────────
+        if grant.state is not GrantState.ISSUED:
+            return self._deny(
+                operation_id,
+                f"the authorization grant is {grant.state.value}; only an "
+                "issued grant may be claimed",
+                grant_id=grant.grant_id,
+            )
         if grant.state is GrantState.REVOKED:
-            return self._deny(operation_id, "the authorization grant was revoked",
-                              grant_id=grant.grant_id)
+            return self._deny(
+                operation_id, "the authorization grant was revoked",
+                grant_id=grant.grant_id,
+            )
         if grant.is_expired:
             grant.state = GrantState.EXPIRED
-            return self._deny(operation_id, "the authorization grant has expired",
-                              grant_id=grant.grant_id)
+            return self._deny(
+                operation_id, "the authorization grant has expired",
+                grant_id=grant.grant_id,
+            )
         if grant.is_spent:
             return self._deny(
                 operation_id,
@@ -535,23 +581,6 @@ class AuthorizationService:
                 f"and its limit is {grant.max_uses}",
                 grant_id=grant.grant_id,
             )
-        if grant.operation_id and grant.operation_id != operation_id:
-            # A grant may be bound to a *specific* operation id (when the
-            # operator approved one particular run) or to the operation
-            # *type* (when the approval covers any run of that kind).
-            #
-            # The second form is what makes the CLI workflow usable: the
-            # operation id is generated when the apply runs, so a grant
-            # approved beforehand cannot know it. The plan digest is what
-            # actually pins the approval to the reviewed work, and it is
-            # checked above and below.
-            if grant.metadata.get("bind_operation_id") == "strict":
-                return self._deny(
-                    operation_id,
-                    f"grant is bound to operation {grant.operation_id}, "
-                    f"not {operation_id}",
-                    grant_id=grant.grant_id,
-                )
         if grant.operation_type != operation_type:
             return self._deny(
                 operation_id,
@@ -578,35 +607,198 @@ class AuthorizationService:
                 grant_id=grant.grant_id,
             )
 
-        return AuthorizationDecision(
+        # ── strict operation binding (F07) ────────────────────────────
+        if grant.bind_operation_id and grant.operation_id != operation_id:
+            return self._deny(
+                operation_id,
+                f"grant is bound to operation {grant.operation_id}, "
+                f"not {operation_id}",
+                grant_id=grant.grant_id,
+            )
+
+        # ── the atomic claim ──────────────────────────────────────────
+        idempotency_key = make_idempotency_key(
+            operation_id, operation_type, target_id, grant.plan_digest
+        )
+        claim = self._perform_claim(
+            grant,
+            operation_id=operation_id,
+            idempotency_key=idempotency_key,
+            claimed_by=claimed_by,
+            lease_seconds=lease_seconds,
+        )
+        if claim is None:
+            return self._deny(
+                operation_id,
+                "the authorization grant was claimed by another execution",
+                grant_id=grant.grant_id,
+            )
+
+        decision = AuthorizationDecision(
             allowed=True,
-            reason="authorization is valid for this operation, target, plan and scope",
+            reason="the authorization grant was claimed for this operation",
             grant_id=grant.grant_id,
             operation_id=operation_id,
+            details={
+                "claim_id": claim.claim_id,
+                "idempotency_key": idempotency_key,
+                "lease_expires_at": claim.lease_expires_at,
+            },
         )
+        self._record("authorization_claimed", decision.to_dict())
+        return decision
+
+    def _perform_claim(
+        self,
+        grant: AuthorizationGrant,
+        *,
+        operation_id: str,
+        idempotency_key: str,
+        claimed_by: str,
+        lease_seconds: int,
+    ) -> Optional[GrantClaim]:
+        """Take the claim, atomically.
+
+        When a persistent store is configured, the claim is taken in the
+        store under a cross-process lock. Without a store there is no
+        cross-process concern to protect, and the in-memory grant is
+        updated directly.
+        """
+        if self._store is None:
+            if grant.state is not GrantState.ISSUED:
+                return None
+            claim = GrantClaim(
+                claim_id=f"claim_{uuid.uuid4().hex}",
+                grant_id=grant.grant_id,
+                operation_id=operation_id,
+                idempotency_key=idempotency_key,
+                claimed_by=claimed_by,
+                claimed_at=_now_iso(),
+                lease_expires_at=_iso_timestamp(_now_ts() + lease_seconds),
+            )
+            grant.state = GrantState.RESERVED
+            grant.claim_id = claim.claim_id
+            grant.claimed_at = claim.claimed_at
+            grant.idempotency_key = idempotency_key
+            grant.uses += 1
+            return claim
+
+        claim = self._store.claim(
+            grant.grant_id,
+            operation_id=operation_id,
+            idempotency_key=idempotency_key,
+            claimed_by=claimed_by,
+            lease_seconds=lease_seconds,
+        )
+        if claim is None:
+            return None
+        # Keep the in-memory copy in step with the store.
+        grant.state = GrantState.RESERVED
+        grant.claim_id = claim.claim_id
+        grant.claimed_at = claim.claimed_at
+        grant.idempotency_key = idempotency_key
+        grant.uses += 1
+        return claim
+
+    def complete_claim(self, claim_id: str, *, outcome: str = "succeeded") -> bool:
+        """Finish a claim and move the grant to its terminal state.
+
+        A successful side effect consumes the grant; a failed one spends
+        it too, because the side effect may have partially happened.
+        """
+        if self._store is not None:
+            completed = self._store.complete_claim(
+                claim_id, outcome=outcome,
+                grant_state=(
+                    GrantState.CONSUMED.value
+                    if outcome == "succeeded"
+                    else GrantState.FAILED.value
+                ),
+            )
+            if completed:
+                for grant in self._grants.values():
+                    if grant.claim_id == claim_id:
+                        grant.state = (
+                            GrantState.CONSUMED
+                            if outcome == "succeeded"
+                            else GrantState.FAILED
+                        )
+                        grant.claim_id = None
+            return completed
+
+        for grant in self._grants.values():
+            if grant.claim_id == claim_id:
+                grant.state = (
+                    GrantState.CONSUMED
+                    if outcome == "succeeded"
+                    else GrantState.FAILED
+                )
+                grant.claim_id = None
+                return True
+        return False
+
+    def release_claim(self, claim_id: str, *, reason: str = "") -> bool:
+        """Release a claim without consuming the grant.
+
+        The failure path: the side effect did not happen, so the grant
+        returns to ``ISSUED`` and may be claimed again.
+        """
+        if self._store is not None:
+            released = self._store.release_claim(claim_id, reason=reason)
+            if released:
+                for grant in self._grants.values():
+                    if grant.claim_id == claim_id:
+                        grant.state = GrantState.ISSUED
+                        grant.claim_id = None
+                        grant.uses = max(0, grant.uses - 1)
+            return released
+
+        for grant in self._grants.values():
+            if grant.claim_id == claim_id:
+                grant.state = GrantState.ISSUED
+                grant.claim_id = None
+                grant.uses = max(0, grant.uses - 1)
+                return True
+        return False
 
     def consume(self, grant_id: str) -> AuthorizationDecision:
         """Consume a grant after a successful operation.
 
-        Consuming marks the grant spent so that a replay is refused
-        (NEG-008).
+        Deprecated in favour of :meth:`complete_claim`, which takes the
+        claim id rather than the grant id and can record a failure as
+        well as a success.
         """
-        grant = self._grants.get(grant_id)
-        if grant is None:
-            raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
-        grant.uses += 1
-        if grant.is_spent:
-            grant.state = GrantState.CONSUMED
+        consumed = False
+        for grant in self._grants.values():
+            if grant.grant_id != grant_id:
+                continue
+            if grant.claim_id:
+                # The grant is mid-claim: complete the claim.
+                self.complete_claim(grant.claim_id, outcome="succeeded")
+                consumed = True
+            elif grant.state is GrantState.ISSUED:
+                # The grant was issued but never claimed. Consuming it
+                # directly is still a legal transition and must not be
+                # a silent no-op.
+                grant.state = GrantState.CONSUMED
+                consumed = True
+            else:
+                raise IllegalGrantTransition(
+                    f"a grant in state {grant.state.value} cannot be consumed"
+                )
+            break
+
         decision = AuthorizationDecision(
-            allowed=True,
-            reason="authorization grant consumed",
+            allowed=consumed,
+            reason=(
+                "authorization grant consumed"
+                if consumed
+                else "the authorization grant was not in a consumable state"
+            ),
             grant_id=grant_id,
-            operation_id=grant.operation_id,
-            details={"uses": grant.uses, "max_uses": grant.max_uses},
+            details={"consumed": consumed},
         )
         self._record("authorization_consumed", decision.to_dict())
-        if self._store is not None:
-            self._store.save_grant(grant)
         return decision
 
     # ── inspection ──────────────────────────────────────────────────────
