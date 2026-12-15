@@ -64,20 +64,53 @@ def _imports(path: Path) -> Set[str]:
     considered; relative imports are resolved against the importing
     module so that ``from .client import X`` inside the provider counts
     as ``memassure.providers.hindsight.client``.
+
+    Dynamic imports are included too (REV-003-P1-002). A static-only
+    scan is trivially defeated::
+
+        import importlib
+        mod = importlib.import_module("memassure.providers.hindsight.adapter")
+
+    or::
+
+        mod = __import__("memassure.providers.hindsight.adapter")
+
+    Both reach the same forbidden module that a static ``import``
+    statement would have been caught for, so both have to be caught as
+    well. Only the literal module name is reported; a name that cannot
+    be resolved statically is reported by its *prefix* when it is a
+    plain string, and skipped when it is computed (an f-string, a
+    ``%``-format or a ``.format()`` call), because a computed name has
+    no statically known target.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     module = _module_name(path)
     package = module.rsplit(".", 1)[0] if path.name != "__init__.py" else module
     found: Set[str] = set()
 
+    # The names bound to the dynamic-import helpers in this file, so
+    # ``from importlib import import_module as im`` is caught too.
+    import_module_aliases: Set[str] = {"import_module"}
+    dunder_import_aliases: Set[str] = {"__import__"}
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+                if alias.name == "importlib":
+                    # ``import importlib`` makes ``importlib.import_module``
+                    # reachable; that is handled at the call site.
+                    pass
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0:
                 if node.module:
                     found.add(node.module)
+                # ``from importlib import import_module as im`` binds a
+                # local name for the dynamic importer.
+                if node.module == "importlib":
+                    for alias in node.names:
+                        if alias.name == "import_module":
+                            import_module_aliases.add(alias.asname or alias.name)
             else:
                 # Resolve the relative import against the package.
                 base = package.split(".")
@@ -85,6 +118,35 @@ def _imports(path: Path) -> Set[str]:
                     base = base[: -(node.level - 1)]
                 target = ".".join(base + ([node.module] if node.module else []))
                 found.add(target)
+
+    # Second pass: the dynamic import call sites.
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        is_dynamic = False
+        if isinstance(func, ast.Name) and func.id in dunder_import_aliases:
+            # ``__import__("x")``
+            is_dynamic = True
+        elif (
+            isinstance(func, ast.Attribute)
+            and func.attr == "import_module"
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "importlib"
+        ):
+            # ``importlib.import_module("x")``
+            is_dynamic = True
+        elif isinstance(func, ast.Name) and func.id in import_module_aliases:
+            # ``import_module("x")`` or ``im("x")`` after
+            # ``from importlib import import_module as im``.
+            is_dynamic = True
+
+        if not is_dynamic or not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            found.add(first.value)
+
     return found
 
 
