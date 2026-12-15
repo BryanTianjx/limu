@@ -29,10 +29,12 @@ from memassure.core.authorization import (
     AuthorizationService,
     plan_digest,
 )
+from memassure.core.authorization.identity import PrincipalIdentity
 from memassure.core.contracts.store import EventStorePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
 from memassure.core.evidence.store import EvidenceStore
+from memassure.core.execution.guards import GuardContext, GuardPipeline
 from memassure.core.policy import ExecutionPolicy, PolicyError
 
 #: A use-case body: receives the operation context, returns a result dict.
@@ -69,6 +71,29 @@ class ExecutionOutcome:
         }
 
 
+def _default_guards(authorization: AuthorizationService) -> Dict[str, Any]:
+    """The guards the executor uses when none are injected.
+
+    The isolation guard is present but *conditional*: it requires the
+    isolation proof only when the operation supplies one or when the
+    mode is an isolated test. An operation that does not act on an
+    isolated target has no proof to check, and refusing every ordinary
+    operation would be wrong.
+
+    The rule is expressed in the guard itself, not by removing it from
+    the pipeline: a missing guard refuses (MEMASSURE-AUD-002 F05), so
+    the isolation check is never simply absent.
+    """
+    from memassure.core.execution.guards import (
+        build_default_pipeline,
+    )
+
+    pipeline = build_default_pipeline(
+        authorization=authorization, require_isolated=False
+    )
+    return dict(pipeline.guards)
+
+
 class Executor:
     """Runs operations under the shared policy, authorization and evidence rules."""
 
@@ -79,12 +104,27 @@ class Executor:
         evidence: EvidenceStore,
         policy: Optional[ExecutionPolicy] = None,
         events: Optional[EventStorePort] = None,
+        guards: Optional[GuardPipeline] = None,
     ) -> None:
-        """Create the executor."""
+        """Create the executor.
+
+        Args:
+            authorization: the service that claims the grants.
+            evidence: where the evidence is filed.
+            policy: the execution policy.
+            events: the optional event store.
+            guards: the Guard Pipeline. When it is not given, the
+                default pipeline is built over *authorization*, so the
+                executor always has one and the body can never run
+                without it (MEMASSURE-AUD-002 F05).
+        """
         self.authorization = authorization
         self.evidence = evidence
         self.policy = policy or ExecutionPolicy()
         self.events = events
+        self.guards = guards or GuardPipeline(
+            guards=_default_guards(authorization)
+        )
 
     def run(
         self,
@@ -100,6 +140,9 @@ class Executor:
         preconditions: Optional[List[str]] = None,
         evidence_type: str = "execution",
         subject: Optional[str] = None,
+        principal: Optional[PrincipalIdentity] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        operation_id: Optional[str] = None,
     ) -> ExecutionOutcome:
         """Run one operation end to end.
 
@@ -116,6 +159,14 @@ class Executor:
             preconditions: human-readable preconditions for the record.
             evidence_type: the evidence class to file under.
             subject: the evidence subject; defaults to *target*.
+            principal: the verified principal asking for the operation.
+                The principal guard checks it.
+            metadata: extra facts the guards may need -- the isolation
+                proof in particular.
+            operation_id: the operation id to use. It is generated when
+                it is not given. A caller that has already issued an
+                authorization request must pass the *same* id, because
+                the grant is bound to it (ADR-025).
 
         Returns:
             The outcome. A refusal is returned, not raised, so that the
@@ -128,6 +179,7 @@ class Executor:
             target=target,
             requested_by=requested_by,
             preconditions=list(preconditions or []),
+            operation_id=operation_id,
         )
 
         # ── 1. preflight ──────────────────────────────────────────────
@@ -153,33 +205,46 @@ class Executor:
             context.mark_planned()
             self._record_event(context, "planned", {"plan_digest": digest})
 
-        # ── 3. authorize (claim before act) ───────────────────────────
+        # ── 3. the Guard Pipeline (claim before act) ───────────────────
+        #
+        # Every guard runs, in the canonical order, before the body.
+        # A guard that is missing, raises or returns an unknown verdict
+        # refuses the side effect: there is no permissive default
+        # (MEMASSURE-AUD-002 F05).
         claim_id = None
         if self.policy.requires_grant(mode):
-            # The grant is *claimed* here, before the body runs. A
-            # validate-then-act pair would leave a window in which two
-            # processes both validate a single-use grant (F02).
-            decision = self.authorization.claim(
+            guard_context = GuardContext(
                 operation_id=context.operation_id,
                 operation_type=operation_type,
-                target_id=target,
+                mode=mode.value,
+                target=target,
                 plan=effective_plan,
                 scope=list(scope or []),
+                requested_by=context.requested_by,
                 grant_id=grant_id,
-                claimed_by=context.requested_by,
+                principal=principal,
+                metadata=dict(metadata or {}),
             )
-            if not decision.allowed:
+            guard_results = self.guards.run(guard_context)
+
+            denied = [r for r in guard_results if not r.allowed]
+            if denied:
+                reason = "; ".join(
+                    f"{r.name}: {r.reason}" for r in denied
+                )
                 context.mark_awaiting_authorization()
-                context.authorization_ref = decision.grant_id
-                self._record_event(context, "authorization_denied",
-                                   decision.to_dict())
+                self._record_event(
+                    context,
+                    "guard_refused",
+                    {"guards": [r.to_dict() for r in guard_results]},
+                )
                 ev = self.evidence.build(
                     operation_id=context.operation_id,
                     evidence_type="authorization",
                     subject=subject or target,
                     status=CheckResult.FAIL,
                     payload={
-                        "decision": decision.to_dict(),
+                        "guards": [r.to_dict() for r in guard_results],
                         "operation_type": operation_type,
                         "mode": mode.value,
                     },
@@ -190,16 +255,28 @@ class Executor:
                 return ExecutionOutcome(
                     context=context,
                     refused=True,
-                    error=decision.reason,
-                    checks=[{
-                        "name": "authorization",
-                        "result": CheckResult.FAIL.value,
-                        "detail": decision.reason,
-                    }],
+                    error=reason,
+                    checks=[
+                        {
+                            "name": f"guard.{r.name}",
+                            "result": (
+                                CheckResult.PASS.value
+                                if r.allowed
+                                else CheckResult.FAIL.value
+                            ),
+                            "detail": r.reason,
+                        }
+                        for r in guard_results
+                    ],
                     evidence_ids=list(context.evidence_refs),
                 )
-            context.authorization_ref = decision.grant_id
-            claim_id = decision.details.get("claim_id")
+
+            context.authorization_ref = grant_id
+            claim_id = guard_context.claim_id
+            if claim_id:
+                context.metadata["claim_id"] = claim_id
+            if guard_context.idempotency_key:
+                context.metadata["idempotency_key"] = guard_context.idempotency_key
 
         # ── 4. execute ────────────────────────────────────────────────
         context.mark_running()

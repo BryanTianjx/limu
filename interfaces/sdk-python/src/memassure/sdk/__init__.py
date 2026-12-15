@@ -116,6 +116,9 @@ class MemAssure:
             provider_factory=provider_factory or default_provider_factory,
             operations_factory=operations_factory or default_operations_factory,
             requested_by=requested_by,
+            # The principal is the client principal: identified, and
+            # never trusted to approve (MEMASSURE-AUD-002 F01).
+            principal=resolve_client_principal(authorization_channel),
         )
 
     # ── read-only inspections ────────────────────────────────────────────

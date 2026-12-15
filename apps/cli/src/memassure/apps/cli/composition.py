@@ -117,11 +117,18 @@ def build_context(
 
         return HindsightOperations(mode=mode)
 
+    # The principal is resolved from the environment, so it is the same
+    # for every entry point and cannot be chosen by a caller
+    # (MEMASSURE-AUD-002 F01). It is the *client* principal: identified,
+    # and never trusted to approve.
+    from memassure.core.authorization.identity import resolve_client_principal
+
     return UseCaseContext(
         executor=executor,
         provider_factory=provider_factory,
         operations_factory=operations_factory,
         requested_by=requested_by,
+        principal=resolve_client_principal("cli"),
     )
 
 

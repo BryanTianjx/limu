@@ -406,22 +406,25 @@ def test_not_checked_never_aggregates_to_pass() -> None:
 
 
 def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
-    """NEG-014: an E2E write to a non-isolated target must be refused."""
-    from memassure.core.application.integration import (
-        is_isolated_target,
-        run_memory_e2e_test,
-    )
+    """NEG-014: an E2E write to a non-isolated target must be refused.
 
-    assert is_isolated_target("memassure-e2e-test") is True
-    assert is_isolated_target("personal-bryan") is False
+    The isolation is decided by the provider's proof, not by the name
+    of the bank (MEMASSURE-AUD-002 F03).
+    """
+    from memassure.core.application.integration import run_memory_e2e_test
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
     executor = Executor(authorization=AuthorizationService(), evidence=store)
     context = UseCaseContext(executor=executor, provider=_FakeProvider())
 
-    result = run_memory_e2e_test(context, bank_id="personal-bryan")
-    assert result.refused is True
-    assert any(c["result"] == "FAIL" for c in result.checks)
+    # The fake provider proves nothing, so the write is refused --
+    # whatever the bank is called.
+    for bank_id in ("personal-bryan", "memassure-e2e-test", "test-sandbox"):
+        result = run_memory_e2e_test(context, bank_id=bank_id)
+        assert result.refused is True, (
+            f"the write to {bank_id!r} was not refused"
+        )
+        assert any(c["result"] == "FAIL" for c in result.checks)
 
 
 def test_neg_015_a_production_target_needs_a_dedicated_approval() -> None:
@@ -483,13 +486,27 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
         REPO_ROOT
         / "core" / "src" / "memassure" / "core" / "execution" / "__init__.py"
     ).read_text(encoding="utf-8")
-    # The gate is called inside ``Executor.run`` and its refusal is
-    # honoured before the body runs.
-    # The gate *claims* the grant before the body runs -- a
-    # validate-then-act pair would leave a replay window
-    # (MEMASSURE-AUD-002 F02).
-    assert "self.authorization.claim(" in executor_source
-    assert "if not decision.allowed:" in executor_source
+    # The gate lives in the Guard Pipeline, which the executor runs
+    # before the body. The claim happens *inside* the pipeline, so the
+    # grant is claimed before the body runs -- a validate-then-act pair
+    # would leave a replay window (MEMASSURE-AUD-002 F02).
+    assert "self.guards.run(guard_context)" in executor_source
+    assert "denied = [r for r in guard_results if not r.allowed]" in executor_source
+    # And the claim itself is in the pipeline, not in the executor.
+    guards_source = (
+        REPO_ROOT
+        / "core"
+        / "src"
+        / "memassure"
+        / "core"
+        / "execution"
+        / "guards.py"
+    ).read_text(encoding="utf-8")
+    assert "authorization.claim(" in guards_source
+    # The body runs only after the guards.
+    assert executor_source.index("self.guards.run(guard_context)") < (
+        executor_source.index("result = body(context)")
+    )
 
 
 def test_neg_021_the_use_case_result_is_entry_point_independent() -> None:
@@ -598,6 +615,7 @@ class _FakeProvider:
         banks = True
         isolated_namespaces = True
         synthetic_e2e = True
+        synthetic_e2e = True
         backup = False
         isolated_restore = False
         diagnostics = False
@@ -617,6 +635,20 @@ class _FakeProvider:
 
     def list_banks(self):
         return []
+
+    def isolation_proof(self, resource_id: str):
+        """A proof that says nothing, unless the test says otherwise.
+
+        The default is NOT_VERIFIABLE, which refuses the write. A test
+        that wants a write to be allowed must say so explicitly.
+        """
+        from memassure.core.contracts.isolation import IsolationProof
+
+        return IsolationProof.not_verifiable(
+            provider_id=self.provider_id,
+            resource_id=resource_id,
+            detail="the fake provider proves nothing",
+        )
 
     def diagnose(self):
         from memassure.core.contracts.provider import ProviderHealth
