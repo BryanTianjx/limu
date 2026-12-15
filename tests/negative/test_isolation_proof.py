@@ -430,6 +430,22 @@ def test_neg_iso_003_a_provider_that_does_not_support_the_probe_refuses() -> Non
         for c in result.checks
     )
 
+    # REV-003-P1-004: the refusal must go through the Executor, so an
+    # evidence record must exist. Before the fix this returned a bare
+    # UseCaseResult and wrote nothing -- an audit gap.
+    assert result.evidence_ids, (
+        "the unsupported-capability refusal wrote no evidence: "
+        "it must go through the Executor"
+    )
+    for evidence_id in result.evidence_ids:
+        record = context.executor.evidence.read(evidence_id)
+        assert record is not None, (
+            f"evidence {evidence_id} was not written to the store"
+        )
+        assert record["status"] != "PASS", (
+            "the unsupported-capability refusal was recorded as PASS"
+        )
+
 
 # ── NEG-ISO-004 ─────────────────────────────────────────────────────────
 
