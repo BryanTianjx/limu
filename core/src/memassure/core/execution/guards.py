@@ -182,14 +182,37 @@ class GuardPipeline:
             guards: the registered guards, by name.
             order: the order to run them in. Defaults to
                 :data:`DEFAULT_GUARD_ORDER`.
-            required: the guards that must be registered. Defaults to
-                :data:`REQUIRED_GUARDS`.
+            required: additional guards that must run. These are added
+                to :data:`REQUIRED_GUARDS`, never subtracted from it --
+                the canonical required guard set cannot be reduced by a
+                caller (REV-003-P0-002).
+
+        Raises:
+            ValueError: when a required guard is not registered, or when
+                a required guard is not present in the execution order.
         """
         self.guards: Dict[str, Guard] = dict(guards or {})
         self.order: List[str] = list(order or DEFAULT_GUARD_ORDER)
-        self.required: List[str] = list(
-            required if required is not None else REQUIRED_GUARDS
-        )
+        # The canonical required set cannot be reduced; a caller may only
+        # add guards to it.
+        self.required: List[str] = list(REQUIRED_GUARDS)
+        if required is not None:
+            for name in required:
+                if name not in self.required:
+                    self.required.append(name)
+
+        missing = [name for name in self.required if name not in self.guards]
+        if missing:
+            raise ValueError(
+                "required guards are not registered: "
+                + ", ".join(repr(m) for m in missing)
+            )
+        not_in_order = [name for name in self.required if name not in self.order]
+        if not_in_order:
+            raise ValueError(
+                "required guards are not in the execution order: "
+                + ", ".join(repr(m) for m in not_in_order)
+            )
 
     def missing_guards(self) -> List[str]:
         """The required guards that are not registered."""
@@ -269,6 +292,16 @@ class GuardPipeline:
             )
 
         return results
+
+    def required_results_present(self, results: List[GuardResult]) -> List[str]:
+        """The required guards that did not produce a result.
+
+        Empty when every required guard ran and returned a verdict. A
+        non-empty list means the pipeline is incomplete: some required
+        check did not execute, and the side effect must not proceed.
+        """
+        produced = {r.name for r in results}
+        return [name for name in self.required if name not in produced]
 
 
 # ── the built-in guards ─────────────────────────────────────────────────
