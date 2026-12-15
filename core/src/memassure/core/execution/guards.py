@@ -36,18 +36,33 @@ The claim is last among the *checks* because the earlier ones are
 cheap and do not consume anything: a request that fails the target
 check must not burn a grant.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    FrozenSet,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
-from memassure.core.contracts.authorization import AuthorizationPort, make_idempotency_key
+from memassure.core.contracts.authorization import (
+    AuthorizationPort,
+    make_idempotency_key,
+)
 from memassure.core.contracts.operation import plan_digest
 from memassure.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
+    TrustLevel,
 )
 from memassure.core.domain.operation import ExecutionMode
 
@@ -273,9 +288,7 @@ class GuardPipeline:
         self._guards: Mapping[str, Guard] = MappingProxyType(mutable_guards)
         self._order: Tuple[str, ...] = tuple(mutable_order)
         self._required: FrozenSet[str] = mutable_required
-        self._guard_identities: Mapping[str, int] = MappingProxyType(
-            mutable_identities
-        )
+        self._guard_identities: Mapping[str, int] = MappingProxyType(mutable_identities)
 
         missing = [
             name for name in _REQUIRED_GUARDS_CANONICAL if name not in self._guards
@@ -463,6 +476,15 @@ def principal_guard(*, required_roles: Sequence[PrincipalRole] = ()) -> Guard:
     def guard(context: GuardContext) -> GuardVerdict:
         principal = context.principal
         if principal is None:
+            return GuardVerdict.DENY
+        # An untrusted principal is refused even if it carries a
+        # verification object and approver roles: the trust level is a
+        # separate assertion from "is_verified" (which only checks that a
+        # verification object is present), and a caller-constructed
+        # principal must not be able to act while untrusted
+        # (REV-005-002). Approval itself is still the grant guard's
+        # job, resolved by the trusted approver.
+        if principal.trust_level is TrustLevel.UNTRUSTED:
             return GuardVerdict.DENY
         if not principal.is_verified:
             return GuardVerdict.DENY
