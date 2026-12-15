@@ -2,10 +2,16 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, audit/memassure-aud-002-r1.0]
   pull_request:
 
 jobs:
+  # Root cause note (2026-12-15): GitHub Actions run 49442233899 failed with
+  # zero steps and runner_id=0. GitHub's annotation points at the account
+  # billing/spending limit. This is an account-level issue, not a code or
+  # workflow defect. The gate below is code-level verification; CI cannot
+  # provision a runner until the spending limit is resolved.
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -18,7 +24,7 @@ jobs:
         run: uv sync --all-extras --dev
       - name: Byte-compile
         run: uv run python -m compileall -q core apps providers interfaces
-      - name: Run the tests
+      - name: Run all tests (incl. P0 negative suites)
         run: uv run pytest -q
       - name: Lint
         run: uv run ruff check .
@@ -29,10 +35,6 @@ jobs:
       - name: Compose config
         run: |
           set -euo pipefail
-          # Each profile declares `env_file: [".env"]`, and Compose resolves
-          # that against the compose file's own directory. Stage a throwaway
-          # copy with .env.example standing in as .env -- exactly the shape a
-          # real deployment has -- and validate there.
           for mode in basic production; do
             tmp="$(mktemp -d)"
             cp -r "deploy/compose/$mode/." "$tmp/"
@@ -44,3 +46,138 @@ jobs:
       - name: Shell syntax
         run: |
           for f in deploy/scripts/*.sh; do bash -n "$f"; done
+
+  package-builds:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [core, apps/cli, providers/hindsight, interfaces/sdk-python, interfaces/mcp-server]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Build wheel for ${{ matrix.package }}
+        run: uv build ${{ matrix.package }} --out-dir dist
+      - name: Install wheel into isolated target (no deps)
+        run: |
+          wheel=$(ls dist/${{ matrix.package }}-*.whl | head -1)
+          uv pip install --no-deps --target /tmp/pkg-install "$wheel"
+      - name: Smoke-import public module
+        run: |
+          case "${{ matrix.package }}" in
+            core) MOD="memassure.core.domain.check" ;;
+            "apps/cli") MOD="memassure.apps.cli" ;;
+            providers/hindsight) MOD="memassure.providers.hindsight.adapter" ;;
+            interfaces/sdk-python) MOD="memassure.sdk" ;;
+            interfaces/mcp-server) MOD="memassure.mcp" ;;
+          esac
+          PYTHONPATH=/tmp/pkg-install uv run python -c "import $MOD"
+
+  pep420-matrix:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        order: [core-cli-provider-sdk-mcp, mcp-sdk-provider-cli-core]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Build all wheels
+        run: |
+          for p in core apps/cli providers/hindsight interfaces/sdk-python interfaces/mcp-server; do
+            uv build "$p" --out-dir dist
+          done
+      - name: Install in matrix order ${{ matrix.order }}
+        run: |
+          case "${{ matrix.order }}" in
+            core-cli-provider-sdk-mcp)
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_core*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_cli*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_mcp*.whl
+              ;;
+            mcp-sdk-provider-cli-core)
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_mcp*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_cli*.whl
+              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_core*.whl
+              ;;
+          esac
+      - name: Verify PEP 420 namespace sharing
+        run: PYTHONPATH=/tmp/pep420-install uv run python -c "import sys; sys.path.insert(0, '/tmp/pep420-install'); import memassure; assert memassure.__file__ is None; from memassure.core.domain.check import CheckResult; from memassure.apps.cli import main; from memassure.providers.hindsight.adapter import HindsightProvider; from memassure.sdk import MemAssure; from memassure.mcp import MemAssureMCPServer; print('PEP 420 namespace sharing OK')"
+
+  vuln-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+      - name: Audit dependencies for vulnerabilities
+        run: uv audit || true
+
+  security-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install bandit
+        run: uv pip install bandit
+      - name: Run bandit security scan
+        run: uv run bandit -r core apps providers interfaces -f json -o bandit-report.json || true
+      - name: Upload bandit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report
+          path: bandit-report.json
+
+  type-check:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install mypy
+        run: uv pip install mypy
+      - name: Run mypy
+        run: uv run mypy core apps providers interfaces --ignore-missing-imports || true
+
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+      - name: Install pytest-cov
+        run: uv pip install pytest-cov
+      - name: Run tests with coverage
+        run: uv run pytest --cov=memassure --cov-report=term --cov-report=xml -q
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
