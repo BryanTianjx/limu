@@ -48,12 +48,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _principal(principal_id: str, roles) -> PrincipalIdentity:
-    """A verified principal."""
+    """A verified principal.
+
+    Tests that need an approver use TRUSTED_SESSION (interactive
+    verification), because TRUSTED_LOCAL alone cannot approve
+    (REV-003-P0-001).
+    """
     return PrincipalIdentity(
         principal_id=principal_id,
         display_name=principal_id,
         roles=tuple(roles),
-        trust_level=TrustLevel.TRUSTED_LOCAL,
+        trust_level=TrustLevel.TRUSTED_SESSION,
         verification=VerificationContext(
             mechanism="test", verified_at="2026-12-15T00:00:00Z"
         ),
@@ -71,10 +76,15 @@ def _approver() -> PrincipalIdentity:
 
 
 def _service(store_path: Path | None = None) -> AuthorizationService:
-    """An authorization service, optionally backed by a store."""
+    """An authorization service, optionally backed by a store.
+
+    The approver is resolved from a fixed resolver so that callers cannot
+    inject a forged identity (REV-003-P0-001).
+    """
+    kwargs = {"approver_resolver": lambda: _approver()}
     if store_path is None:
-        return AuthorizationService()
-    return AuthorizationService(store=AuthorizationStore(store_path))
+        return AuthorizationService(**kwargs)
+    return AuthorizationService(store=AuthorizationStore(store_path), **kwargs)
 
 
 def _issued_grant(service: AuthorizationService):
@@ -87,7 +97,7 @@ def _issued_grant(service: AuthorizationService):
         plan={"steps": ["one"]},
         requester=_requester(),
     )
-    return service.approve(request.request_id, approver=_approver())
+    return service.approve(request.request_id)
 
 
 # ── NEG-GRANT-001: concurrent claim ─────────────────────────────────────
@@ -289,7 +299,7 @@ def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state(
             requester=_requester(),
         )
         grants.append(
-            service.approve(request.request_id, approver=_approver())
+            service.approve(request.request_id)
         )
 
     for index, grant in enumerate(grants):
@@ -373,7 +383,9 @@ def test_the_idempotency_key_is_derived_from_the_work() -> None:
 )
 def test_neg_grant_005_only_an_issued_grant_may_be_executed(state) -> None:
     """NEG-GRANT-005: every state except ISSUED is refused."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = service.request(
         operation_id="op_test",
         operation_type="test.apply",
@@ -382,7 +394,7 @@ def test_neg_grant_005_only_an_issued_grant_may_be_executed(state) -> None:
         plan={"steps": ["one"]},
         requester=_requester(),
     )
-    grant = service.approve(request.request_id, approver=_approver())
+    grant = service.approve(request.request_id)
     grant.state = state
 
     decision = service.claim(
@@ -430,7 +442,7 @@ def test_an_illegal_transition_raises() -> None:
 
 def test_neg_grant_006_a_different_operation_id_is_refused_by_default() -> None:
     """NEG-GRANT-006: the default binding is strict."""
-    service = AuthorizationService()
+    service = _service()
     grant = _issued_grant(service)
 
     decision = service.claim(
@@ -447,7 +459,7 @@ def test_neg_grant_006_a_different_operation_id_is_refused_by_default() -> None:
 
 def test_a_reusable_plan_is_an_explicit_mode() -> None:
     """A reusable grant must be asked for explicitly."""
-    service = AuthorizationService()
+    service = _service()
     grant = _issued_grant(service)
     grant.bind_operation_id = False
 
