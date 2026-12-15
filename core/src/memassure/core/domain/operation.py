@@ -68,6 +68,57 @@ class OperationStatus(str, Enum):
         )
 
 
+#: The legal operation status transitions.
+#:
+#: MEMASSURE-AUD-002 F13: the status could move freely, so a terminal
+#: operation could go back to running and the audit trail could claim
+#: an operation finished and then continued. This table is the only
+#: source of truth, and a transition that is not in it is refused.
+OPERATION_TRANSITIONS: Dict[OperationStatus, tuple] = {
+    OperationStatus.PENDING: (
+        OperationStatus.PLANNED,
+        OperationStatus.AWAITING_AUTHORIZATION,
+        OperationStatus.RUNNING,
+        OperationStatus.FAILED,
+        OperationStatus.CANCELLED,
+    ),
+    OperationStatus.PLANNED: (
+        OperationStatus.AWAITING_AUTHORIZATION,
+        OperationStatus.RUNNING,
+        OperationStatus.FAILED,
+        OperationStatus.CANCELLED,
+    ),
+    OperationStatus.AWAITING_AUTHORIZATION: (
+        OperationStatus.RUNNING,
+        OperationStatus.FAILED,
+        OperationStatus.CANCELLED,
+    ),
+    OperationStatus.RUNNING: (
+        OperationStatus.SUCCEEDED,
+        OperationStatus.FAILED,
+        OperationStatus.CANCELLED,
+    ),
+    # The terminal states have no outgoing transition. A finished
+    # operation is finished.
+    OperationStatus.SUCCEEDED: (),
+    OperationStatus.FAILED: (),
+    OperationStatus.CANCELLED: (),
+}
+
+
+class IllegalOperationTransition(RuntimeError):
+    """Raised when an operation is asked to make an illegal transition.
+
+    The message names the states, so the audit record shows what was
+    attempted.
+    """
+
+
+def can_transition(current: OperationStatus, target: OperationStatus) -> bool:
+    """Whether *current* may become *target*."""
+    return target in OPERATION_TRANSITIONS.get(current, ())
+
+
 def new_operation_id() -> str:
     """Return a fresh unique operation identifier."""
     return f"op_{uuid.uuid4().hex}"
@@ -102,24 +153,40 @@ class OperationContext:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     # ── lifecycle ───────────────────────────────────────────────────────
+    def transition_to(self, target: OperationStatus) -> "OperationContext":
+        """Move to *target*, refusing an illegal transition.
+
+        The transition matrix is the only source of truth. A terminal
+        operation cannot move again (MEMASSURE-AUD-002 F13).
+
+        Raises:
+            IllegalOperationTransition: when the move is not legal.
+        """
+        if self.status is target:
+            return self
+        if not can_transition(self.status, target):
+            raise IllegalOperationTransition(
+                f"an operation in {self.status.value} cannot move to "
+                f"{target.value}"
+            )
+        self.status = target
+        return self
+
     def mark_running(self) -> "OperationContext":
         """Move to RUNNING."""
-        self.status = OperationStatus.RUNNING
-        return self
+        return self.transition_to(OperationStatus.RUNNING)
 
     def mark_planned(self) -> "OperationContext":
         """Move to PLANNED (a plan was produced, nothing was changed)."""
-        self.status = OperationStatus.PLANNED
-        return self
+        return self.transition_to(OperationStatus.PLANNED)
 
     def mark_awaiting_authorization(self) -> "OperationContext":
         """Move to AWAITING_AUTHORIZATION."""
-        self.status = OperationStatus.AWAITING_AUTHORIZATION
-        return self
+        return self.transition_to(OperationStatus.AWAITING_AUTHORIZATION)
 
     def mark_succeeded(self, result_ref: Optional[str] = None) -> "OperationContext":
         """Move to SUCCEEDED and stamp the completion time."""
-        self.status = OperationStatus.SUCCEEDED
+        self.transition_to(OperationStatus.SUCCEEDED)
         self.completed_at = _now()
         if result_ref is not None:
             self.result_ref = result_ref
@@ -127,7 +194,7 @@ class OperationContext:
 
     def mark_failed(self, result_ref: Optional[str] = None) -> "OperationContext":
         """Move to FAILED and stamp the completion time."""
-        self.status = OperationStatus.FAILED
+        self.transition_to(OperationStatus.FAILED)
         self.completed_at = _now()
         if result_ref is not None:
             self.result_ref = result_ref
@@ -135,7 +202,7 @@ class OperationContext:
 
     def mark_cancelled(self) -> "OperationContext":
         """Move to CANCELLED and stamp the completion time."""
-        self.status = OperationStatus.CANCELLED
+        self.transition_to(OperationStatus.CANCELLED)
         self.completed_at = _now()
         return self
 
