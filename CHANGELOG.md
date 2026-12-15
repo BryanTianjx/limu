@@ -1,0 +1,100 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- **Architecture.** The codebase is rebuilt on the MemAssure design
+  baseline (PRD-001, SAD-001, ADR-001..023): a modular monolith with
+  ports and adapters. The layers are `domain`, `contracts`,
+  `application`, `execution`, `authorization`, `policy` and `evidence`,
+  and the dependency rules are enforced by
+  `tests/architecture/test_layer_dependencies.py` rather than by
+  convention.
+- **Operation model.** Every operation carries an `operation_id`, an
+  execution mode (`read_only`, `plan`, `apply`, `isolated_test`) and a
+  status. The status, the check result and the process exit code are
+  three separate models that are never merged.
+- **Check results.** A closed four-value vocabulary: `PASS`, `WARN`,
+  `FAIL`, `NOT_CHECKED`. An unknown verdict is a schema error, never a
+  silent pass, and a run that skipped a check can never aggregate into a
+  pass.
+- **Exit-code contract.** The exit code is derived from the result:
+  `0` all pass, `1` failure, `2` warning or unchecked, `3` refused,
+  `64` usage error.
+- **Authorization lifecycle.** Requests, approvals, grants and execution
+  are separated. A grant is bound to the operation, the target, the plan
+  digest and the scope; it expires, it can be revoked, it is single-use
+  by default, and an agent may not approve its own request.
+- **Evidence store.** Every operation writes a structured evidence
+  record with a content hash, into a `0700` directory with `0600` files,
+  written atomically.
+- **Graded redaction.** Strict by default. A credential is never emitted
+  at any redaction level, and the key-prefix rules match at a token
+  boundary so that ordinary words are not corrupted.
+- **Entry points.** The CLI (`memassure`), the Python SDK (`memassure`)
+  and the MCP server (`memassure-mcp`) all call the same application use
+  cases, so no entry point can bypass the authorization gate.
+- **Skills.** Eight task skills in the host-native `SKILL.md` format:
+  environment audit, provider diagnostics, deployment, agent
+  integration, E2E validation, backup and restore, reliability audit and
+  acceptance report.
+- **Packaging.** A uv workspace with five independently versioned
+  distributions sharing a PEP 420 implicit namespace.
+
+### Changed
+
+- The repository root is `memassure/`. The `memops-foundry` name is
+  retired; ADR-023 records why.
+- The deployment assets, the backup and restore machinery, the provider
+  error taxonomy and the host adapters are carried forward from
+  HindsightDeploy.
+
+### Fixed
+
+- A check that reported `FAIL` could still yield a successful operation
+  status.
+- An unknown check verdict escaped the executor instead of being
+  recorded as a failure.
+- The plan digest of an authorization request changed when the request
+  was reloaded from the store, so a re-approved grant did not match the
+  plan it was approved for.
+- The key-prefix redaction rule matched inside ordinary words, which
+  corrupted authorization messages.
+- A bearer token in free prose was not removed at the `off` redaction
+  level.
+- The Compose file path was resolved one directory too high.
+- The manifest root in the bank lifecycle module was resolved one
+  directory too high, and the module could not be imported at all
+  because `jsonschema` was not declared as a dependency.
+- The provider adapter read `ok` from the restore drill report, which
+  only carries `restore_verified`; a successful drill was reported as a
+  failure.
+- The provider adapter read `backup_id` and `path` from the backup
+  artifact, which carries `directory` and `artifact`; every backup was
+  reported with an empty identifier.
+- The provider adapter read `valid` from the backup verification
+  report, which carries `checksum_ok` and `manifest_ok`; a verified
+  backup was reported as failed.
+- The provider adapter read a `cleanup` mapping from the memory-loop
+  result, which reports the cleanup as a stage plus a flag; a failed
+  cleanup was reported as a clean pass.
+- The provider adapter read the health report's `version`, which it does
+  not carry; the version is now taken from the version check's evidence.
+- The backup listing raised `NameError` because `Path` was not
+  imported.
+
+### Known limitations
+
+- The design baseline is `Proposed`. The ADRs have not been marked
+  Accepted.
+- The Host Plugin adapters are not implemented; the host seam and its
+  registry are, and the concrete adapters live in the provider
+  distribution.
+- The compatibility matrix reports `declared` and `not_checked`. It does
+  not yet report `tested`, because there is no version-matrix test suite.

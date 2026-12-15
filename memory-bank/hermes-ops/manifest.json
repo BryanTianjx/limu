@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "version": 1,
+  "bank_id": "ops",
+  "name": "Ops",
+  "purpose": "hermes_infrastructure_operations",
+  "description": "",
+  "mission": "记录 Hermes Agent 与本机基础设施的运维事实：部署、记忆服务、配置与回滚路径。",
+  "ownership": {
+    "type": "shared",
+    "project_id": "ops"
+  },
+  "scope": [
+    "Deployment topology, compose project and volume names",
+    "Backup and restore paths, and the verification evidence",
+    "Memory bank routing rules and profile-to-bank mapping"
+  ],
+  "exclusions": [
+    "API keys, tokens, passwords and other credentials",
+    "Personal identifiers or unrelated personal history",
+    "Unverified assumptions presented as facts",
+    "Transient logs with no expected reuse value",
+    "Personal context (belongs to the personal bank)"
+  ],
+  "template": "seed.md",
+  "tags": [
+    "seed",
+    "ops",
+    "infrastructure"
+  ],
+  "provisioning": {
+    "bank_policy": "ensure_present",
+    "seed": {
+      "enabled": true,
+      "source": "seed.md",
+      "mode": "once_per_seed_revision"
+    }
+  },
+  "recording_policy": {
+    "require_source_and_date": true,
+    "require_verification_status": true,
+    "separate_facts_from_hypotheses": true,
+    "prefer_updates_over_duplicate_entries": true
+  }
+}

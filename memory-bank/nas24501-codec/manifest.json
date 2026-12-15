@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "version": 1,
+  "bank_id": "nas24501-codec",
+  "name": "NAS24501 Codec",
+  "purpose": "3gpp_protocol_codec",
+  "description": "",
+  "mission": "记录 3GPP NAS 协议编解码器与 TS 24.501 协议工程实现知识。",
+  "ownership": {
+    "type": "project",
+    "project_id": "nrnas-codec"
+  },
+  "scope": [
+    "3GPP TS 24.501 NAS message structure and codec design decisions",
+    "Spec-to-source generation workflow and review gates",
+    "Verified test results and known limitations"
+  ],
+  "exclusions": [
+    "API keys, tokens, passwords and other credentials",
+    "Personal identifiers or unrelated personal history",
+    "Unverified assumptions presented as facts",
+    "Transient logs with no expected reuse value",
+    "Wi-Fi codec details (they belong to wifi-codec)",
+    "Cross-protocol generic knowledge (belongs to protocol-knowledge)"
+  ],
+  "template": "seed.md",
+  "tags": [
+    "seed",
+    "3gpp",
+    "nas",
+    "codec"
+  ],
+  "provisioning": {
+    "bank_policy": "ensure_present",
+    "seed": {
+      "enabled": true,
+      "source": "seed.md",
+      "mode": "once_per_seed_revision"
+    }
+  },
+  "recording_policy": {
+    "require_source_and_date": true,
+    "require_verification_status": true,
+    "separate_facts_from_hypotheses": true,
+    "prefer_updates_over_duplicate_entries": true
+  }
+}

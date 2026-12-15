@@ -1,0 +1,371 @@
+"""The MemAssure MCP server.
+
+ADR-013: *the MCP server exposes stable use cases as tools.* It is an
+**adapter**, not a business kernel. Every tool here is a thin call into
+the same application use cases the CLI and the SDK call, through the
+same executor, with the same authorization gate and the same evidence
+store.
+
+That is what makes NEG-018 and NEG-020 hold:
+
+* an MCP caller that asks for an unauthorized Apply is refused exactly
+  as a CLI caller would be;
+* no MCP tool shells out to a container command directly, so there is no
+  path around the policy layer.
+
+The tool set follows SAD-001 §6.4. The tool names are the ones the PRD
+lists, and each tool's input is a small, explicit schema -- there is no
+arbitrary-shell or arbitrary-file tool, by design.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, List, Optional
+
+from memassure.core.application import UseCaseResult
+
+#: The contract version of the tool surface.
+MCP_CONTRACT_VERSION = "1.0"
+
+
+class ToolError(Exception):
+    """Raised when a tool is called with an invalid input.
+
+    A tool error is a *usage* error, not an operation result: it is
+    reported as such so the caller can tell "you called me wrongly" from
+    "the thing you asked about is not fine".
+    """
+
+
+class ToolDefinition:
+    """The description of one MCP tool.
+
+    The description is what an agent reads to decide whether to call the
+    tool, so it states the side-effect class explicitly. A tool that can
+    change something says so.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        description: str,
+        input_schema: Dict[str, Any],
+        handler: Callable[[Dict[str, Any]], UseCaseResult],
+        *,
+        side_effecting: bool = False,
+        requires_grant: bool = False,
+    ) -> None:
+        """Define a tool.
+
+        Args:
+            name: the tool name.
+            description: what the tool does and what it returns.
+            input_schema: the JSON Schema of the input.
+            handler: the callable that runs the use case.
+            side_effecting: whether the tool can change the target.
+            requires_grant: whether the tool requires an authorization
+                grant.
+        """
+        self.name = name
+        self.description = description
+        self.input_schema = input_schema
+        self.handler = handler
+        self.side_effecting = side_effecting
+        self.requires_grant = requires_grant
+
+    def to_dict(self) -> Dict[str, Any]:
+        """The tool descriptor, as an MCP client sees it."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "inputSchema": self.input_schema,
+            "annotations": {
+                "sideEffecting": self.side_effecting,
+                "requiresGrant": self.requires_grant,
+            },
+        }
+
+
+class MemAssureMCPServer:
+    """The MCP tool surface.
+
+    The server is transport-agnostic on purpose: the tool definitions
+    and the dispatch logic are what matter, and they are testable
+    without a running MCP transport.
+    """
+
+    def __init__(self, *, mode: str = "basic", requested_by: str = "mcp-client"):
+        """Create the server.
+
+        Args:
+            mode: the deployment profile.
+            requested_by: the principal recorded on the operations this
+                server runs.
+        """
+        from memassure.sdk import MemAssure
+
+        self.mode = mode
+        self.requested_by = requested_by
+        self.client = MemAssure(mode=mode, requested_by=requested_by)
+        self._tools: Dict[str, ToolDefinition] = {}
+        self._register_tools()
+
+    # ── tool registration ────────────────────────────────────────────────
+    def _register_tools(self) -> None:
+        """Register the tool surface."""
+        string = {"type": "string"}
+        boolean = {"type": "boolean"}
+
+        self._add(
+            ToolDefinition(
+                "inspect_environment",
+                "Inspect the memory provider deployment's environment. "
+                "Read-only. Returns the check results and the evidence ids.",
+                {
+                    "type": "object",
+                    "properties": {"check_llm": boolean},
+                },
+                lambda args: self.client.inspect_environment(
+                    check_llm=bool(args.get("check_llm", False))
+                ),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "inspect_provider",
+                "Inspect the provider's identity, health and configuration. "
+                "Read-only.",
+                {
+                    "type": "object",
+                    "properties": {"check_llm": boolean},
+                },
+                lambda args: self.client.inspect_provider(
+                    check_llm=bool(args.get("check_llm", False))
+                ),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "diagnose_provider",
+                "Explain why the provider is unhealthy. Read-only. "
+                "Supplying status_code classifies the observed failure.",
+                {
+                    "type": "object",
+                    "properties": {"status_code": {"type": "integer"}},
+                },
+                lambda args: self.client.diagnose_provider(
+                    status_code=args.get("status_code")
+                ),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "inspect_memory_banks",
+                "List the provider's memory banks. Read-only.",
+                {"type": "object", "properties": {}},
+                lambda args: self.client.inspect_memory_banks(),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "validate_agent_connection",
+                "Check how an agent host is wired to the provider. Read-only.",
+                {
+                    "type": "object",
+                    "properties": {"host": string},
+                    "required": ["host"],
+                },
+                lambda args: self.client.validate_agent_connection(
+                    host=args["host"]
+                ),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "run_memory_e2e_test",
+                "Run an isolated end-to-end memory write/read/cleanup cycle. "
+                "SIDE-EFFECTING: it writes to an isolated test bank. "
+                "Requires an authorization grant and an isolated target.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "bank_id": string,
+                        "host": string,
+                        "write_probe": boolean,
+                        "cleanup": boolean,
+                        "grant_id": string,
+                    },
+                    "required": ["bank_id"],
+                },
+                lambda args: self.client.run_memory_e2e_test(
+                    bank_id=args["bank_id"],
+                    host=args.get("host", "hermes"),
+                    write_probe=bool(args.get("write_probe", True)),
+                    cleanup=bool(args.get("cleanup", True)),
+                    grant_id=args.get("grant_id"),
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "plan_deployment",
+                "Compute a deployment plan. Read-only: nothing is changed.",
+                {
+                    "type": "object",
+                    "properties": {"mode": string},
+                },
+                lambda args: self.client.plan_deployment(plan_only=True),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "apply_deployment",
+                "Execute an approved deployment plan. SIDE-EFFECTING: it "
+                "starts the Compose project. Requires an authorization grant "
+                "whose plan digest matches the plan.",
+                {
+                    "type": "object",
+                    "properties": {"grant_id": string},
+                    "required": ["grant_id"],
+                },
+                lambda args: self.client.plan_deployment(
+                    plan_only=False, grant_id=args["grant_id"]
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "create_backup",
+                "Create a backup of the deployment. SIDE-EFFECTING: it "
+                "writes a backup artifact. Requires an authorization grant.",
+                {
+                    "type": "object",
+                    "properties": {"label": string, "grant_id": string},
+                    "required": ["grant_id"],
+                },
+                lambda args: self.client.create_backup(
+                    label=args.get("label"), grant_id=args["grant_id"]
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "verify_restore",
+                "Prove a backup can be restored, in an isolated target. "
+                "SIDE-EFFECTING: it restores into a disposable container. "
+                "Requires an authorization grant.",
+                {
+                    "type": "object",
+                    "properties": {"target": string, "grant_id": string},
+                    "required": ["target", "grant_id"],
+                },
+                lambda args: self.client.test_restore(
+                    target=args["target"], grant_id=args["grant_id"]
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "generate_audit_report",
+                "Generate a report from the evidence that already exists. "
+                "Read-only: it never runs a check of its own.",
+                {
+                    "type": "object",
+                    "properties": {"operation_id": string},
+                },
+                lambda args: self.client.generate_report(
+                    operation_id=args.get("operation_id")
+                ),
+            )
+        )
+
+    def _add(self, definition: ToolDefinition) -> None:
+        """Register one tool."""
+        self._tools[definition.name] = definition
+
+    # ── the MCP surface ──────────────────────────────────────────────────
+    def list_tools(self) -> List[Dict[str, Any]]:
+        """The tool descriptors."""
+        return [tool.to_dict() for tool in self._tools.values()]
+
+    def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Call a tool.
+
+        Args:
+            name: the tool name.
+            arguments: the tool arguments.
+
+        Returns:
+            The structured result.
+
+        Raises:
+            ToolError: for an unknown tool or invalid arguments.
+        """
+        tool = self._tools.get(name)
+        if tool is None:
+            raise ToolError(
+                f"unknown tool {name!r}; available: "
+                + ", ".join(sorted(self._tools))
+            )
+
+        args = arguments or {}
+        missing = [
+            key
+            for key in tool.input_schema.get("required", [])
+            if key not in args
+        ]
+        if missing:
+            raise ToolError(
+                f"tool {name!r} is missing required argument(s): "
+                + ", ".join(missing)
+            )
+
+        result = tool.handler(args)
+        return _result_to_payload(result)
+
+    def capabilities(self) -> Dict[str, Any]:
+        """The server's capability advertisement."""
+        return {
+            "contract_version": MCP_CONTRACT_VERSION,
+            "server": "memassure",
+            "tools": sorted(self._tools),
+            "side_effecting_tools": sorted(
+                name for name, tool in self._tools.items() if tool.side_effecting
+            ),
+        }
+
+
+def _result_to_payload(result: UseCaseResult) -> Dict[str, Any]:
+    """Convert a use-case result into the tool's structured output."""
+    payload = result.to_dict()
+    payload["text"] = _render_text(result)
+    return payload
+
+
+def _render_text(result: UseCaseResult) -> str:
+    """A short human-readable summary of the result."""
+    lines = [
+        f"operation {result.operation_id} ({result.operation_type}): "
+        f"{result.status}"
+    ]
+    for item in result.checks:
+        lines.append(f"  {item.get('result', '')} {item.get('name', '')}: "
+                     f"{item.get('detail', '')}")
+    if result.error:
+        lines.append(f"  error: {result.error}")
+    return "\n".join(lines)
+
+
+__all__ = [
+    "MemAssureMCPServer",
+    "ToolDefinition",
+    "ToolError",
+    "MCP_CONTRACT_VERSION",
+]

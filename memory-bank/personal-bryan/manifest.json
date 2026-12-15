@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "version": 1,
+  "bank_id": "personal",
+  "name": "Personal",
+  "purpose": "personal_long_term_context",
+  "description": "",
+  "mission": "记录用户的长期上下文：工作范围、偏好、协作方式与跨项目延续性事实。",
+  "ownership": {
+    "type": "personal",
+    "project_id": "private"
+  },
+  "scope": [
+    "User identity, working scope and collaboration preferences",
+    "Cross-session environment facts that remain valid",
+    "Standing decisions and their reasons"
+  ],
+  "exclusions": [
+    "API keys, tokens, passwords and other credentials",
+    "Personal identifiers or unrelated personal history",
+    "Unverified assumptions presented as facts",
+    "Transient logs with no expected reuse value",
+    "Project-specific protocol implementation details (they belong to the codec banks)"
+  ],
+  "template": "seed.md",
+  "tags": [
+    "seed",
+    "personal",
+    "context"
+  ],
+  "provisioning": {
+    "bank_policy": "ensure_present",
+    "seed": {
+      "enabled": true,
+      "source": "seed.md",
+      "mode": "once_per_seed_revision"
+    }
+  },
+  "recording_policy": {
+    "require_source_and_date": true,
+    "require_verification_status": true,
+    "separate_facts_from_hypotheses": true,
+    "prefer_updates_over_duplicate_entries": true
+  }
+}

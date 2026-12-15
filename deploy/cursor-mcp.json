@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "hindsight-wifi": {
+      "url": "http://localhost:8888/mcp/",
+      "timeout": 300,
+      "headers": {
+        "X-Bank-Id": "wifi-codec"
+      }
+    },
+    "hindsight-nas": {
+      "url": "http://localhost:8888/mcp/",
+      "timeout": 300,
+      "headers": {
+        "X-Bank-Id": "nas24501-codec"
+      }
+    },
+    "hindsight-protocol": {
+      "url": "http://localhost:8888/mcp/",
+      "timeout": 300,
+      "headers": {
+        "X-Bank-Id": "protocol-knowledge"
+      }
+    }
+  }
+}

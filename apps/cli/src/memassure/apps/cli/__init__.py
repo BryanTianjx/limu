@@ -1,0 +1,778 @@
+"""The ``memassure`` command-line application.
+
+The command hierarchy is fixed by PRD-001 §C.1::
+
+    memassure version
+    memassure doctor
+    memassure env audit
+    memassure provider inspect
+    memassure provider diagnose
+    memassure provider deploy
+    memassure agent check
+    memassure agent validate
+    memassure backup verify
+    memassure restore test
+    memassure workflow audit
+    memassure workflow launch
+    memassure workflow reliability
+    memassure operation inspect
+    memassure operation list
+    memassure auth request
+    memassure auth approve
+    memassure auth inspect
+    memassure report generate
+
+The rules the CLI obeys, and why:
+
+* **The CLI parses arguments and renders. It contains no business
+  rules.** Every command body delegates to a use case in
+  :mod:`memassure.core.application`. That is what MA-006 asked for and
+  what NEG-023 tests.
+* **``--output json`` is the only machine-output parameter.** No
+  ``--json`` alias exists.
+* **stdout carries the machine result; stderr carries commentary.**
+* **The exit code comes from the result**, derived by
+  :mod:`memassure.core.domain.exit_code`.
+"""
+from __future__ import annotations
+
+import sys
+from typing import Any, List, Optional
+
+import click
+import typer
+
+from typing import TYPE_CHECKING
+
+from memassure.core.application import UseCaseContext, UseCaseResult
+from memassure.core.application.backup import create_backup, test_restore, verify_backup
+from memassure.core.application.integration import (
+    run_memory_e2e_test,
+    validate_agent_connection,
+)
+from memassure.core.application.provider import (
+    diagnose_provider,
+    inspect_environment,
+    inspect_memory_banks,
+    inspect_provider,
+)
+from memassure.core.application.report import build_report, render_markdown
+from memassure.core.domain.exit_code import ExitCode
+from memassure.core.domain.operation import new_operation_id
+from memassure.core.evidence import RedactionLevel
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from memassure.core.authorization import AuthorizationService
+
+from .render import (
+    OutputFormat,
+    emit,
+    parse_output_format,
+    print_help_hint,
+    usage_error,
+)
+
+app = typer.Typer(
+    help="MemAssure — Production Assurance for Agent Memory.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+
+# ── shared options ──────────────────────────────────────────────────────
+_output_option = typer.Option(
+    "text",
+    "--output",
+    help="Machine output format: json | text.",
+    show_default=True,
+)
+_redaction_option = typer.Option(
+    "strict",
+    "--redaction",
+    help="Redaction level: strict | standard | off. Credential fields "
+         "are never shown, at any level.",
+)
+
+
+def _build_context(
+    *,
+    mode: str = "basic",
+    requested_by: str = "local-operator",
+) -> UseCaseContext:
+    """Wire the use-case collaborators.
+
+    The wiring itself lives in the composition root, which is the one
+    place a concrete adapter is named.
+    """
+    from .composition import build_context
+
+    return build_context(mode=mode, requested_by=requested_by)
+
+
+def _authorization_service() -> "AuthorizationService":
+    """An authorization service backed by the persistent store."""
+    from .composition import build_authorization_service
+
+    return build_authorization_service()
+
+
+def _save_authorization_request(request: Any) -> None:
+    """Persist an authorization request."""
+    from .composition import build_authorization_service
+
+    build_authorization_service()._store.save_request(request)
+
+
+def _run(
+    result: UseCaseResult,
+    output: str,
+    redaction: str,
+) -> None:
+    """Render a use-case result and exit with the derived code."""
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        code = usage_error(str(exc))
+        raise typer.Exit(code=int(code)) from exc
+
+    level = RedactionLevel(redaction.strip().lower())
+    code = emit(result, output=fmt, redaction=level)
+    raise typer.Exit(code=int(code))
+
+
+# ── top level ───────────────────────────────────────────────────────────
+@app.command()
+def version(
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Show the component versions and the contract version."""
+    from memassure.core import __version__
+    from memassure.core.domain.compatibility import VersionFingerprint
+
+    fingerprint = VersionFingerprint(
+        engine_version=__version__,
+        cli_version=__version__,
+        contract_version="1.0",
+    )
+    payload = {
+        "schema_version": "1.0",
+        "name": "memassure",
+        "version": __version__,
+        "fingerprint": fingerprint.to_dict(),
+    }
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(f"memassure {__version__}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@app.command()
+def doctor(
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Check the local prerequisites: Python, Docker, the deployment tree."""
+    from memassure.core.application.doctor import doctor as doctor_use_case
+
+    context = _build_context()
+    result = doctor_use_case(context)
+    _run(result, output, redaction)
+
+
+# ── env ─────────────────────────────────────────────────────────────────
+env_app = typer.Typer(help="Environment inspection.", no_args_is_help=True)
+app.add_typer(env_app, name="env")
+
+
+@env_app.command("audit")
+def env_audit(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    check_llm: bool = typer.Option(False, "--check-llm",
+                                   help="Also run a real LLM inference probe."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Audit the provider deployment's environment."""
+    context = _build_context(mode=mode)
+    result = inspect_environment(context, check_llm=check_llm)
+    _run(result, output, redaction)
+
+
+# ── provider ────────────────────────────────────────────────────────────
+provider_app = typer.Typer(help="Provider inspection and diagnosis.",
+                            no_args_is_help=True)
+app.add_typer(provider_app, name="provider")
+
+
+@provider_app.command("inspect")
+def provider_inspect(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    check_llm: bool = typer.Option(False, "--check-llm"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Inspect the provider's identity, health and configuration."""
+    context = _build_context(mode=mode)
+    result = inspect_provider(context, check_llm=check_llm)
+    _run(result, output, redaction)
+
+
+@provider_app.command("diagnose")
+def provider_diagnose(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    status_code: Optional[int] = typer.Option(None, "--status-code",
+                                               help="The HTTP status observed."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Explain a provider failure."""
+    context = _build_context(mode=mode)
+    result = diagnose_provider(context, status_code=status_code)
+    _run(result, output, redaction)
+
+
+@provider_app.command("banks")
+def provider_banks(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """List the provider's memory banks."""
+    context = _build_context(mode=mode)
+    result = inspect_memory_banks(context)
+    _run(result, output, redaction)
+
+
+@provider_app.command("deploy")
+def provider_deploy(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    plan: bool = typer.Option(False, "--plan", help="Compute the plan; change nothing."),
+    apply: bool = typer.Option(False, "--apply", help="Execute the approved plan."),
+    grant_id: Optional[str] = typer.Option(None, "--grant", help="Authorization grant id."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Deploy or plan a provider deployment.
+
+    ``--plan`` and ``--apply`` are mutually exclusive (NEG-001), and
+    ``--apply`` requires a valid authorization grant.
+    """
+    if plan and apply:
+        code = usage_error("--plan and --apply are mutually exclusive")
+        raise typer.Exit(code=int(code))
+    if not plan and not apply:
+        # A side-effecting operation must be requested explicitly. The
+        # default is not "apply" (NEG-001: the mode is a semantic
+        # property, not an implicit default).
+        code = usage_error(
+            "one of --plan or --apply is required; a deployment is never "
+            "applied implicitly"
+        )
+        raise typer.Exit(code=int(code))
+
+    context = _build_context(mode=mode)
+    from memassure.core.application.deployment import plan_deployment
+
+    result = plan_deployment(context, mode=mode, plan_only=plan,
+                             grant_id=grant_id if apply else None)
+    _run(result, output, redaction)
+
+
+# ── agent ───────────────────────────────────────────────────────────────
+agent_app = typer.Typer(help="Agent host integration.", no_args_is_help=True)
+app.add_typer(agent_app, name="agent")
+
+
+@agent_app.command("check")
+def agent_check(
+    host: str = typer.Option("hermes", "--host", help="hermes | cursor | codex"),
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Check how the agent host is wired to the provider."""
+    context = _build_context(mode=mode)
+    result = validate_agent_connection(context, host=host)
+    _run(result, output, redaction)
+
+
+@agent_app.command("validate")
+def agent_validate(
+    bank: str = typer.Option(..., "--bank", help="The isolated test bank."),
+    host: str = typer.Option("hermes", "--host"),
+    mode: str = typer.Option("basic", "--mode"),
+    write_probe: bool = typer.Option(True, "--write-probe/--no-write-probe"),
+    cleanup: bool = typer.Option(True, "--cleanup/--no-cleanup"),
+    grant_id: Optional[str] = typer.Option(None, "--grant",
+                                            help="Authorization grant id."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Run an isolated end-to-end memory write/read/cleanup cycle."""
+    context = _build_context(mode=mode)
+    result = run_memory_e2e_test(
+        context,
+        bank_id=bank,
+        host=host,
+        write_probe=write_probe,
+        cleanup=cleanup,
+        grant_id=grant_id,
+    )
+    _run(result, output, redaction)
+
+
+# ── backup / restore ────────────────────────────────────────────────────
+backup_app = typer.Typer(help="Backup inspection and creation.", no_args_is_help=True)
+app.add_typer(backup_app, name="backup")
+
+
+@backup_app.command("verify")
+def backup_verify(
+    target: Optional[str] = typer.Option(None, "--target", help="A specific backup."),
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Verify backup *integrity*. This does not prove restorability."""
+    context = _build_context(mode=mode)
+    result = verify_backup(context, target=target, mode=mode)
+    _run(result, output, redaction)
+
+
+@backup_app.command("create")
+def backup_create(
+    label: Optional[str] = typer.Option(None, "--label"),
+    mode: str = typer.Option("basic", "--mode"),
+    grant_id: Optional[str] = typer.Option(None, "--grant"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Create a new backup. Requires an authorization grant."""
+    context = _build_context(mode=mode)
+    result = create_backup(context, label=label, mode=mode, grant_id=grant_id)
+    _run(result, output, redaction)
+
+
+restore_app = typer.Typer(help="Restore verification.", no_args_is_help=True)
+app.add_typer(restore_app, name="restore")
+
+
+@restore_app.command("test")
+def restore_test(
+    target: str = typer.Option(..., "--target", help="The backup to restore."),
+    mode: str = typer.Option("basic", "--mode"),
+    container: str = typer.Option("hindsight-restore-drill", "--container"),
+    grant_id: Optional[str] = typer.Option(None, "--grant"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Prove a backup can be restored, in an isolated target."""
+    context = _build_context(mode=mode)
+    result = test_restore(context, target=target, mode=mode,
+                           container_name=container, grant_id=grant_id)
+    _run(result, output, redaction)
+
+
+# ── workflow ────────────────────────────────────────────────────────────
+workflow_app = typer.Typer(help="Delivery workflows. Each one composes use "
+                            "cases; none of them contains business rules.",
+                            no_args_is_help=True)
+app.add_typer(workflow_app, name="workflow")
+
+
+@workflow_app.command("audit")
+def workflow_audit(
+    mode: str = typer.Option("basic", "--mode"),
+    check_llm: bool = typer.Option(False, "--check-llm"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Audit the environment, the provider and the memory banks."""
+    from memassure.core.application.workflow import audit_workflow
+
+    context = _build_context(mode=mode)
+    result = audit_workflow(context, check_llm=check_llm)
+    _run(result, output, redaction)
+
+
+@workflow_app.command("launch")
+def workflow_launch(
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Plan a deployment and check that the environment is ready."""
+    from memassure.core.application.workflow import launch_workflow
+
+    context = _build_context(mode=mode)
+    result = launch_workflow(context, mode=mode)
+    _run(result, output, redaction)
+
+
+@workflow_app.command("reliability")
+def workflow_reliability(
+    mode: str = typer.Option("basic", "--mode"),
+    restore_target: Optional[str] = typer.Option(
+        None, "--restore-target", help="Also drill this backup."
+    ),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Check the backup integrity, and drill a restore when asked."""
+    from memassure.core.application.workflow import reliability_workflow
+
+    context = _build_context(mode=mode)
+    result = reliability_workflow(context, mode=mode, restore_target=restore_target)
+    _run(result, output, redaction)
+
+
+@workflow_app.command("list")
+def workflow_list(
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """List the workflows, their steps and their preconditions."""
+    from memassure.core.application.workflow import workflow_catalogue
+
+    catalogue = workflow_catalogue()
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps({"schema_version": "1.0", "workflows": catalogue},
+                         indent=2, ensure_ascii=False))
+    else:
+        for item in catalogue:
+            print(f"{item['name']:14} mode={item['mode']:10} "
+                  f"steps={', '.join(item['steps'])}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+# ── operation ───────────────────────────────────────────────────────────
+operation_app = typer.Typer(help="Operation and evidence inspection.",
+                            no_args_is_help=True)
+app.add_typer(operation_app, name="operation")
+
+
+@operation_app.command("list")
+def operation_list(
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """List the recorded evidence, newest last."""
+    from memassure.core.evidence import EvidenceStore
+
+    store = EvidenceStore()
+    records = store.list_records()
+    payload = {
+        "schema_version": "1.0",
+        "operation_id": "operation.list",
+        "operation_type": "operation.list",
+        "mode": "read_only",
+        "status": "SUCCEEDED",
+        "checks": [],
+        "summary": {"records": records},
+        "evidence_ids": [r.get("evidence_id") for r in records],
+        "refused": False,
+        "error": "",
+        "exit_code": 0,
+    }
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        for record in records:
+            print(f"{record.get('evidence_id')}  {record.get('status'):12} "
+                  f"{record.get('subject', '')}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@operation_app.command("inspect")
+def operation_inspect(
+    evidence_id: str = typer.Option(..., "--id", help="The evidence id."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Show one evidence record and verify its integrity."""
+    from memassure.core.evidence import EvidenceStore
+
+    store = EvidenceStore()
+    record = store.read(evidence_id)
+    if record is None:
+        print(f"error: no evidence record {evidence_id!r}", file=sys.stderr)
+        raise typer.Exit(code=int(ExitCode.FAILURE))
+
+    verification = store.verify(store.directory / f"{evidence_id}.json")
+    payload = {
+        "schema_version": "1.0",
+        "operation_id": evidence_id,
+        "operation_type": "operation.inspect",
+        "mode": "read_only",
+        "status": "SUCCEEDED",
+        "checks": [],
+        "summary": {"record": record, "integrity": verification},
+        "evidence_ids": [evidence_id],
+        "refused": False,
+        "error": "",
+        "exit_code": 0,
+    }
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(f"evidence: {evidence_id}")
+        print(f"  status:   {record.get('status')}")
+        print(f"  subject:  {record.get('subject')}")
+        print(f"  integrity: {'ok' if verification.get('valid') else 'TAMPERED'}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+# ── auth ────────────────────────────────────────────────────────────────
+auth_app = typer.Typer(help="Authorization requests and grants.", no_args_is_help=True)
+app.add_typer(auth_app, name="auth")
+
+
+@auth_app.command("request")
+def auth_request(
+    operation_type: str = typer.Option(..., "--operation-type"),
+    target: str = typer.Option(..., "--target"),
+    scope: List[str] = typer.Option([], "--scope", help="Repeatable."),
+    requested_by: str = typer.Option("agent", "--requested-by"),
+    justification: str = typer.Option("", "--justification"),
+    plan_file: Optional[str] = typer.Option(
+        None, "--plan-file",
+        help="A JSON file holding the plan to authorize.",
+    ),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Request an authorization. This does not grant anything.
+
+    The plan that is authorized must be the plan that is later applied.
+    For a deployment, take the plan from
+    ``memassure provider deploy --plan`` and pass it with ``--plan-file``
+    so that the digest matches exactly.
+    """
+    import json
+    from pathlib import Path
+
+    if plan_file:
+        try:
+            plan = json.loads(Path(plan_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            code = usage_error(f"could not read the plan file: {exc}")
+            raise typer.Exit(code=int(code)) from exc
+    elif operation_type == "provider.deploy":
+        # Build the same plan the apply would build, so the digest
+        # matches without the operator having to copy anything.
+        from memassure.core.application.deployment import build_deployment_plan
+
+        context = _build_context(mode=target)
+        plan = build_deployment_plan(target, context.operations)
+    else:
+        plan = {"operation_type": operation_type, "target": target,
+                "scope": sorted(scope)}
+
+    service = _authorization_service()
+    request = service.request(
+        operation_id=new_operation_id(),
+        operation_type=operation_type,
+        target_id=target,
+        allowed_scope=list(scope),
+        plan=plan,
+        requested_by=requested_by,
+        justification=justification,
+    )
+    _save_authorization_request(request)
+    payload = request.to_dict()
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(f"request id: {request.request_id}")
+        print(f"plan digest: {request.digest}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@auth_app.command("approve")
+def auth_approve(
+    request_id: str = typer.Option(..., "--request-id"),
+    approved_by: str = typer.Option("local-admin", "--approved-by"),
+    expires_in: int = typer.Option(3600, "--expires-in", help="Seconds."),
+    max_uses: int = typer.Option(1, "--max-uses"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Approve a request and issue a grant.
+
+    A requester may not approve their own request (ADR-019, NEG-005).
+    """
+    service = _authorization_service()
+    try:
+        grant = service.approve(
+            request_id,
+            approved_by=approved_by,
+            approval_source="local-cli",
+            expires_in_seconds=expires_in,
+            max_uses=max_uses,
+        )
+    except Exception as exc:  # noqa: BLE001 - the gate reports its refusal
+        print(f"error: {exc}", file=sys.stderr)
+        raise typer.Exit(code=int(ExitCode.REFUSED)) from exc
+
+    payload = grant.to_dict()
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(f"grant id: {grant.grant_id}")
+        print(f"expires:  {grant.expires_at}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@auth_app.command("inspect")
+def auth_inspect(
+    grant_id: Optional[str] = typer.Option(None, "--grant-id"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Show the grants known to this installation."""
+    service = _authorization_service()
+    grants = [g.to_dict() for g in service.list_grants()]
+    payload = {
+        "schema_version": "1.0",
+        "operation_id": "auth.inspect",
+        "operation_type": "auth.inspect",
+        "mode": "read_only",
+        "status": "SUCCEEDED",
+        "checks": [],
+        "summary": {"grants": grants},
+        "evidence_ids": [],
+        "refused": False,
+        "error": "",
+        "exit_code": 0,
+    }
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        for grant in grants:
+            print(f"{grant['grant_id']}  {grant['state']:10} "
+                  f"{grant['operation_type']} -> {grant['target_id']}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+# ── report ──────────────────────────────────────────────────────────────
+report_app = typer.Typer(help="Report generation.", no_args_is_help=True)
+app.add_typer(report_app, name="report")
+
+
+@report_app.command("generate")
+def report_generate(
+    operation_id: Optional[str] = typer.Option(None, "--operation-id"),
+    out: Optional[str] = typer.Option(None, "--out", help="Write JSON+MD here."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Generate a report from the evidence that already exists.
+
+    This never runs a check of its own (NEG-022).
+    """
+    from memassure.core.domain.compatibility import VersionFingerprint
+    from memassure.core.evidence import EvidenceStore
+
+    store = EvidenceStore()
+    fingerprint = VersionFingerprint(
+        contract_version="1.0",
+        provider_adapter_version="0.1.0",
+    )
+    report = build_report(
+        evidence_store=store,
+        operation_id=operation_id,
+        fingerprint=fingerprint,
+    )
+
+    if out:
+        from memassure.core.application.report import write_report
+
+        write_report(report, __import__("pathlib").Path(out))
+
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(report, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(render_markdown(report))
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """The console-script entry point.
+
+    Typer is invoked with ``standalone_mode=False`` so that the exit
+    code is ours to decide rather than Click's default. In that mode
+    typer *returns* the exit code of a command that raised
+    :class:`typer.Exit` instead of raising it, so both paths are handled
+    below.
+    """
+    try:
+        returned = app(args=argv, standalone_mode=False)
+    except typer.Exit as exc:
+        return int(exc.exit_code)
+    except SystemExit as exc:  # pragma: no cover - typer internals
+        return int(exc.code or 0)
+    except click.UsageError as exc:
+        # A bad invocation is a usage error, not an operation result.
+        message = exc.format_message() if hasattr(exc, "format_message") else str(exc)
+        return int(usage_error(message))
+    except Exception as exc:  # noqa: BLE001 - the CLI must not leak a traceback
+        print(f"error: {exc}", file=sys.stderr)
+        print_help_hint()
+        return int(ExitCode.FAILURE)
+
+    if isinstance(returned, int):
+        return returned
+    return int(ExitCode.SUCCESS)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

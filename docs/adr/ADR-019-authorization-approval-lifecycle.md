@@ -1,0 +1,26 @@
+# ADR-019 — Authorization Approval Lifecycle
+
+- **状态**：Proposed
+- **日期**：2026-12-14
+- **关联审计**：MEMASSURE-AUD-001 / MA-002
+- **关联任务**：R11-T02
+
+## Context
+
+仅凭 `--apply` 或可由 Agent 自行调用的 `auth grant` 无法建立可信审批边界。
+
+## Decision
+
+授权生命周期分为 Request、Approval、Grant、Validation、Execution、Consumption/Revocation。Grant 绑定 Operation ID、Target ID、Plan Digest、Allowed Scope、Expiry、Use Limit、Approver 和 Approval Source。审批主体必须来自可信身份边界。计划摘要、目标或范围变化使 Grant 失效；支持撤销、过期和防重放。
+
+## Negative Acceptance Tests
+
+- 普通 Agent 批准自身请求必须拒绝。
+- Plan Digest 变化后 Apply 必须拒绝。
+- Target 或 Scope 不匹配必须拒绝。
+- 过期、撤销或已消费的一次性 Grant 必须拒绝。
+- 授权拒绝不得被记录为执行成功。
+
+## Consequences
+
+需要定义本地管理员身份、审批凭据存储和外部审批 Provider 的扩展点。不得把密钥写入普通 Evidence。
