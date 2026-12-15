@@ -35,7 +35,6 @@ from memassure.core.contracts.evidence import EvidencePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
 from memassure.core.execution.guards import (
-    DEFAULT_GUARD_ORDER,
     GuardContext,
     GuardPipeline,
     GuardResult,
@@ -595,13 +594,16 @@ class Executor:
                     subject=subject,
                 )
 
-        # 4. Execution order must match the canonical order: required
-        # guards must appear in results in the same relative order as
-        # DEFAULT_GUARD_ORDER. Reordered guards change authorization
+        # 4. Execution order must match the canonical order: every
+        # required guard must appear in the results, and the required
+        # guards must appear in the same relative order as
+        # REQUIRED_GUARDS. Reordered guards change authorization
         # semantics (e.g. grant consumed before isolation verified).
-        required_in_order = [
-            name for name in DEFAULT_GUARD_ORDER if name in produced_by_name
-        ]
+        #
+        # REQUIRED_GUARDS is the order source, not DEFAULT_GUARD_ORDER:
+        # when a deployment adds an extra required guard, the order
+        # check must follow the required set.
+        required_in_order = list(REQUIRED_GUARDS)
         result_names_in_order = [
             r.name for r in guard_results if r.name in REQUIRED_GUARDS
         ]

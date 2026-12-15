@@ -572,3 +572,88 @@ def test_untampered_pipeline_allows_valid_execution() -> None:
         "the provider's write path was not reached for valid execution"
     )
 
+
+# ── missing guard: the order check must not skip it ────────────────────
+
+
+def _drop_one_guard_result(
+    pipeline: GuardPipeline,
+) -> None:
+    """Wrap run() to drop one required guard's result entirely."""
+    original_run = pipeline.run
+
+    def dropping_run(context):
+        results = original_run(context)
+        # Drop the 'isolation' result: the pipeline claims to have run
+        # fewer checks than the canonical set requires.
+        return [r for r in results if r.name != "isolation"]
+
+    pipeline.run = dropping_run
+
+
+def test_a_dropped_guard_result_is_refused() -> None:
+    """REV-004-002: dropping a required guard's result refuses execution.
+
+    The order check must not silently skip a required guard that
+    produced no result.
+    """
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _drop_one_guard_result(pipeline)
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+# ── REV-004-006: the refusal is recorded as evidence ───────────────────
+
+
+def test_the_integrity_refusal_is_recorded_as_evidence() -> None:
+    """REV-004-006: a tampered pipeline leaves a verifiable record."""
+    provider = _FakeProvider()
+    store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver_principal(),
+    )
+    pipeline = build_default_pipeline(authorization=authorization)
+    _replace_guard_implementation(pipeline, "principal")
+    executor = Executor(
+        authorization=authorization, evidence=store, guards=pipeline
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+    # The refusal produced evidence, and the evidence says FAIL.
+    assert outcome.evidence_ids, "the integrity refusal wrote no evidence"
+    for evidence_id in outcome.evidence_ids:
+        record = store.read(evidence_id)
+        assert record is not None, f"evidence {evidence_id} was not written"
+        assert record["status"] != "PASS", (
+            "the integrity refusal was recorded as PASS"
+        )
+
+    # And the operation did not succeed.
+    assert outcome.context.status.value == "FAILED"
