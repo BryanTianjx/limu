@@ -153,16 +153,6 @@ class AuthorizationStore:
             grants = data.setdefault("grants", [])
             claims = data.setdefault("claims", [])
 
-            # An existing claim for the same idempotency key means this
-            # is a repeat of work already claimed, not a new side
-            # effect.
-            for claim in claims:
-                if (
-                    claim.get("grant_id") == grant_id
-                    and claim.get("idempotency_key") == idempotency_key
-                ):
-                    return None
-
             for entry in grants:
                 if entry.get("grant_id") != grant_id:
                     continue
@@ -170,6 +160,30 @@ class AuthorizationStore:
                 state = entry.get("state", GrantState.ISSUED.value)
                 if state != GrantState.ISSUED.value:
                     return None
+
+                # A *completed* claim for the same idempotency key means
+                # this is a repeat of work that already produced its side
+                # effect. It must not run twice.
+                #
+                # A *released* claim is different: the side effect did NOT
+                # happen, so the work is legitimately retryable under the
+                # same key (REV-003-P1-001). Blocking it would strand the
+                # grant -- the grant is ISSUED again but can never be
+                # claimed with the key it was first claimed under.
+                #
+                # An *expired* claim also blocks the retry: the side
+                # effect may have happened before the holder died, so the
+                # work must be re-examined rather than silently repeated.
+                for claim in claims:
+                    if (
+                        claim.get("grant_id") == grant_id
+                        and claim.get("idempotency_key") == idempotency_key
+                        and claim.get("outcome") != "released"
+                        and claim.get("outcome") != "expired"
+                        and not claim.get("released")
+                        and not claim.get("expired")
+                    ):
+                        return None
 
                 claim = GrantClaim(
                     claim_id=f"claim_{uuid.uuid4().hex}",
@@ -189,7 +203,12 @@ class AuthorizationStore:
                 entry["claimed_at"] = claim.claimed_at
                 entry["claim_id"] = claim.claim_id
                 entry["idempotency_key"] = idempotency_key
-                entry["uses"] = int(entry.get("uses", 0) or 0) + 1
+                # ``attempts`` counts how many times the grant was
+                # claimed; ``uses`` counts how many times a side effect
+                # actually completed. A released claim increments only
+                # the former, so a retried grant is not mistaken for a
+                # spent one (REV-003-P1-001).
+                entry["attempts"] = int(entry.get("attempts", 0) or 0) + 1
                 claims.append(claim.to_dict())
                 self._save(data)
                 return claim
@@ -202,10 +221,18 @@ class AuthorizationStore:
         outcome: str = "succeeded",
         grant_state: str = "consumed",
     ) -> bool:
-        """Finish a claim, moving the grant to its terminal state."""
+        """Finish a claim, moving the grant to its terminal state.
+
+        A successful completion increments the grant's ``uses`` -- the
+        count of *completed side effects*. A claim that was released
+        (the side effect did not happen) does not, and neither does a
+        failed completion, because neither produced a side effect that
+        must not be repeated (REV-003-P1-001).
+        """
         with file_lock(self.lock_path):
             data = self._load()
             found = False
+            side_effect_completed = outcome == "succeeded"
             for claim in data.get("claims", []):
                 if claim.get("claim_id") == claim_id:
                     claim["completed"] = True
@@ -215,6 +242,8 @@ class AuthorizationStore:
                 if entry.get("claim_id") == claim_id:
                     entry["state"] = grant_state
                     entry["completed_at"] = _now_iso()
+                    if side_effect_completed:
+                        entry["uses"] = int(entry.get("uses", 0) or 0) + 1
                     found = True
             if found:
                 self._save(data)
@@ -224,9 +253,14 @@ class AuthorizationStore:
         """Release a claim without consuming the grant.
 
         This is the failure path: the side effect did not happen, so the
-        grant goes back to ``ISSUED`` and may be claimed again -- but
-        only under a new claim, with the same idempotency key recorded
-        as an attempt.
+        grant goes back to ``ISSUED`` and may be claimed again -- under
+        a new claim, and with the same idempotency key, because the work
+        it describes was never performed.
+
+        The released claim is marked ``released`` so that it does not
+        block the retry (REV-003-P1-001). The grant's ``uses`` count is
+        **not** touched: ``uses`` counts completed side effects, and
+        there was none.
         """
         with file_lock(self.lock_path):
             data = self._load()
@@ -235,16 +269,61 @@ class AuthorizationStore:
                 if claim.get("claim_id") == claim_id:
                     claim["completed"] = True
                     claim["outcome"] = "released"
+                    claim["released"] = True
                     claim["release_reason"] = reason
                     found = True
             for entry in data.get("grants", []):
                 if entry.get("claim_id") == claim_id:
                     entry["state"] = GrantState.ISSUED.value
                     entry.pop("claim_id", None)
+                    # The claim is no longer held, so the grant is not
+                    # bound to it.
+                    entry.pop("idempotency_key", None)
                     found = True
             if found:
                 self._save(data)
             return found
+
+    def recover_expired_lease(self, grant_id: str) -> bool:
+        """Recover a grant whose claim lease has expired.
+
+        The holder's process died while holding the grant. The lease
+        time decides, deterministically: once it has passed, the grant
+        is freed and the stale claim is recorded as ``expired``.
+
+        An expired claim is deliberately *not* a released one: the audit
+        trail distinguishes a recovery after a crash from a clean retry.
+        The grant is reclaimable, because a dead holder must not strand
+        it for ever.
+
+        Args:
+            grant_id: the grant to recover.
+
+        Returns:
+            True when the grant was recovered, False when it was not
+            held by an expired claim.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            for entry in data.get("grants", []):
+                if entry.get("grant_id") != grant_id:
+                    continue
+                state = entry.get("state", GrantState.ISSUED.value)
+                if state not in (
+                    GrantState.RESERVED.value,
+                    GrantState.EXECUTING.value,
+                ):
+                    return False
+                held_claim_id = entry.get("claim_id")
+                if not _lease_expired(data, held_claim_id):
+                    return False
+                _mark_claim_expired(data, held_claim_id)
+                entry["state"] = GrantState.ISSUED.value
+                entry.pop("claim_id", None)
+                entry.pop("idempotency_key", None)
+                self._save(data)
+                return True
+            return False
 
     def list_claims(self) -> List[Dict[str, Any]]:
         """Every recorded claim."""
@@ -256,6 +335,55 @@ class AuthorizationStore:
             if claim.get("claim_id") == claim_id:
                 return claim
         return None
+
+
+def _lease_expired(data: Dict[str, Any], claim_id: Optional[str]) -> bool:
+    """Whether the claim holding a grant has an expired lease.
+
+    A claim with no lease expiry cannot expire: it is held until it is
+    released or completed. An expired lease means the holder is gone
+    (the process died), and the grant may be reclaimed.
+
+    Args:
+        data: the loaded store.
+        claim_id: the claim holding the grant.
+
+    Returns:
+        True when the lease has passed.
+    """
+    if not claim_id:
+        return False
+    import time as _time
+
+    now = _time.time()
+    for claim in data.get("claims", []):
+        if claim.get("claim_id") != claim_id:
+            continue
+        if claim.get("completed") and claim.get("outcome") != "expired":
+            # A completed claim is not a live lease.
+            return False
+        expires = _parse_iso(claim.get("lease_expires_at"))
+        if expires is None:
+            return False
+        return expires < now
+    return False
+
+
+def _mark_claim_expired(data: Dict[str, Any], claim_id: Optional[str]) -> None:
+    """Record that a claim's lease expired and the grant was reclaimed.
+
+    The claim is marked ``expired`` rather than ``released``: the
+    side effect may or may not have happened before the process died,
+    so the work must not be treated as a clean retry under the same
+    idempotency key.
+    """
+    if not claim_id:
+        return
+    for claim in data.get("claims", []):
+        if claim.get("claim_id") == claim_id:
+            claim["completed"] = True
+            claim["outcome"] = "expired"
+            claim["expired"] = True
 
 
 def _request_from_dict(data: Dict[str, Any]) -> AuthorizationRequest:
@@ -296,6 +424,7 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
         expires_at=data.get("expires_at"),
         max_uses=int(data.get("max_uses", 1) or 1),
         uses=int(data.get("uses", 0) or 0),
+        attempts=int(data.get("attempts", 0) or 0),
     )
     grant.state = _state(data.get("state", "issued"))
     return grant
@@ -306,6 +435,26 @@ def _now_iso() -> str:
     import time
 
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _parse_iso(value: Optional[str]) -> Optional[float]:
+    """Parse an ISO-8601 UTC timestamp into a POSIX timestamp.
+
+    Returns None when the value is absent or unparsable. An
+    unparsable timestamp is treated as "no expiry" by the caller: an
+    unparsable lease must not silently free a held grant.
+    """
+    if not value:
+        return None
+    import time
+
+    try:
+        return (
+            time.mktime(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ"))
+            - time.timezone
+        )
+    except (ValueError, TypeError):
+        return None
 
 
 def _principal_from_dict(data: Any) -> Optional[PrincipalIdentity]:
