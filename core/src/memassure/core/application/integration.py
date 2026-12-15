@@ -20,6 +20,7 @@ The E2E rules, all of them enforced here rather than in the CLI:
 5. **A provider that cannot isolate is not allowed to claim a sandbox**
    (NEG-017).
 """
+
 from __future__ import annotations
 
 import uuid
@@ -153,11 +154,11 @@ def validate_agent_connection(
                     f"host={info.host_id} version={info.version or 'unknown'}",
                 )
             )
-            host_checks = adapter.check_integration(endpoint or identity.get("api_url", ""))
-        except Exception as exc:  # noqa: BLE001 - host adapters are external
-            checks.append(
-                check("host.discovered", CheckResult.NOT_CHECKED, str(exc))
+            host_checks = adapter.check_integration(
+                endpoint or identity.get("api_url", "")
             )
+        except Exception as exc:  # noqa: BLE001 - host adapters are external
+            checks.append(check("host.discovered", CheckResult.NOT_CHECKED, str(exc)))
 
         for item in host_checks:
             checks.append(
@@ -276,7 +277,7 @@ def run_memory_e2e_test(
                 "refused": True,
             },
             requested_by=context.requested_by,
-            principal=context.principal,
+            principal=context.trusted_principal(),
             operation_id=operation_id,
             plan={
                 "operation": "memory.e2e",
@@ -298,8 +299,7 @@ def run_memory_e2e_test(
         if outcome.result.get("refused"):
             outcome.refused = True
             outcome.error = (
-                f"target {bank_id!r} is not supported for E2E; "
-                "refusing to write"
+                f"target {bank_id!r} is not supported for E2E; refusing to write"
             )
         return _to_result(outcome)
 
@@ -422,7 +422,7 @@ def run_memory_e2e_test(
         target=bank_id,
         body=body,
         requested_by=context.requested_by,
-        principal=context.principal,
+        principal=context.trusted_principal(),
         operation_id=operation_id,
         plan=plan,
         scope=list(E2E_SCOPE),

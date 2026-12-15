@@ -19,6 +19,7 @@ The body is a callable the caller supplies. This module never imports a
 provider or a host: it only knows about the operation model, the
 authorization service, the policy and the evidence store.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -127,9 +128,7 @@ class Executor:
         self.evidence = evidence
         self.policy = policy or ExecutionPolicy()
         self.events = events
-        self.guards = guards or GuardPipeline(
-            guards=_default_guards(authorization)
-        )
+        self.guards = guards or GuardPipeline(guards=_default_guards(authorization))
 
     def run(
         self,
@@ -146,6 +145,7 @@ class Executor:
         evidence_type: str = "execution",
         subject: Optional[str] = None,
         principal: Optional[PrincipalIdentity] = None,
+        principal_provider: Optional[Any] = None,
         metadata: Optional[Dict[str, Any]] = None,
         operation_id: Optional[str] = None,
     ) -> ExecutionOutcome:
@@ -200,13 +200,21 @@ class Executor:
                 context=context,
                 refused=True,
                 error=str(exc),
-                checks=[{"name": "preflight", "result": CheckResult.FAIL.value,
-                         "detail": str(exc)}],
+                checks=[
+                    {
+                        "name": "preflight",
+                        "result": CheckResult.FAIL.value,
+                        "detail": str(exc),
+                    }
+                ],
             )
 
         # ── 2. plan ───────────────────────────────────────────────────
-        effective_plan = plan if plan is not None else {"operation": operation_type,
-                                                        "target": target}
+        effective_plan = (
+            plan
+            if plan is not None
+            else {"operation": operation_type, "target": target}
+        )
         digest = plan_digest(effective_plan)
         context.plan_digest = digest
         if mode is ExecutionMode.PLAN:
@@ -230,7 +238,11 @@ class Executor:
                 scope=list(scope or []),
                 requested_by=context.requested_by,
                 grant_id=grant_id,
-                principal=principal,
+                principal=(
+                    principal_provider.resolve_requester()
+                    if principal_provider is not None
+                    else principal
+                ),
                 metadata=dict(metadata or {}),
             )
             guard_results = self.guards.run(guard_context)
@@ -241,9 +253,8 @@ class Executor:
             # (REV-003-P0-002).
             missing_results = self.guards.required_results_present(guard_results)
             if missing_results:
-                reason = (
-                    "required guards did not produce a result: "
-                    + ", ".join(repr(m) for m in missing_results)
+                reason = "required guards did not produce a result: " + ", ".join(
+                    repr(m) for m in missing_results
                 )
                 context.mark_awaiting_authorization()
                 self._record_event(
@@ -287,7 +298,9 @@ class Executor:
             # (REV-003-P0-002).
             produced_names = {r.name for r in guard_results}
             canonically_missing = [
-                name for name in _REQUIRED_GUARDS_CANONICAL if name not in produced_names
+                name
+                for name in _REQUIRED_GUARDS_CANONICAL
+                if name not in produced_names
             ]
             if canonically_missing:
                 reason = (
@@ -346,9 +359,7 @@ class Executor:
 
             denied = [r for r in guard_results if not r.allowed]
             if denied:
-                reason = "; ".join(
-                    f"{r.name}: {r.reason}" for r in denied
-                )
+                reason = "; ".join(f"{r.name}: {r.reason}" for r in denied)
                 context.mark_awaiting_authorization()
                 self._record_event(
                     context,
@@ -407,8 +418,13 @@ class Executor:
                 context=context,
                 refused=True,
                 error=str(exc),
-                checks=[{"name": "authorization", "result": CheckResult.FAIL.value,
-                         "detail": str(exc)}],
+                checks=[
+                    {
+                        "name": "authorization",
+                        "result": CheckResult.FAIL.value,
+                        "detail": str(exc),
+                    }
+                ],
             )
         except Exception as exc:  # noqa: BLE001 - the boundary must not leak
             # The side effect did not happen, so the claim is released
@@ -430,11 +446,15 @@ class Executor:
             return ExecutionOutcome(
                 context=context,
                 error=str(exc),
-                checks=[{"name": "execution", "result": CheckResult.FAIL.value,
-                         "detail": str(exc)}],
+                checks=[
+                    {
+                        "name": "execution",
+                        "result": CheckResult.FAIL.value,
+                        "detail": str(exc),
+                    }
+                ],
                 evidence_ids=list(context.evidence_refs),
             )
-
 
         # ── 5. verify ────────────────────────────────────────────────
         checks = list(result.get("checks", []))
@@ -577,10 +597,7 @@ class Executor:
                 continue  # handled by the missing-guards check above
             result = produced_by_name[name]
             trusted_id = guard_identities.get(name)
-            if (
-                result.guard_id is None
-                or result.guard_id != trusted_id
-            ):
+            if result.guard_id is None or result.guard_id != trusted_id:
                 return self._refuse_for_guard_integrity(
                     context=context,
                     reason=(
@@ -605,9 +622,7 @@ class Executor:
         # check must follow the required set.
         required_in_order = list(_REQUIRED_GUARDS_CANONICAL)
         result_names_in_order = [
-            r.name
-            for r in guard_results
-            if r.name in _REQUIRED_GUARDS_CANONICAL
+            r.name for r in guard_results if r.name in _REQUIRED_GUARDS_CANONICAL
         ]
         if required_in_order != result_names_in_order:
             return self._refuse_for_guard_integrity(
@@ -675,8 +690,9 @@ class Executor:
             evidence_ids=list(context.evidence_refs),
         )
 
-    def _record_event(self, context: OperationContext, event: str,
-                      payload: Dict[str, Any]) -> None:
+    def _record_event(
+        self, context: OperationContext, event: str, payload: Dict[str, Any]
+    ) -> None:
         """Persist one audit event.
 
         A critical audit event that cannot be persisted must not be
@@ -689,16 +705,18 @@ class Executor:
         """
         if self.events is None:
             return
-        self.events.append({
-            "event": event,
-            "operation_id": context.operation_id,
-            "operation_type": context.operation_type,
-            "mode": context.mode.value,
-            "target": context.target,
-            "status": context.status.value,
-            "timestamp": _now(),
-            **payload,
-        })
+        self.events.append(
+            {
+                "event": event,
+                "operation_id": context.operation_id,
+                "operation_type": context.operation_type,
+                "mode": context.mode.value,
+                "target": context.target,
+                "status": context.status.value,
+                "timestamp": _now(),
+                **payload,
+            }
+        )
 
 
 def _now() -> str:
