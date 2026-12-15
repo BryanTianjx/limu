@@ -16,6 +16,7 @@ These tests assert the fix:
   execution;
 * after pipeline tampering, the provider's write path is never called.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -63,8 +64,7 @@ def _expect_tampering_blocked(pipeline: GuardPipeline, tamper_fn, label: str) ->
     except (AttributeError, TypeError, ValueError, KeyError):
         return
     raise AssertionError(
-        f"tampering via {label} was not blocked; the pipeline state is "
-        "still mutable"
+        f"tampering via {label} was not blocked; the pipeline state is still mutable"
     )
 
 
@@ -87,9 +87,7 @@ def _build_executor(
             tamper(pipeline, monkeypatch)
         else:
             tamper(pipeline)
-    return Executor(
-        authorization=authorization, evidence=store, guards=pipeline
-    )
+    return Executor(authorization=authorization, evidence=store, guards=pipeline)
 
 
 class _FakeProvider:
@@ -191,9 +189,7 @@ def test_mutating_guard_registry_cannot_bypass_execution() -> None:
     )
     pipeline = build_default_pipeline(authorization=authorization)
 
-    _expect_tampering_blocked(
-        pipeline, lambda p: p._guards.clear(), "guard registry"
-    )
+    _expect_tampering_blocked(pipeline, lambda p: p._guards.clear(), "guard registry")
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
@@ -223,9 +219,7 @@ def test_mutating_guard_order_cannot_bypass_execution() -> None:
     )
     pipeline = build_default_pipeline(authorization=authorization)
 
-    _expect_tampering_blocked(
-        pipeline, lambda p: p._order.clear(), "execution order"
-    )
+    _expect_tampering_blocked(pipeline, lambda p: p._order.clear(), "execution order")
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
@@ -342,17 +336,13 @@ def test_provider_is_never_called_after_pipeline_tampering() -> None:
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
-        assert provider.write_calls == 0, (
-            f"provider wrote under {name} tampering"
-        )
+        assert provider.write_calls == 0, f"provider wrote under {name} tampering"
 
 
 # ── guard implementation replacement (REV-004-001) ─────────────────────
 
 
-def _replace_guard_implementation(
-    pipeline: GuardPipeline, name: str
-) -> None:
+def _replace_guard_implementation(pipeline: GuardPipeline, name: str) -> None:
     """Try to replace a guard implementation with a permissive lambda.
 
     REV-004-003: the guard registry is a read-only view and the pipeline
@@ -375,7 +365,8 @@ def test_replacing_principal_guard_cannot_bypass_execution() -> None:
     pipeline = build_default_pipeline(authorization=authorization)
 
     _expect_tampering_blocked(
-        pipeline, lambda p: _replace_guard_implementation(p, "principal"),
+        pipeline,
+        lambda p: _replace_guard_implementation(p, "principal"),
         "principal guard replacement",
     )
 
@@ -401,7 +392,8 @@ def test_replacing_isolation_guard_cannot_bypass_execution() -> None:
     pipeline = build_default_pipeline(authorization=authorization)
 
     _expect_tampering_blocked(
-        pipeline, lambda p: _replace_guard_implementation(p, "isolation"),
+        pipeline,
+        lambda p: _replace_guard_implementation(p, "isolation"),
         "isolation guard replacement",
     )
 
@@ -427,7 +419,8 @@ def test_replacing_grant_guard_cannot_bypass_execution() -> None:
     pipeline = build_default_pipeline(authorization=authorization)
 
     _expect_tampering_blocked(
-        pipeline, lambda p: _replace_guard_implementation(p, "grant"),
+        pipeline,
+        lambda p: _replace_guard_implementation(p, "grant"),
         "grant guard replacement",
     )
 
@@ -471,9 +464,7 @@ def test_reordering_guard_order_cannot_bypass_execution() -> None:
     )
     pipeline = build_default_pipeline(authorization=authorization)
 
-    _expect_tampering_blocked(
-        pipeline, _reorder_guard_order, "guard order reordering"
-    )
+    _expect_tampering_blocked(pipeline, _reorder_guard_order, "guard order reordering")
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
@@ -490,9 +481,7 @@ def test_reordering_guard_order_cannot_bypass_execution() -> None:
 # ── duplicate / forged results (REV-004-002 / REV-004-003) ─────────────
 
 
-def _duplicate_guard_result(
-    pipeline: GuardPipeline, monkeypatch
-) -> None:
+def _duplicate_guard_result(pipeline: GuardPipeline, monkeypatch) -> None:
     """Inject a duplicate result for one guard via the class.
 
     REV-004-003: an instance's ``run`` cannot be rebound (slots), so the
@@ -547,9 +536,7 @@ def test_duplicate_guard_result_cannot_bypass_execution(
     assert provider.write_calls == 0
 
 
-def _inject_forged_result(
-    pipeline: GuardPipeline, monkeypatch
-) -> None:
+def _inject_forged_result(pipeline: GuardPipeline, monkeypatch) -> None:
     """Inject a result from an unregistered guard via the class.
 
     REV-004-003: instance ``run`` cannot be rebound (slots). The
@@ -643,9 +630,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
-        assert provider.write_calls == 0, (
-            f"provider wrote under {name} tampering"
-        )
+        assert provider.write_calls == 0, f"provider wrote under {name} tampering"
 
     # B class: forging run() results, injected at the class level.
     for name, helper in (
@@ -671,9 +656,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
-        assert provider.write_calls == 0, (
-            f"provider wrote under {name} tampering"
-        )
+        assert provider.write_calls == 0, f"provider wrote under {name} tampering"
 
 
 # ── positive control: untampered pipeline still allows valid execution ─
@@ -687,9 +670,7 @@ def test_untampered_pipeline_allows_valid_execution() -> None:
         approver_resolver=lambda: _approver_principal(),
     )
     pipeline = build_default_pipeline(authorization=authorization)
-    executor = Executor(
-        authorization=authorization, evidence=store, guards=pipeline
-    )
+    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
 
     outcome = executor.run(
         operation_type="memory.e2e",
@@ -709,9 +690,7 @@ def test_untampered_pipeline_allows_valid_execution() -> None:
 # ── missing guard: the order check must not skip it ────────────────────
 
 
-def _drop_one_guard_result(
-    pipeline: GuardPipeline, monkeypatch
-) -> None:
+def _drop_one_guard_result(pipeline: GuardPipeline, monkeypatch) -> None:
     """Drop one required guard's result via the class.
 
     REV-004-003: instance ``run`` cannot be rebound (slots). The
@@ -770,9 +749,7 @@ def test_the_integrity_refusal_is_recorded_as_evidence(monkeypatch) -> None:
     # Forge a result at the class level (the instance cannot be
     # rebound); the integrity check must refuse and record evidence.
     _inject_forged_result(pipeline, monkeypatch)
-    executor = Executor(
-        authorization=authorization, evidence=store, guards=pipeline
-    )
+    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
 
     outcome = executor.run(
         operation_type="memory.e2e",
@@ -790,9 +767,7 @@ def test_the_integrity_refusal_is_recorded_as_evidence(monkeypatch) -> None:
     for evidence_id in outcome.evidence_ids:
         record = store.read(evidence_id)
         assert record is not None, f"evidence {evidence_id} was not written"
-        assert record["status"] != "PASS", (
-            "the integrity refusal was recorded as PASS"
-        )
+        assert record["status"] != "PASS", "the integrity refusal was recorded as PASS"
 
     # And the operation did not succeed.
     assert outcome.context.status.value == "FAILED"
@@ -848,3 +823,196 @@ def test_the_canonical_required_set_is_not_aliased_to_the_default_order() -> Non
         )
     finally:
         guards_module.DEFAULT_GUARD_ORDER = original
+
+
+# ── REV-005-001: a real Grant baseline for the integrity tests ──────────
+#
+# The previous forgery tests used grant_id="grant_x" and never created a
+# grant, so provider.write_calls == 0 could have come from the Grant
+# Guard refusing an unknown grant, not from the integrity check refusing
+# a tampered pipeline. The helpers below issue a REAL grant through the
+# resolver-bound approval path, bound to the exact operation/target/
+# scope/plan the Executor will claim, and satisfy the isolated-test
+# isolation guard with an explicit allowed decision. Under that baseline
+# the ONLY thing that can refuse a forged/duplicated result is the
+# Executor's integrity check.
+#
+# Grants are single-use, so each test builds its own fresh grant and
+# runs once; the "integrity disabled" case is its own test (not a second
+# run of the same grant) to keep the grant unconsumed.
+
+_GATE_OP_TYPE = "memory.e2e"
+_GATE_TARGET = "bank"
+_GATE_SCOPE = ["bank:write"]
+_GATE_PLAN = {
+    "operation": "memory.e2e",
+    "bank": "bank",
+    "probe": "integrity-baseline",
+    "version": 1,
+}
+
+
+def _requester_principal():
+    from memassure.core.authorization.identity import (
+        PrincipalIdentity,
+        PrincipalRole,
+        TrustLevel,
+        VerificationContext,
+    )
+
+    return PrincipalIdentity(
+        principal_id="client:cli",
+        display_name="cli",
+        roles=(PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR),
+        trust_level=TrustLevel.IDENTIFIED,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-15T00:00:00Z"
+        ),
+    )
+
+
+def _approver_principal_enum():
+    from memassure.core.authorization.identity import (
+        PrincipalIdentity,
+        PrincipalRole,
+        TrustLevel,
+        VerificationContext,
+    )
+
+    return PrincipalIdentity(
+        principal_id="local:approver",
+        display_name="approver",
+        roles=(PrincipalRole.APPROVER,),
+        trust_level=TrustLevel.TRUSTED_SESSION,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-15T00:00:00Z"
+        ),
+    )
+
+
+def _granted_executor(tmp_path, tamper=None, monkeypatch=None, suffix=""):
+    """Build an Executor with a REAL grant bound to the gate operation."""
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver_principal_enum()
+    )
+    operation_id = "op_guard_integrity_baseline" + suffix
+    request = authorization.request(
+        operation_id=operation_id,
+        operation_type=_GATE_OP_TYPE,
+        target_id=_GATE_TARGET,
+        allowed_scope=list(_GATE_SCOPE),
+        plan=_GATE_PLAN,
+        requester=_requester_principal(),
+    )
+    grant = authorization.approve(request.request_id)
+    pipeline = build_default_pipeline(authorization=authorization)
+    if tamper is not None:
+        if monkeypatch is not None:
+            tamper(pipeline, monkeypatch)
+        else:
+            tamper(pipeline)
+    executor = Executor(
+        authorization=authorization,
+        evidence=EvidenceStore(Path(tmp_path) / f"evidence{suffix}.jsonl"),
+        guards=pipeline,
+    )
+    return executor, _FakeProvider(), grant.grant_id, operation_id
+
+
+def _run_granted(executor, provider, grant_id, operation_id, **overrides):
+    kwargs = dict(
+        operation_type=_GATE_OP_TYPE,
+        mode=ExecutionMode.ISOLATED_TEST,
+        target=_GATE_TARGET,
+        scope=list(_GATE_SCOPE),
+        plan=_GATE_PLAN,
+        grant_id=grant_id,
+        operation_id=operation_id,
+        principal=_requester_principal(),
+        # A valid isolated-test isolation decision (allowed), so the
+        # isolation guard is satisfied and integrity is the only blocker.
+        metadata={
+            "isolation": {
+                "allowed": True,
+                "provider_id": "fake",
+                "resource_id": _GATE_TARGET,
+                "detail": "test fixture",
+            }
+        },
+        body=lambda _op: provider.run_e2e(),
+    )
+    kwargs.update(overrides)
+    return executor.run(**kwargs)
+
+
+def test_authorized_untampered_executes_exactly_once(tmp_path):
+    """REV-005-001 positive control: with a real grant, an untampered
+    pipeline claims the grant and executes the side effect exactly once."""
+    executor, provider, grant_id, operation_id = _granted_executor(tmp_path)
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
+    assert outcome.refused is False
+    assert provider.write_calls == 1
+
+
+def test_forged_result_with_valid_grant_refused(monkeypatch, tmp_path):
+    """REV-005-001: with a REAL grant and valid isolation, a forged guard
+    result is refused and writes zero times -- and the refusal is the
+    integrity check, not the grant (the grant is valid; isolation allowed;
+    the injected result is ALLOW)."""
+
+    def tamper(pipeline, mp):
+        _inject_forged_result(pipeline, mp)
+
+    executor, provider, grant_id, operation_id = _granted_executor(
+        tmp_path, tamper=tamper, monkeypatch=monkeypatch
+    )
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+def test_forged_result_executes_when_integrity_disabled(monkeypatch, tmp_path):
+    """REV-005-001 reverse: the SAME forged pipeline, with only the
+    integrity gate disabled and a FRESH valid grant, executes the side
+    effect exactly once. This proves the integrity check is what refuses
+    the forged result -- not the grant or isolation."""
+
+    def tamper(pipeline, mp):
+        _inject_forged_result(pipeline, mp)
+
+    executor, provider, grant_id, operation_id = _granted_executor(
+        tmp_path, tamper=tamper, monkeypatch=monkeypatch
+    )
+    monkeypatch.setattr(executor, "_verify_guard_pipeline_integrity", lambda **kw: None)
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
+    assert outcome.refused is False
+    assert provider.write_calls == 1
+
+
+def test_duplicate_result_with_valid_grant_refused(monkeypatch, tmp_path):
+    """REV-005-001: same baseline for a duplicated guard result."""
+
+    def tamper(pipeline, mp):
+        _duplicate_guard_result(pipeline, mp)
+
+    executor, provider, grant_id, operation_id = _granted_executor(
+        tmp_path, tamper=tamper, monkeypatch=monkeypatch
+    )
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+def test_duplicate_result_executes_when_integrity_disabled(monkeypatch, tmp_path):
+    """REV-005-001 reverse for a duplicated result."""
+
+    def tamper(pipeline, mp):
+        _duplicate_guard_result(pipeline, mp)
+
+    executor, provider, grant_id, operation_id = _granted_executor(
+        tmp_path, tamper=tamper, monkeypatch=monkeypatch
+    )
+    monkeypatch.setattr(executor, "_verify_guard_pipeline_integrity", lambda **kw: None)
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
+    assert outcome.refused is False
+    assert provider.write_calls == 1
