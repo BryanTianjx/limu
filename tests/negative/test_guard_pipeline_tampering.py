@@ -279,3 +279,296 @@ def test_provider_is_never_called_after_pipeline_tampering() -> None:
         assert provider.write_calls == 0, (
             f"provider wrote under {name} tampering"
         )
+
+
+# ── guard implementation replacement (REV-004-001) ─────────────────────
+
+
+def _replace_guard_implementation(
+    pipeline: GuardPipeline, name: str
+) -> None:
+    """Replace a guard implementation with a permissive lambda."""
+    from memassure.core.execution.guards import GuardVerdict
+
+    pipeline._guards[name] = lambda _context: GuardVerdict.ALLOW
+
+
+def test_replacing_principal_guard_cannot_bypass_execution() -> None:
+    """REV-004-001: replacing the principal guard refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _replace_guard_implementation(pipeline, "principal")
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+def test_replacing_isolation_guard_cannot_bypass_execution() -> None:
+    """REV-004-001: replacing the isolation guard refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _replace_guard_implementation(pipeline, "isolation")
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+def test_replacing_grant_guard_cannot_bypass_execution() -> None:
+    """REV-004-001: replacing the grant guard refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _replace_guard_implementation(pipeline, "grant")
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+# ── guard execution order tampering (REV-004-002) ──────────────────────
+
+
+def _reorder_guard_order(pipeline: GuardPipeline) -> None:
+    """Reorder guards: grant before isolation (wrong canonical order)."""
+    pipeline._order = [
+        "principal",
+        "grant",
+        "target",
+        "isolation",
+        "scope",
+        "idempotency",
+    ]
+
+
+def test_reordering_guard_order_cannot_bypass_execution() -> None:
+    """REV-004-002: reordering guards refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _reorder_guard_order(pipeline)
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+# ── duplicate / forged results (REV-004-002 / REV-004-003) ─────────────
+
+
+def _duplicate_guard_result(
+    pipeline: GuardPipeline,
+) -> None:
+    """Wrap run() to inject a duplicate result for one guard."""
+    from memassure.core.execution.guards import GuardResult, GuardVerdict
+
+    original_run = pipeline.run
+
+    def duplicated_run(context):
+        results = original_run(context)
+        # Inject a duplicate 'grant' result after the real one.
+        results.append(
+            GuardResult(
+                name="grant",
+                verdict=GuardVerdict.ALLOW,
+                reason="forged duplicate",
+                index=len(results),
+                guard_id=id(pipeline._guards["grant"]),
+            )
+        )
+        return results
+
+    pipeline.run = duplicated_run
+
+
+def test_duplicate_guard_result_cannot_bypass_execution() -> None:
+    """REV-004-002: a duplicated guard result refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _duplicate_guard_result(pipeline)
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+def _inject_forged_result(
+    pipeline: GuardPipeline,
+) -> None:
+    """Wrap run() to inject a result from an unregistered guard."""
+    from memassure.core.execution.guards import GuardResult, GuardVerdict
+
+    original_run = pipeline.run
+
+    def forged_run(context):
+        results = original_run(context)
+        # Inject a result from a non-existent "backdoor" guard.
+        results.append(
+            GuardResult(
+                name="backdoor",
+                verdict=GuardVerdict.ALLOW,
+                reason="forged",
+                index=len(results),
+                guard_id=0,
+            )
+        )
+        return results
+
+    pipeline.run = forged_run
+
+
+def test_forged_guard_result_cannot_bypass_execution() -> None:
+    """REV-004-003: a result from an unregistered guard refuses execution."""
+    provider = _FakeProvider()
+
+    def tamper(pipeline: GuardPipeline) -> None:
+        _inject_forged_result(pipeline)
+
+    executor = _build_executor(
+        EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        tamper=tamper,
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.ISOLATED_TEST,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+        grant_id="grant_x",
+    )
+
+    assert outcome.refused is True
+    assert provider.write_calls == 0
+
+
+# ── all tampering modes: provider write count is always 0 ──────────────
+
+
+def test_all_tampering_modes_provider_write_calls_zero() -> None:
+    """REV-004-005: under every tampering mode, provider writes zero times."""
+    provider = _FakeProvider()
+
+    tamper_modes = [
+        ("required_clear", lambda p: setattr(p, "_required", frozenset())),
+        ("guards_clear", lambda p: p._guards.clear()),
+        ("order_clear", lambda p: p._order.clear()),
+        ("principal_replace", lambda p: _replace_guard_implementation(p, "principal")),
+        ("isolation_replace", lambda p: _replace_guard_implementation(p, "isolation")),
+        ("grant_replace", lambda p: _replace_guard_implementation(p, "grant")),
+        ("order_reorder", _reorder_guard_order),
+        ("duplicate_result", _duplicate_guard_result),
+        ("forged_result", _inject_forged_result),
+    ]
+
+    for name, tamper in tamper_modes:
+        provider.write_calls = 0
+        executor = _build_executor(
+            EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+            tamper=tamper,
+        )
+        outcome = executor.run(
+            operation_type="memory.e2e",
+            mode=ExecutionMode.ISOLATED_TEST,
+            target="bank",
+            body=lambda _op: provider.run_e2e(),
+            grant_id="grant_x",
+        )
+        assert outcome.refused is True, f"not refused under {name} tampering"
+        assert provider.write_calls == 0, (
+            f"provider wrote {provider.write_calls} times under {name} tampering"
+        )
+
+
+# ── positive control: untampered pipeline still allows valid execution ─
+
+
+def test_untampered_pipeline_allows_valid_execution() -> None:
+    """REV-004-007: an untampered pipeline still permits valid execution."""
+    provider = _FakeProvider()
+    store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver_principal(),
+    )
+    pipeline = build_default_pipeline(authorization=authorization)
+    executor = Executor(
+        authorization=authorization, evidence=store, guards=pipeline
+    )
+
+    outcome = executor.run(
+        operation_type="memory.e2e",
+        mode=ExecutionMode.READ_ONLY,
+        target="bank",
+        body=lambda _op: provider.run_e2e(),
+    )
+
+    assert outcome.refused is False, (
+        f"untampered pipeline refused valid execution: {outcome.error}"
+    )
+    assert provider.write_calls == 1, (
+        "the provider's write path was not reached for valid execution"
+    )
+

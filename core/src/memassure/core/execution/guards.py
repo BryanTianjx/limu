@@ -77,13 +77,27 @@ class GuardFailure(str, Enum):
 
 @dataclass
 class GuardResult:
-    """One guard's decision."""
+    """One guard's decision.
+
+    ``guard_id`` is the ``id()`` of the guard function object that
+    actually executed. The Executor cross-checks this against the
+    identities captured when the pipeline was built, so a replaced or
+    forged guard implementation cannot pass as the trusted one
+    (REV-004-001).
+
+    ``index`` is the position at which the guard executed. The Executor
+    cross-checks it against the canonical order, so reordered or
+    duplicated guards cannot pass
+    (REV-004-002).
+    """
 
     name: str
     verdict: GuardVerdict
     reason: str = ""
     failure: Optional[GuardFailure] = None
     details: Dict[str, Any] = field(default_factory=dict)
+    guard_id: Optional[int] = None
+    index: Optional[int] = None
 
     @property
     def allowed(self) -> bool:
@@ -98,6 +112,8 @@ class GuardResult:
             "reason": self.reason,
             "failure": self.failure.value if self.failure else None,
             "details": dict(self.details),
+            "guard_id": self.guard_id,
+            "index": self.index,
         }
 
 
@@ -196,10 +212,20 @@ class GuardPipeline:
         # The canonical required set cannot be reduced; a caller may only
         # add guards to it. Stored as a private frozenset so external code
         # cannot shrink the required guard set after construction
-        # (REV-003-P0-002).
+        # (REV-003-P0-002 / REV-004-003).
         self._required: frozenset[str] = frozenset(REQUIRED_GUARDS)
         if required is not None:
             self._required = self._required | frozenset(required)
+
+        # Capture the identity (id()) of every trusted guard function at
+        # construction time. The Executor cross-checks these at run time,
+        # so a replaced guard implementation cannot masquerade as the
+        # trusted one (REV-004-001).
+        self._guard_identities: Dict[str, int] = {
+            name: id(guard)
+            for name, guard in self._guards.items()
+            if name in self._required
+        }
 
         missing = [name for name in self._required if name not in self._guards]
         if missing:
@@ -229,6 +255,16 @@ class GuardPipeline:
         """The immutable required guard set."""
         return self._required
 
+    @property
+    def guard_identities(self) -> Dict[str, int]:
+        """A copy of the trusted guard identities captured at build time.
+
+        The Executor uses this to verify each executed guard is the
+        original implementation, not a replacement
+        (REV-004-001).
+        """
+        return dict(self._guard_identities)
+
     def missing_guards(self) -> List[str]:
         """The required guards that are not registered."""
         return [name for name in self._required if name not in self._guards]
@@ -248,6 +284,9 @@ class GuardPipeline:
         """
         results: List[GuardResult] = []
 
+        # Run the missing guards first (they produce DENY results), then
+        # the registered guards in order.
+        index = 0
         for name in self.missing_guards():
             results.append(
                 GuardResult(
@@ -258,11 +297,13 @@ class GuardPipeline:
                         "must not run without it"
                     ),
                     failure=GuardFailure.MISSING,
+                    index=index,
                 )
             )
+            index += 1
 
-        for name in self.order:
-            guard = self.guards.get(name)
+        for name in self._order:
+            guard = self._guards.get(name)
             if guard is None:
                 # Already reported as missing above.
                 continue
@@ -276,8 +317,11 @@ class GuardPipeline:
                         verdict=GuardVerdict.DENY,
                         reason=f"the {name!r} guard raised: {exc}",
                         failure=GuardFailure.RAISED,
+                        index=index,
+                        guard_id=id(guard),
                     )
                 )
+                index += 1
                 continue
 
             if not isinstance(verdict, GuardVerdict):
@@ -290,8 +334,11 @@ class GuardPipeline:
                             "is not a verdict; an unknown verdict is not a permit"
                         ),
                         failure=GuardFailure.UNKNOWN,
+                        index=index,
+                        guard_id=id(guard),
                     )
                 )
+                index += 1
                 continue
 
             results.append(
@@ -303,8 +350,11 @@ class GuardPipeline:
                         if verdict is GuardVerdict.ALLOW
                         else f"the {name!r} guard refused the side effect"
                     ),
+                    index=index,
+                    guard_id=id(guard),
                 )
             )
+            index += 1
 
         return results
 
