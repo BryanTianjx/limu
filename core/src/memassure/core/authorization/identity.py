@@ -263,6 +263,22 @@ def resolve_local_principal(
             ),
         )
 
+    # A controlling terminal is necessary but not sufficient. The
+    # operator must also assert that a human is present, because a PTY
+    # can be allocated by an automated process (REV-003-P0-001).
+    human_present = _has_human_presence()
+    trusted_session = interactive and human_present
+
+    if trusted_session:
+        level = TrustLevel.TRUSTED_SESSION
+    elif interactive:
+        # Interactive, but nobody has asserted that a human is there.
+        # This is the CI-runner-with-a-PTY case: identified and
+        # auditable, but it cannot approve.
+        level = TrustLevel.TRUSTED_LOCAL
+    else:
+        level = TrustLevel.TRUSTED_LOCAL
+
     return PrincipalIdentity(
         principal_id=principal_id,
         display_name=display_name,
@@ -272,15 +288,49 @@ def resolve_local_principal(
             PrincipalRole.EXECUTOR,
             PrincipalRole.OBSERVER,
         ),
-        trust_level=(
-            TrustLevel.TRUSTED_SESSION if interactive else TrustLevel.TRUSTED_LOCAL
-        ),
+        trust_level=level,
         verification=VerificationContext(
             mechanism="os-user",
             verified_at=_utc_now(),
-            details={"uid": uid, "interactive": interactive},
+            details={
+                "uid": uid,
+                "interactive": interactive,
+                "human_present": human_present,
+                "reason": (
+                    "an interactive session with an asserted human presence"
+                    if trusted_session
+                    else (
+                        "an interactive session without an asserted human "
+                        "presence; identified but not trusted to approve"
+                        if interactive
+                        else "the session is not interactive"
+                    )
+                ),
+            },
         ),
     )
+
+
+#: The environment variable that marks a session as human-attended.
+#:
+#: A controlling terminal is **not** sufficient proof that a human is
+#: present: a CI runner, a ``script`` invocation, or an agent harness
+#: that allocates a pseudo-terminal all satisfy ``os.isatty``. The
+#: REV-003-P0-001 review named exactly this path: an automated process
+#: that happens to own a PTY could obtain approval right.
+#:
+#: So a second, independent signal is required: the operator must
+#: assert human attendance explicitly. Without it the session is
+#: :attr:`TrustLevel.TRUSTED_LOCAL` -- identified and auditable, but
+#: **not** able to approve.
+HUMAN_PRESENCE_ENV = "MEMASSURE_HUMAN_PRESENT"
+
+#: The value the presence marker must carry.
+#:
+#: A bare ``1`` is not enough: any process can export it. The value is
+#: deliberately specific so that setting it is a deliberate act by the
+#: operator rather than an accident of a wrapper script.
+HUMAN_PRESENCE_VALUE = "interactive-operator-confirmed"
 
 
 def _is_interactive() -> bool:
@@ -297,6 +347,17 @@ def _is_interactive() -> bool:
     if os.environ.get("MEMASSURE_NON_INTERACTIVE"):
         return False
     return True
+
+
+def _has_human_presence() -> bool:
+    """Whether the operator has asserted that a human is present.
+
+    This is the *independent* signal that a controlling terminal cannot
+    supply (REV-003-P0-001). It is deliberately separate from
+    :func:`_is_interactive`: a process can own a PTY without a human
+    being there.
+    """
+    return os.environ.get(HUMAN_PRESENCE_ENV, "") == HUMAN_PRESENCE_VALUE
 
 
 def resolve_client_principal(
