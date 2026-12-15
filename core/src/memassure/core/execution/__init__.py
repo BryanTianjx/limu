@@ -34,7 +34,11 @@ from memassure.core.policy import ExecutionPolicy, PolicyError
 from memassure.core.contracts.evidence import EvidencePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
-from memassure.core.execution.guards import GuardContext, GuardPipeline
+from memassure.core.execution.guards import (
+    GuardContext,
+    GuardPipeline,
+    REQUIRED_GUARDS,
+)
 
 #: A use-case body: receives the operation context, returns a result dict.
 OperationBody = Callable[[OperationContext], Dict[str, Any]]
@@ -271,6 +275,55 @@ class Executor:
                             "detail": "required guard did not produce a result",
                         }
                         for name in missing_results
+                    ],
+                    evidence_ids=list(context.evidence_refs),
+                )
+
+            # Independent cross-check against the canonical required guard
+            # set. Even if a tampered pipeline lies about its required
+            # set, the Executor verifies every canonical required guard
+            # actually produced a result before any side effect runs
+            # (REV-003-P0-002).
+            produced_names = {r.name for r in guard_results}
+            canonically_missing = [
+                name for name in REQUIRED_GUARDS if name not in produced_names
+            ]
+            if canonically_missing:
+                reason = (
+                    "canonical required guards did not produce a result: "
+                    + ", ".join(repr(m) for m in canonically_missing)
+                )
+                context.mark_awaiting_authorization()
+                self._record_event(
+                    context,
+                    "guard_incomplete",
+                    {"missing_guards": canonically_missing},
+                )
+                ev = self.evidence.build(
+                    operation_id=context.operation_id,
+                    evidence_type="authorization",
+                    subject=subject or target,
+                    status=CheckResult.FAIL,
+                    payload={
+                        "missing_guards": canonically_missing,
+                        "operation_type": operation_type,
+                        "mode": mode.value,
+                    },
+                )
+                path = self.evidence.write(ev)
+                context.add_evidence(ev.evidence_id)
+                context.mark_failed(result_ref=str(path))
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error=reason,
+                    checks=[
+                        {
+                            "name": f"guard.{name}",
+                            "result": CheckResult.FAIL.value,
+                            "detail": "required guard did not produce a result",
+                        }
+                        for name in canonically_missing
                     ],
                     evidence_ids=list(context.evidence_refs),
                 )
