@@ -35,8 +35,10 @@ from memassure.core.contracts.evidence import EvidencePort
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
 from memassure.core.execution.guards import (
+    DEFAULT_GUARD_ORDER,
     GuardContext,
     GuardPipeline,
+    GuardResult,
     REQUIRED_GUARDS,
 )
 
@@ -328,6 +330,21 @@ class Executor:
                     evidence_ids=list(context.evidence_refs),
                 )
 
+            # ── guard pipeline trust integrity ──────────────────────────
+            # REV-004: verify not just that every required guard produced
+            # a result, but that each result came from the trusted guard
+            # implementation, in canonical order, with no duplicates or
+            # forged results. A tampered pipeline cannot bypass execution.
+            integrity_refusal = self._verify_guard_pipeline_integrity(
+                guard_results=guard_results,
+                context=context,
+                operation_type=operation_type,
+                mode=mode,
+                subject=subject or target,
+            )
+            if integrity_refusal is not None:
+                return integrity_refusal
+
             denied = [r for r in guard_results if not r.allowed]
             if denied:
                 reason = "; ".join(
@@ -484,6 +501,173 @@ class Executor:
             context=context,
             result=result,
             checks=checks,
+            evidence_ids=list(context.evidence_refs),
+        )
+
+    # ── guard pipeline trust integrity (REV-004) ──────────────────────
+
+    def _verify_guard_pipeline_integrity(
+        self,
+        *,
+        guard_results: List[GuardResult],
+        context: OperationContext,
+        operation_type: str,
+        mode: ExecutionMode,
+        subject: str,
+    ) -> Optional[ExecutionOutcome]:
+        """Verify guard pipeline trust integrity before any side effect.
+
+        Checks:
+
+        * every required guard produced a result (already cross-checked
+          against REQUIRED_GUARDS);
+        * each result came from the trusted guard implementation captured
+          at pipeline build time (guard_id comparison, REV-004-001);
+        * required guards executed in canonical order
+          (REV-004-002);
+        * no duplicate results (a duplicated guard is a forged one);
+        * no extra results from unregistered guards (a forged result).
+
+        Returns an ExecutionOutcome refusal when integrity fails, or
+        None when all checks pass. A refusal is recorded as evidence
+        and the side effect never runs.
+        """
+        guard_identities = self.guards.guard_identities
+
+        # 1. No duplicate results — a duplicated guard result means the
+        # pipeline ran the same guard twice, which breaks ordering and
+        # can hide a refusal behind an ALLOW.
+        produced_by_name: Dict[str, GuardResult] = {}
+        for r in guard_results:
+            if r.name in produced_by_name:
+                return self._refuse_for_guard_integrity(
+                    context=context,
+                    reason=(
+                        f"guard {r.name!r} produced multiple results; "
+                        "execution order integrity is broken"
+                    ),
+                    failing_guards=[r.name],
+                    operation_type=operation_type,
+                    mode=mode,
+                    subject=subject,
+                )
+            produced_by_name[r.name] = r
+
+        # 2. No forged/extra results — every result name must be a
+        # required guard. An unregistered guard result is forged.
+        for r in guard_results:
+            if r.name not in REQUIRED_GUARDS:
+                return self._refuse_for_guard_integrity(
+                    context=context,
+                    reason=(
+                        f"guard {r.name!r} is not a required guard; "
+                        "unregistered guard result is forged"
+                    ),
+                    failing_guards=[r.name],
+                    operation_type=operation_type,
+                    mode=mode,
+                    subject=subject,
+                )
+
+        # 3. Each required guard's implementation id must match the
+        # trusted identity captured at pipeline build time. A replaced
+        # guard implementation (e.g. a lambda returning ALLOW) has a
+        # different id() and is refused.
+        for name in REQUIRED_GUARDS:
+            if name not in produced_by_name:
+                continue  # handled by the missing-guards check above
+            result = produced_by_name[name]
+            trusted_id = guard_identities.get(name)
+            if (
+                result.guard_id is None
+                or result.guard_id != trusted_id
+            ):
+                return self._refuse_for_guard_integrity(
+                    context=context,
+                    reason=(
+                        f"guard {name!r} implementation was replaced; "
+                        f"expected id {trusted_id}, "
+                        f"got {result.guard_id}"
+                    ),
+                    failing_guards=[name],
+                    operation_type=operation_type,
+                    mode=mode,
+                    subject=subject,
+                )
+
+        # 4. Execution order must match the canonical order: required
+        # guards must appear in results in the same relative order as
+        # DEFAULT_GUARD_ORDER. Reordered guards change authorization
+        # semantics (e.g. grant consumed before isolation verified).
+        required_in_order = [
+            name for name in DEFAULT_GUARD_ORDER if name in produced_by_name
+        ]
+        result_names_in_order = [
+            r.name for r in guard_results if r.name in REQUIRED_GUARDS
+        ]
+        if required_in_order != result_names_in_order:
+            return self._refuse_for_guard_integrity(
+                context=context,
+                reason=(
+                    "guard execution order does not match canonical order; "
+                    f"expected {required_in_order}, got {result_names_in_order}"
+                ),
+                failing_guards=result_names_in_order,
+                operation_type=operation_type,
+                mode=mode,
+                subject=subject,
+            )
+
+        return None
+
+    def _refuse_for_guard_integrity(
+        self,
+        *,
+        context: OperationContext,
+        reason: str,
+        failing_guards: List[str],
+        operation_type: str,
+        mode: ExecutionMode,
+        subject: str,
+    ) -> ExecutionOutcome:
+        """Record and return a guard-integrity refusal (REV-004).
+
+        The refusal is written as evidence before returning, so the
+        audit trail records that a tampered pipeline was rejected.
+        """
+        context.mark_awaiting_authorization()
+        self._record_event(
+            context,
+            "guard_integrity_violation",
+            {"reason": reason, "guards": failing_guards},
+        )
+        ev = self.evidence.build(
+            operation_id=context.operation_id,
+            evidence_type="authorization",
+            subject=subject,
+            status=CheckResult.FAIL,
+            payload={
+                "reason": reason,
+                "guards": failing_guards,
+                "operation_type": operation_type,
+                "mode": mode.value,
+            },
+        )
+        path = self.evidence.write(ev)
+        context.add_evidence(ev.evidence_id)
+        context.mark_failed(result_ref=str(path))
+        return ExecutionOutcome(
+            context=context,
+            refused=True,
+            error=reason,
+            checks=[
+                {
+                    "name": f"guard.{name}",
+                    "result": CheckResult.FAIL.value,
+                    "detail": "guard pipeline integrity violation",
+                }
+                for name in failing_guards
+            ],
             evidence_ids=list(context.evidence_refs),
         )
 
