@@ -169,3 +169,50 @@ def test_backward_compatible_without_provider(tmp_path):
     )
     ran = _run(executor2, grant2, op2, principal=legit)
     assert ran.refused is False
+
+
+def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
+    """The call-site pattern: a UseCaseContext with a provider passes
+    trusted_principal() to the executor. A forged context principal is
+    ignored and the provider-resolved requester executes a grant-required
+    operation (deployment/backup.create pattern)."""
+    provider = TrustedIdentityProvider(
+        requester_resolver=lambda: _pid(
+            "client:cli", [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR], TrustLevel.IDENTIFIED
+        )
+    )
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _pid("local:approver", [PrincipalRole.APPROVER], TrustLevel.TRUSTED_SESSION)
+    )
+    operation_id = "op_idp_wiring"
+    request = authorization.request(
+        operation_id=operation_id,
+        operation_type=_OP_TYPE,
+        target_id=_TARGET,
+        allowed_scope=list(_SCOPE),
+        plan=_PLAN,
+        requester=_pid("client:cli", [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR], TrustLevel.IDENTIFIED),
+    )
+    grant_id = authorization.approve(request.request_id).grant_id
+    executor = Executor(
+        authorization=authorization,
+        evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
+        guards=build_default_pipeline(authorization=authorization),
+    )
+    forged = _pid("forger", [PrincipalRole.APPROVER], TrustLevel.UNTRUSTED)
+    context = UseCaseContext(
+        executor=executor, principal=forged, identity_provider=provider
+    )
+    outcome = executor.run(
+        operation_type=_OP_TYPE,
+        mode=ExecutionMode.ISOLATED_TEST,
+        target=_TARGET,
+        scope=list(_SCOPE),
+        plan=_PLAN,
+        grant_id=grant_id,
+        operation_id=operation_id,
+        principal=context.trusted_principal(),
+        metadata={"isolation": {"allowed": True, "provider_id": "fake", "resource_id": _TARGET, "detail": "test fixture"}},
+        body=lambda _op: {"ok": True},
+    )
+    assert outcome.refused is False

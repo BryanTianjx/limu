@@ -134,6 +134,8 @@ class MemAssure:
         except Exception:  # noqa: BLE001 - the provider may not be installed
             pass
 
+        from memassure.core.authorization.provider import TrustedIdentityProvider
+
         self._context = UseCaseContext(
             executor=self.executor,
             provider_factory=provider_factory or default_provider_factory,
@@ -142,6 +144,11 @@ class MemAssure:
             # The principal is the client principal: identified, and
             # never trusted to approve (MEMASSURE-AUD-002 F01).
             principal=resolve_client_principal(authorization_channel),
+            identity_provider=TrustedIdentityProvider(
+                requester_resolver=lambda: resolve_client_principal(
+                    authorization_channel
+                )
+            ),
         )
 
     # ── read-only inspections ────────────────────────────────────────────
