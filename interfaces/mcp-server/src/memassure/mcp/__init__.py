@@ -349,11 +349,30 @@ class MemAssureMCPServer:
         }
 
 
+def _redacted(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Redact a payload at the MCP boundary.
+
+    The MCP server is an entry point that leaves the process, so it
+    shares the one redaction boundary with the CLI and the SDK
+    (MEMASSURE-AUD-002 F04: "CLI, SDK, MCP, logs, evidence and reports
+    share the same redaction boundary").
+
+    Strict is the default. There is no configuration that lowers it
+    below the credential protection, which is unconditional.
+    """
+    from memassure.core.evidence.redaction import (
+        RedactionLevel,
+        redact_mapping,
+    )
+
+    return redact_mapping(payload, level=RedactionLevel.STRICT)
+
+
 def _result_to_payload(result: UseCaseResult) -> Dict[str, Any]:
     """Convert a use-case result into the tool's structured output."""
     payload = result.to_dict()
     payload["text"] = _render_text(result)
-    return payload
+    return _redacted(payload)
 
 
 def _render_text(result: UseCaseResult) -> str:

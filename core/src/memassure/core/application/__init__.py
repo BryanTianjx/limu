@@ -68,20 +68,41 @@ class UseCaseResult:
         return exit_code_from_operation(self.status, self.results, refused=self.refused)
 
     def to_dict(self) -> Dict[str, Any]:
-        """JSON-friendly representation."""
-        return {
-            "schema_version": "1.0",
-            "operation_id": self.operation_id,
-            "operation_type": self.operation_type,
-            "mode": self.mode,
-            "status": self.status,
-            "checks": list(self.checks),
-            "summary": dict(self.summary),
-            "evidence_ids": list(self.evidence_ids),
-            "refused": self.refused,
-            "error": self.error,
-            "exit_code": int(self.exit_code),
-        }
+        """JSON-friendly representation.
+
+        This is the **one** serialization every entry point uses, so it
+        is also the one redaction boundary. The CLI renders it, the MCP
+        server returns it, the SDK returns it and a Plugin gets it. A
+        credential cannot reach an entry point without passing through
+        here, and it cannot pass through here (MEMASSURE-AUD-002 F04:
+        "the CLI, the SDK, the MCP server, the logs, the evidence and the
+        reports share the same redaction boundary").
+
+        Redaction is strict by default and the credential protection
+        within it is unconditional: there is no configuration that
+        lets a credential through this method.
+        """
+        from memassure.core.evidence.redaction import (
+            RedactionLevel,
+            redact_mapping,
+        )
+
+        return redact_mapping(
+            {
+                "schema_version": "1.0",
+                "operation_id": self.operation_id,
+                "operation_type": self.operation_type,
+                "mode": self.mode,
+                "status": self.status,
+                "checks": list(self.checks),
+                "summary": dict(self.summary),
+                "evidence_ids": list(self.evidence_ids),
+                "refused": self.refused,
+                "error": self.error,
+                "exit_code": int(self.exit_code),
+            },
+            level=RedactionLevel.STRICT,
+        )
 
 
 def check(name: str, result: CheckResult, detail: str = "",
