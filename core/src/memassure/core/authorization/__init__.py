@@ -165,6 +165,19 @@ class AuthorizationGrant:
     expires_at: Optional[str] = None
     max_uses: int = 1
     uses: int = 0
+    """Completed side effects this grant authorised.
+
+    Incremented by ``complete_claim`` when a side effect *succeeded*.
+    It is never rolled back: a released claim produced no side effect,
+    so there is nothing to undo (REV-003-P1-001).
+    """
+    attempts: int = 0
+    """How many times this grant was claimed.
+
+    Counts attempts, not results. A claim that was released increments
+    this and leaves ``uses`` alone, so a retried grant is not mistaken
+    for a spent one.
+    """
     state: GrantState = GrantState.ISSUED
     metadata: Dict[str, Any] = field(default_factory=dict)
     claim_id: Optional[str] = None
@@ -221,6 +234,7 @@ class AuthorizationGrant:
             "expires_at": self.expires_at,
             "max_uses": self.max_uses,
             "uses": self.uses,
+            "attempts": self.attempts,
             "state": self.state.value,
             "metadata": dict(self.metadata),
             "claim_id": self.claim_id,
@@ -532,6 +546,26 @@ class AuthorizationService:
                 operation_id, "no authorization grant is present for this operation"
             )
 
+        # ── expired lease recovery ────────────────────────────────────
+        # A grant still held by a claim whose lease has passed belongs
+        # to a process that died. The lease time decides, so the grant
+        # is freed before the state whitelist is consulted -- otherwise
+        # the grant would stay stranded in RESERVED for ever
+        # (REV-003-P1-001).
+        if (
+            self._store is not None
+            and grant.state
+            in (GrantState.RESERVED, GrantState.EXECUTING)
+            and self._store.recover_expired_lease(grant.grant_id)
+        ):
+            # The store is the authority on the grant's state. Re-read
+            # it and bring the in-memory copy back in step, so the
+            # whitelist below sees the recovered state.
+            recovered = self._store.load_grant(grant.grant_id)
+            if recovered is not None:
+                self._grants[grant.grant_id] = recovered
+                grant = recovered
+
         # ── state whitelist ──────────────────────────────────────────
         if grant.state is not GrantState.ISSUED:
             return self._deny(
@@ -657,7 +691,10 @@ class AuthorizationService:
             grant.claim_id = claim.claim_id
             grant.claimed_at = claim.claimed_at
             grant.idempotency_key = idempotency_key
-            grant.uses += 1
+            # ``uses`` counts *completed* side effects, not attempts.
+            # A claim that is later released must not look spent
+            # (REV-003-P1-001).
+            grant.attempts += 1
             return claim
 
         claim = self._store.claim(
@@ -674,7 +711,10 @@ class AuthorizationService:
         grant.claim_id = claim.claim_id
         grant.claimed_at = claim.claimed_at
         grant.idempotency_key = idempotency_key
-        grant.uses += 1
+        # ``uses`` counts *completed* side effects; the increment
+        # happens in complete_claim, when the side effect actually
+        # finished (REV-003-P1-001).
+        grant.attempts += 1
         return claim
 
     def complete_claim(self, claim_id: str, *, outcome: str = "succeeded") -> bool:
@@ -701,6 +741,9 @@ class AuthorizationService:
                             else GrantState.FAILED
                         )
                         grant.claim_id = None
+                        if outcome == "succeeded":
+                            # ``uses`` counts completed side effects.
+                            grant.uses += 1
             return completed
 
         for grant in self._grants.values():
@@ -711,6 +754,9 @@ class AuthorizationService:
                     else GrantState.FAILED
                 )
                 grant.claim_id = None
+                if outcome == "succeeded":
+                    # ``uses`` counts completed side effects.
+                    grant.uses += 1
                 return True
         return False
 
@@ -727,14 +773,18 @@ class AuthorizationService:
                     if grant.claim_id == claim_id:
                         grant.state = GrantState.ISSUED
                         grant.claim_id = None
-                        grant.uses = max(0, grant.uses - 1)
+                        # ``uses`` is NOT rolled back. It counts
+                        # completed side effects, and a released claim
+                        # produced none. Rolling the counter back would
+                        # let an already-executed side effect run
+                        # again (REV-003-P1-001).
             return released
 
         for grant in self._grants.values():
             if grant.claim_id == claim_id:
                 grant.state = GrantState.ISSUED
                 grant.claim_id = None
-                grant.uses = max(0, grant.uses - 1)
+                # ``uses`` is not rolled back -- see above.
                 return True
         return False
 
