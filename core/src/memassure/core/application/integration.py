@@ -186,6 +186,7 @@ def validate_agent_connection(
         target=host,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="integration",
         subject=f"{host} integration",
     )
