@@ -153,15 +153,20 @@ class Executor:
             context.mark_planned()
             self._record_event(context, "planned", {"plan_digest": digest})
 
-        # ── 3. authorize ──────────────────────────────────────────────
+        # ── 3. authorize (claim before act) ───────────────────────────
+        claim_id = None
         if self.policy.requires_grant(mode):
-            decision = self.authorization.validate(
+            # The grant is *claimed* here, before the body runs. A
+            # validate-then-act pair would leave a window in which two
+            # processes both validate a single-use grant (F02).
+            decision = self.authorization.claim(
                 operation_id=context.operation_id,
                 operation_type=operation_type,
                 target_id=target,
                 plan=effective_plan,
                 scope=list(scope or []),
                 grant_id=grant_id,
+                claimed_by=context.requested_by,
             )
             if not decision.allowed:
                 context.mark_awaiting_authorization()
@@ -194,6 +199,7 @@ class Executor:
                     evidence_ids=list(context.evidence_refs),
                 )
             context.authorization_ref = decision.grant_id
+            claim_id = decision.details.get("claim_id")
 
         # ── 4. execute ────────────────────────────────────────────────
         context.mark_running()
@@ -211,6 +217,11 @@ class Executor:
                          "detail": str(exc)}],
             )
         except Exception as exc:  # noqa: BLE001 - the boundary must not leak
+            # The side effect did not happen, so the claim is released
+            # rather than consumed: the grant may be used again under a
+            # new claim. A released claim is still audited.
+            if claim_id:
+                self.authorization.release_claim(claim_id, reason=str(exc))
             context.mark_failed(result_ref="exception")
             self._record_event(context, "failed", {"error": str(exc)})
             ev = self.evidence.build(
@@ -229,6 +240,7 @@ class Executor:
                          "detail": str(exc)}],
                 evidence_ids=list(context.evidence_refs),
             )
+
 
         # ── 5. verify ────────────────────────────────────────────────
         checks = list(result.get("checks", []))
@@ -278,12 +290,16 @@ class Executor:
         else:
             context.mark_succeeded(result_ref=str(path))
 
-        # A consumed grant cannot be replayed (NEG-008).
-        if context.authorization_ref:
-            try:
-                self.authorization.consume(context.authorization_ref)
-            except AuthorizationDenied:
-                pass
+        # The claim is completed here, *after* the side effect. A
+        # successful side effect consumes the grant; a failed check
+        # spends it too, because the side effect may have partially
+        # happened.
+        if claim_id:
+            self.authorization.complete_claim(
+                claim_id,
+                outcome="succeeded" if overall is not CheckResult.FAIL else "failed",
+            )
+            context.metadata["claim_id"] = claim_id
 
         self._record_event(context, "completed", {"status": context.status.value})
         return ExecutionOutcome(

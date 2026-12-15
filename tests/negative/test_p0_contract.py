@@ -215,7 +215,7 @@ def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
     request = _request(service)
     service.approve(request.request_id, approver=_approver())
 
-    decision = service.validate(
+    decision = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -232,7 +232,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
     request = _request(service)
     service.approve(request.request_id, approver=_approver())
 
-    wrong_target = service.validate(
+    wrong_target = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="other-target",
@@ -242,7 +242,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
     assert wrong_target.allowed is False
     assert "target" in wrong_target.reason
 
-    wrong_scope = service.validate(
+    wrong_scope = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -261,7 +261,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
 
     # Consume it.
     service.consume(grant.grant_id)
-    replay = service.validate(
+    replay = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -270,14 +270,16 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         grant_id=grant.grant_id,
     )
     assert replay.allowed is False
-    assert "used" in replay.reason
+    # The state whitelist refuses a consumed grant before the use count
+    # is even consulted (MEMASSURE-AUD-002 F06).
+    assert "consumed" in replay.reason
 
     # Revoke it.
     service2 = AuthorizationService()
     request2 = _request(service2)
     grant2 = service2.approve(request2.request_id, approver=_approver())
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
-    revoked = service2.validate(
+    revoked = service2.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -483,7 +485,10 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     ).read_text(encoding="utf-8")
     # The gate is called inside ``Executor.run`` and its refusal is
     # honoured before the body runs.
-    assert "self.authorization.validate(" in executor_source
+    # The gate *claims* the grant before the body runs -- a
+    # validate-then-act pair would leave a replay window
+    # (MEMASSURE-AUD-002 F02).
+    assert "self.authorization.claim(" in executor_source
     assert "if not decision.allowed:" in executor_source
 
 
