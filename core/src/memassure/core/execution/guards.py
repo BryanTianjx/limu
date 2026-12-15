@@ -191,32 +191,47 @@ class GuardPipeline:
             ValueError: when a required guard is not registered, or when
                 a required guard is not present in the execution order.
         """
-        self.guards: Dict[str, Guard] = dict(guards or {})
-        self.order: List[str] = list(order or DEFAULT_GUARD_ORDER)
+        self._guards: Dict[str, Guard] = dict(guards or {})
+        self._order: List[str] = list(order or DEFAULT_GUARD_ORDER)
         # The canonical required set cannot be reduced; a caller may only
-        # add guards to it.
-        self.required: List[str] = list(REQUIRED_GUARDS)
+        # add guards to it. Stored as a private frozenset so external code
+        # cannot shrink the required guard set after construction
+        # (REV-003-P0-002).
+        self._required: frozenset[str] = frozenset(REQUIRED_GUARDS)
         if required is not None:
-            for name in required:
-                if name not in self.required:
-                    self.required.append(name)
+            self._required = self._required | frozenset(required)
 
-        missing = [name for name in self.required if name not in self.guards]
+        missing = [name for name in self._required if name not in self._guards]
         if missing:
             raise ValueError(
                 "required guards are not registered: "
                 + ", ".join(repr(m) for m in missing)
             )
-        not_in_order = [name for name in self.required if name not in self.order]
+        not_in_order = [name for name in self._required if name not in self._order]
         if not_in_order:
             raise ValueError(
                 "required guards are not in the execution order: "
                 + ", ".join(repr(m) for m in not_in_order)
             )
 
+    @property
+    def guards(self) -> Dict[str, Guard]:
+        """A copy of the registered guards; external mutation is ignored."""
+        return dict(self._guards)
+
+    @property
+    def order(self) -> List[str]:
+        """A copy of the execution order; external mutation is ignored."""
+        return list(self._order)
+
+    @property
+    def required(self) -> frozenset[str]:
+        """The immutable required guard set."""
+        return self._required
+
     def missing_guards(self) -> List[str]:
         """The required guards that are not registered."""
-        return [name for name in self.required if name not in self.guards]
+        return [name for name in self._required if name not in self._guards]
 
     def run(self, context: GuardContext) -> List[GuardResult]:
         """Run every guard, in order, and return their decisions.
@@ -301,7 +316,7 @@ class GuardPipeline:
         check did not execute, and the side effect must not proceed.
         """
         produced = {r.name for r in results}
-        return [name for name in self.required if name not in produced]
+        return [name for name in self._required if name not in produced]
 
 
 # ── the built-in guards ─────────────────────────────────────────────────
