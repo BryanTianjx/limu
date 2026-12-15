@@ -179,7 +179,10 @@ class Executor:
             target=target,
             requested_by=requested_by,
             preconditions=list(preconditions or []),
-            operation_id=operation_id,
+            # Only pass the id when the caller supplied one: passing
+            # None would override the context's own generated id with
+            # None.
+            **({"operation_id": operation_id} if operation_id else {}),
         )
 
         # ── 1. preflight ──────────────────────────────────────────────
@@ -388,6 +391,16 @@ class Executor:
 
     def _record_event(self, context: OperationContext, event: str,
                       payload: Dict[str, Any]) -> None:
+        """Persist one audit event.
+
+        A critical audit event that cannot be persisted must not be
+        silently dropped (MEMASSURE-AUD-002 F11). The store raises;
+        the exception propagates, so the caller sees that the audit
+        trail is broken.
+
+        The event store is optional -- a caller that wants no audit
+        trail can leave it unset -- but when it is set, it must work.
+        """
         if self.events is None:
             return
         self.events.append({
@@ -397,8 +410,16 @@ class Executor:
             "mode": context.mode.value,
             "target": context.target,
             "status": context.status.value,
+            "timestamp": _now(),
             **payload,
         })
+
+
+def _now() -> str:
+    """The current UTC time in the audit timestamp format."""
+    import time
+
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _worst(checks: List[Dict[str, Any]]) -> CheckResult:

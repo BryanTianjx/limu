@@ -89,8 +89,15 @@ class MemAssure:
             approver_resolver=resolve_local_principal,
         )
         self.evidence = evidence or EvidenceStore()
+        # The audit trail is on the default path for the SDK too
+        # (MEMASSURE-AUD-002 F11).
+        from memassure.core.contracts.event_store import JsonlEventStore
+
+        self.events = JsonlEventStore()
         self.executor = Executor(
-            authorization=self.authorization, evidence=self.evidence
+            authorization=self.authorization,
+            evidence=self.evidence,
+            events=self.events,
         )
 
         def default_provider_factory() -> Any:

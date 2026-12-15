@@ -67,6 +67,18 @@ def build_evidence_store(directory: Optional[Any] = None) -> EvidenceStore:
     return EvidenceStore(directory)
 
 
+def build_event_store(path: Optional[Any] = None) -> Any:
+    """Build the persistent event store.
+
+    The audit trail is not optional on the default path
+    (MEMASSURE-AUD-002 F11): every operation records its events to a
+    JSONL log with a hash chain.
+    """
+    from memassure.core.contracts.event_store import JsonlEventStore
+
+    return JsonlEventStore(path)
+
+
 def build_executor(
     *, authorization: Optional[AuthorizationService] = None,
     evidence: Optional[EvidenceStore] = None,
@@ -105,7 +117,12 @@ def build_context(
 
     authorization = build_authorization_service()
     evidence = build_evidence_store()
-    executor = Executor(authorization=authorization, evidence=evidence)
+    # The event store is injected on the default path: the audit trail
+    # must exist in every real run, not only when a caller asks for it.
+    events = build_event_store()
+    executor = Executor(
+        authorization=authorization, evidence=evidence, events=events
+    )
 
     def provider_factory() -> Any:
         from memassure.providers.hindsight.adapter import HindsightProvider
@@ -136,6 +153,7 @@ __all__ = [
     "build_context",
     "build_authorization_service",
     "build_evidence_store",
+    "build_event_store",
     "build_executor",
     "register_hosts",
 ]
