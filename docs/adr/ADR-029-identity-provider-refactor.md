@@ -59,19 +59,20 @@ preserving backward compatibility.
 
 ## Residual / migration
 
-- Call sites that construct `UseCaseContext` without an
-  `identity_provider` still use the caller-supplied `principal` (compat).
-  Migrating them to inject a `TrustedIdentityProvider` is the remaining
-  work to make the trusted resolution mandatory. The principal-bearing
-  path (`integration.py`) now prefers the provider.
-- Other `context.executor.run(...)` call sites
-  (`backup.py`, `deployment.py`, `doctor.py`, `provider.py`,
-  `workflow.py`) do not pass a principal; they should be reviewed and,
-  where a grant/approval is required, wired to the provider as well.
-- A full API that makes the provider mandatory (removing the
-  caller-supplied `principal`) is a breaking change and is a separate,
-  reviewed decision; this ADR delivers the enforcement points with
-  backward compatibility.
+- Incremental wiring (done, commit 341689a, backward compatible): the
+  composition roots (`apps/cli/.../composition.py`,
+  `interfaces/sdk-python/.../sdk/__init__.py`) inject a
+  `TrustedIdentityProvider` resolving the same client principal (identity
+  unchanged), and `backup.py` (verify+create), `deployment.py`,
+  `doctor.py`, `provider.py`, `workflow.py`, and `integration.py` pass
+  `context.trusted_principal()` at their `executor.run` call sites. With
+  a provider the trusted requester is used; without one,
+  `trusted_principal()` falls back to the prior principal.
+- Remaining (deliberately NOT done here, needs a separate reviewed
+  decision because it is breaking): make the provider mandatory by
+  removing the caller-supplied `principal` / requiring it at the
+  composition root. That is a breaking API change and is tracked as a
+  separate decision, not part of this incremental, compatible pass.
 
 ## Verification
 
