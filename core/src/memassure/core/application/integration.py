@@ -31,7 +31,7 @@ from memassure.core.contracts.isolation import (
     decide_isolation,
 )
 from memassure.core.domain.check import CheckResult
-from memassure.core.domain.operation import ExecutionMode, new_operation_id
+from memassure.core.domain.operation import ExecutionMode
 
 #: The scope names an E2E run needs authorized.
 E2E_SCOPE = ("memory.write", "memory.read", "memory.cleanup")
@@ -239,25 +239,69 @@ def run_memory_e2e_test(
     # production, because the provider's own metadata says so
     # (MEMASSURE-AUD-002 F03).
     capabilities = provider.capabilities
+
+    # ── the unsupported-capability path ────────────────────────────────
+    # A provider that cannot run a synthetic probe must not write, and
+    # crucially its refusal must go through the Executor so that the
+    # guard pipeline runs and an evidence record is written
+    # (REV-003-P1-004). Returning a UseCaseResult here would bypass the
+    # grant checks, the idempotency key and the evidence store entirely
+    # -- an audit gap.
+    #
+    # The body refuses immediately: the side effect never runs, but the
+    # refusal itself is recorded as evidence, exactly like any other
+    # guard refusal. The plan describes the requested work (not the
+    # outcome), so a grant bound to this plan matches this run.
     if not capabilities.synthetic_e2e:
-        # The provider cannot run a synthetic probe at all. That is a
-        # refusal, not a warning: the operation was never attempted.
-        return UseCaseResult(
-            operation_id=operation_id or new_operation_id(),
+        mode = ExecutionMode.ISOLATED_TEST
+        outcome = context.executor.run(
             operation_type="memory.e2e",
-            mode=ExecutionMode.ISOLATED_TEST.value,
-            status="FAILED",
-            checks=[
-                check(
-                    "e2e.isolation",
-                    CheckResult.FAIL,
-                    "the provider does not support a synthetic E2E probe",
-                ),
-                check("e2e.write", CheckResult.NOT_CHECKED, "not attempted"),
+            mode=mode,
+            target=bank_id,
+            body=lambda _op: {
+                "checks": [
+                    check(
+                        "e2e.isolation",
+                        CheckResult.FAIL,
+                        "the provider does not support a synthetic E2E probe",
+                    ),
+                    check("e2e.write", CheckResult.NOT_CHECKED, "not attempted"),
+                ],
+                "summary": {
+                    "bank_id": bank_id,
+                    "host": host,
+                    "refused": True,
+                    "unsupported": True,
+                },
+                "refused": True,
+            },
+            requested_by=context.requested_by,
+            principal=context.principal,
+            operation_id=operation_id,
+            plan={
+                "operation": "memory.e2e",
+                "bank_id": bank_id,
+                "host": host,
+                "write_probe": write_probe,
+                "cleanup": cleanup,
+            },
+            scope=list(E2E_SCOPE),
+            grant_id=grant_id,
+            preconditions=[
+                "the target bank has a verifiable isolation proof",
+                "the provider supports a synthetic E2E probe",
+                "cleanup runs and is reported as separate evidence",
             ],
-            summary={"bank_id": bank_id, "host": host, "refused": True},
-            refused=True,
+            evidence_type="validation",
+            subject=f"e2e {bank_id}",
         )
+        if outcome.result.get("refused"):
+            outcome.refused = True
+            outcome.error = (
+                f"target {bank_id!r} is not supported for E2E; "
+                "refusing to write"
+            )
+        return _to_result(outcome)
 
     proof = provider.isolation_proof(bank_id)
     isolation_decision = decide_isolation(
