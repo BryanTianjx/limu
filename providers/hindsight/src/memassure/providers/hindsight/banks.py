@@ -345,7 +345,7 @@ def seed_refresh(client: HindsightClient, state: dict) -> None:
 def drift(client: HindsightClient, banks: list[Bank]) -> list[dict]:
     server=set(client.bank_ids()); out=[]
     for b in banks:
-        row={"bank_id":b.bank_id,"present":b.bank_id in server,"drift":[],
+        row: dict = {"bank_id":b.bank_id,"present":b.bank_id in server,"drift":[],
              # MEM-07: make the boundary explicit — these manifest fields are
              # governance metadata held locally and are NOT enforced by the
              # server, so a user must not read them as active permissions.

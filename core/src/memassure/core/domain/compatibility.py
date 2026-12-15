@@ -81,7 +81,7 @@ class VersionFingerprint:
 
     def to_dict(self) -> Dict[str, Any]:
         """JSON-friendly representation."""
-        data = {
+        data: Dict[str, Any] = {
             "engine_version": self.engine_version,
             "cli_version": self.cli_version,
             "contract_version": self.contract_version,
