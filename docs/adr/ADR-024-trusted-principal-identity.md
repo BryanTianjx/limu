@@ -70,12 +70,39 @@ CLI、SDK、MCP 各自的 channel 由 Composition Root 固定，调用方无法�
 `resolve_local_principal(require_interactive=True)` 在非交互式会话
 （CI runner、cron、Agent harness）下返回 `untrusted`。
 
+### 5a. 伪终端不等于人类在场
+
+控制终端（TTY）只是**必要条件**，不是**充分条件**（REV-003-P0-001）。
+CI runner、`script` 调用、以及分配了伪终端的 Agent harness 都满足
+`os.isatty`，因此仅凭 TTY 不能证明有人在场。
+
+审批权需要第二个独立信号：操作者显式声明人类在场。
+
+```bash
+export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
+```
+
+该标记的值是特异的：`MEMASSURE_HUMAN_PRESENT=1` 不生效，确保设置它是
+操作者的**刻意行为**，而非某个包装脚本的副作用。
+
+| 场景 | `trust_level` | 可审批 |
+|---|---|---|
+| 无 TTY | `untrusted` | 否 |
+| 有 TTY，无在场声明 | `trusted_local` | 否 |
+| 有 TTY，有在场声明 | `trusted_session` | 是 |
+
+没有在场声明时降级为 `trusted_local` 而非 `untrusted`，因为该会话
+**确实**已被识别为本地操作系统用户——只是不能据此推断人类审批意图。
+
 ## Negative Acceptance Tests
 
 - **NEG-AUTH-001**：Agent 自称 `local-admin` 审批必须拒绝。
 - **NEG-AUTH-002**：伪造 `approved_by` 参数不能提升权限（参数已不存在）。
 - **NEG-AUTH-003**：Requester 与 Approver 同一 Principal 必须拒绝。
 - **NEG-AUTH-004**：无可信身份上下文时审批必须拒绝。
+- **NEG-AUTH-005**：拥有伪终端但无在场声明的自动化会话不得审批。
+- **NEG-AUTH-006**：调用方自行构造的 `TRUSTED_SESSION` 身份对象不得成为
+  审批凭据——审批入口只接受环境解析出的身份。
 
 测试位置：`tests/negative/test_auth_trust_boundary.py`。
 

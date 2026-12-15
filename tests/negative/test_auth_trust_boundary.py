@@ -296,3 +296,143 @@ def test_separation_of_duties_is_enforced_by_the_service() -> None:
     grant = operator_service.approve(request.request_id)
     assert grant.approver is not None
     assert grant.approver.principal_id != client.principal_id
+
+
+# ── REV-003-P0-001: a pseudo-terminal is not a human ───────────────────
+
+
+def test_a_pseudo_terminal_automation_cannot_approve(
+    monkeypatch,
+) -> None:
+    """REV-003-P0-001: owning a PTY does not prove a human is present.
+
+    A CI runner, a ``script`` invocation or an agent harness that
+    allocates a pseudo-terminal satisfies ``os.isatty``. The session is
+    therefore identified, but it must NOT be trusted to approve.
+    """
+    import memassure.core.authorization.identity as identity_module
+
+    # Simulate a fully interactive session: a controlling terminal on
+    # both stdin and stderr.
+    monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
+    # No human-presence assertion: this is the automation case.
+    monkeypatch.delenv(
+        identity_module.HUMAN_PRESENCE_ENV, raising=False
+    )
+    monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
+
+    principal = identity_module.resolve_local_principal()
+
+    assert principal.is_verified is True, (
+        "the session should still be identified"
+    )
+    assert principal.trust_level is identity_module.TrustLevel.TRUSTED_LOCAL, (
+        f"a PTY-only session must not be trusted to approve, got "
+        f"{principal.trust_level}"
+    )
+    assert principal.can_approve is False, (
+        "a PTY-only automation session obtained approval right"
+    )
+
+
+def test_an_asserted_human_presence_grants_approval(
+    monkeypatch,
+) -> None:
+    """The positive case: an interactive, human-attended session can approve."""
+    import memassure.core.authorization.identity as identity_module
+
+    monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
+    monkeypatch.setenv(
+        identity_module.HUMAN_PRESENCE_ENV,
+        identity_module.HUMAN_PRESENCE_VALUE,
+    )
+
+    principal = identity_module.resolve_local_principal()
+
+    assert principal.trust_level is identity_module.TrustLevel.TRUSTED_SESSION
+    assert principal.can_approve is True
+
+
+def test_a_wrong_presence_value_does_not_grant_approval(
+    monkeypatch,
+) -> None:
+    """A bare ``1`` is not the presence marker.
+
+    Any process can export ``MEMASSURE_HUMAN_PRESENT=1``; the marker
+    must carry the specific value, so setting it is deliberate.
+    """
+    import memassure.core.authorization.identity as identity_module
+
+    monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
+    monkeypatch.setenv(identity_module.HUMAN_PRESENCE_ENV, "1")
+
+    principal = identity_module.resolve_local_principal()
+
+    assert principal.trust_level is not identity_module.TrustLevel.TRUSTED_SESSION
+    assert principal.can_approve is False
+
+
+def test_the_default_service_refuses_approval_without_human_presence(
+    monkeypatch,
+) -> None:
+    """REV-003-P0-001: the default service must refuse in automation.
+
+    This is the end-to-end form of the requirement: with a PTY but no
+    human-presence assertion, the default AuthorizationService cannot
+    issue a grant.
+    """
+    import memassure.core.authorization.identity as identity_module
+
+    monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
+    monkeypatch.delenv(
+        identity_module.HUMAN_PRESENCE_ENV, raising=False
+    )
+    monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
+
+    service = AuthorizationService()
+    request = _request(service)
+
+    with pytest.raises(AuthorizationDenied):
+        service.approve(request.request_id)
+
+
+def test_a_forged_trusted_session_object_cannot_approve(
+    monkeypatch,
+) -> None:
+    """REV-003-P0-001: a self-built TRUSTED_SESSION object is refused.
+
+    The approval entry point resolves the approver from the
+    environment. A caller that constructs a PrincipalIdentity claiming
+    TRUSTED_SESSION has no effect: the service uses what the resolver
+    returns, not what the caller hands it.
+    """
+    forged = PrincipalIdentity(
+        principal_id="local:admin",
+        display_name="admin",
+        roles=(PrincipalRole.APPROVER,),
+        trust_level=TrustLevel.TRUSTED_SESSION,
+        verification=VerificationContext(
+            mechanism="self-declared",
+            verified_at="2026-12-15T00:00:00Z",
+        ),
+    )
+
+    # The forged object claims it can approve -- that part is true, the
+    # object is well-formed.
+    assert forged.can_approve is True
+
+    # But the service never consults a caller-supplied identity: the
+    # approver is resolved from the environment.
+    import inspect
+
+    signature = inspect.signature(AuthorizationService.approve)
+    assert "approver" not in signature.parameters, (
+        "approve() must not accept a caller-supplied approver"
+    )
+
+    # And with the real resolver (no human presence in this test env),
+    # the approval is refused.
+    service = AuthorizationService()
+    request = _request(service)
+    with pytest.raises(AuthorizationDenied):
+        service.approve(request.request_id)
