@@ -55,31 +55,36 @@ jobs:
   package-builds:
     needs: test
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        package: [core, apps/cli, providers/hindsight, interfaces/sdk-python, interfaces/mcp-server]
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
         uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.12
-      - name: Build wheel for ${{ matrix.package }}
-        run: uv build ${{ matrix.package }} --out-dir dist
-      - name: Install wheel into isolated target (no deps)
+      - name: Build all wheels
         run: |
-          wheel=$(ls dist/${{ matrix.package }}-*.whl | head -1)
-          uv pip install --no-deps --target /tmp/pkg-install "$wheel"
-      - name: Smoke-import public module
+          for p in core apps/cli providers/hindsight interfaces/sdk-python interfaces/mcp-server; do
+            uv build "$p" --out-dir dist
+          done
+      - name: Install all wheels with full dependency resolution in a clean venv
         run: |
-          case "${{ matrix.package }}" in
-            core) MOD="memassure.core.domain.check" ;;
-            "apps/cli") MOD="memassure.apps.cli" ;;
-            providers/hindsight) MOD="memassure.providers.hindsight.adapter" ;;
-            interfaces/sdk-python) MOD="memassure.sdk" ;;
-            interfaces/mcp-server) MOD="memassure.mcp" ;;
-          esac
-          PYTHONPATH=/tmp/pkg-install uv run python -c "import $MOD"
+          uv venv /tmp/full-venv
+          uv pip install --python /tmp/full-venv/bin/python dist/*.whl
+      - name: Smoke-import every public module and run a functional check
+        run: |
+          printf '%s\n' \
+            'import memassure.core.domain.check, memassure.apps.cli, memassure.providers.hindsight.adapter, memassure.sdk, memassure.mcp' \
+            'from memassure.core.authorization import AuthorizationService' \
+            'from memassure.core.execution import Executor, ExecutionMode' \
+            'from memassure.core.evidence import EvidenceStore' \
+            'import tempfile, pathlib' \
+            'svc = AuthorizationService()' \
+            'ex = Executor(authorization=svc, evidence=EvidenceStore(pathlib.Path(tempfile.mkdtemp())))' \
+            'out = ex.run(operation_type="memory.e2e", mode=ExecutionMode.READ_ONLY, target="bank", body=lambda _o: {"ok": True})' \
+            'assert out.refused is False, out.error' \
+            'print("full wheel install + import + functional OK")' \
+            > /tmp/wheel_check.py
+          /tmp/full-venv/bin/python /tmp/wheel_check.py
 
   pep420-matrix:
     needs: test

@@ -1,6 +1,16 @@
-# ADR-027: Guard Pipeline state is language-level immutable
+# ADR-027: Guard Pipeline state is immutable at the ordinary API layer (not a process security boundary)
 
 Status: accepted
+
+> Scope note (REV-005-003): this ADR guarantees immutability against
+> ordinary API callers -- attribute assignment and container mutation on
+> the public object. It does **not** claim a security boundary against
+> arbitrary code in the same Python process. `object.__setattr__`,
+> monkeypatching the class, or same-process malicious code can still
+> reach internal state. For untrusted plugins/extensions, use a separate
+> process with OS-level isolation and restricted IPC; keep the
+> Executor-side canonical cross-check as defence in depth. See
+> `docs/security/threat-model-guard-pipeline.md`.
 
 ## Context
 
