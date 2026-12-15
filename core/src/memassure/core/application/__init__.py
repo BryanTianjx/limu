@@ -18,6 +18,7 @@ The use cases are deliberately coarse -- one per capability area, not one
 per CLI command. The CLI's job is to parse arguments and render; it has
 no business rules of its own (MA-006, NEG-022, NEG-023).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -51,9 +52,7 @@ class UseCaseResult:
     @property
     def results(self) -> List[CheckResult]:
         """The check results produced."""
-        return [
-            CheckResult.coerce(c["result"]) for c in self.checks if "result" in c
-        ]
+        return [CheckResult.coerce(c["result"]) for c in self.checks if "result" in c]
 
     @property
     def exit_code(self) -> ExitCode:
@@ -105,8 +104,9 @@ class UseCaseResult:
         )
 
 
-def check(name: str, result: CheckResult, detail: str = "",
-          **evidence: Any) -> Dict[str, Any]:
+def check(
+    name: str, result: CheckResult, detail: str = "", **evidence: Any
+) -> Dict[str, Any]:
     """Build one check entry.
 
     A small helper so that every use case produces checks in the same
@@ -139,6 +139,7 @@ class UseCaseContext:
         provider_factory: Optional[Any] = None,
         operations_factory: Optional[Any] = None,
         principal: Optional[Any] = None,
+        identity_provider: Optional[Any] = None,
     ) -> None:
         """Create the context.
 
@@ -161,6 +162,19 @@ class UseCaseContext:
         self._provider_factory = provider_factory
         self._operations_factory = operations_factory
         self.principal = principal
+        self._identity_provider = identity_provider
+
+    def trusted_principal(self) -> Any:
+        """Return the requester for the operation.
+
+        When an identity provider is configured the requester is resolved
+        by it (the trust root), so a caller-supplied principal cannot
+        override it. Without a provider, fall back to the supplied
+        principal (backward compatible).
+        """
+        if self._identity_provider is not None:
+            return self._identity_provider.resolve_requester()
+        return self.principal
 
     @property
     def provider(self) -> ProviderPort:
@@ -173,7 +187,9 @@ class UseCaseContext:
             if self._provider_factory is not None:
                 self._provider = self._provider_factory()
             else:
-                raise RuntimeError("no provider adapter is configured for this use case")
+                raise RuntimeError(
+                    "no provider adapter is configured for this use case"
+                )
         return self._provider
 
     @property
@@ -193,7 +209,9 @@ class UseCaseContext:
                 )
         return self._operations
 
-    def mode_for(self, *, side_effecting: bool, plan_only: bool = False) -> ExecutionMode:
+    def mode_for(
+        self, *, side_effecting: bool, plan_only: bool = False
+    ) -> ExecutionMode:
         """Pick the execution mode for a use case.
 
         Read-only use cases use :attr:`ExecutionMode.READ_ONLY`; a plan
