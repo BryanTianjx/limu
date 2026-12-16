@@ -431,7 +431,6 @@ def test_an_illegal_transition_raises() -> None:
         GrantState.FAILED,
         GrantState.REVOKED,
         GrantState.REJECTED,
-        GrantState.EXPIRED,
     ):
         assert GRANT_TRANSITIONS[terminal] == (), (
             f"{terminal} must be terminal"

@@ -107,18 +107,18 @@ jobs:
         run: |
           case "${{ matrix.order }}" in
             core-cli-provider-sdk-mcp)
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_core*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_cli*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_mcp*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_core*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_cli*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_mcp*.whl
               ;;
             mcp-sdk-provider-cli-core)
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_mcp*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_cli*.whl
-              uv pip install --no-deps --target /tmp/pep420-install dist/memassure_core*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_mcp*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_provider_hindsight*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_cli*.whl
+              uv pip install --target /tmp/pep420-install dist/memassure_core*.whl
               ;;
           esac
       - name: Verify PEP 420 namespace sharing
@@ -182,7 +182,7 @@ jobs:
           # The full report, including MEDIUM and LOW, is kept as an
           # artifact so the review stays possible.
           uv run --with bandit bandit -r core apps providers interfaces \
-            -f json -o bandit-report-full.json || true
+            -f json -o bandit-report-full.json
       - name: Upload bandit report
         uses: actions/upload-artifact@v4
         with:
