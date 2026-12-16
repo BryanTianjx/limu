@@ -86,6 +86,10 @@ class GrantState(str, Enum):
     """The request was refused. Nothing may be executed."""
 
     EXPIRED = "expired"
+    INDETERMINATE = "indeterminate"
+    """The side effect outcome is unknown (e.g. process crashed
+    between write and complete_claim). The grant must not be
+    automatically reclaimed for retry without operator verification."""
     """The grant passed its expiry. Nothing may be executed."""
 
     CONSUMABLE = "consumed"
@@ -119,7 +123,13 @@ GRANT_TRANSITIONS: Dict[GrantState, tuple] = {
     GrantState.FAILED: (),
     GrantState.REVOKED: (),
     GrantState.REJECTED: (),
-    GrantState.EXPIRED: (),
+    GrantState.EXPIRED: (GrantState.INDETERMINATE, GrantState.CONSUMABLE),
+    # expired grants can be re-evaluated or marked consumed
+
+    GrantState.INDETERMINATE: (
+        GrantState.CONSUMABLE,  # after operator verification
+        GrantState.ISSUED,  # re-claim with operator approval
+    ),
 }
 
 

@@ -662,22 +662,16 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
 # ── positive control: untampered pipeline still allows valid execution ─
 
 
-def test_untampered_pipeline_allows_valid_execution() -> None:
-    """REV-004-007: an untampered pipeline still permits valid execution."""
-    provider = _FakeProvider()
-    store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    authorization = AuthorizationService(
-        approver_resolver=lambda: _approver_principal(),
-    )
-    pipeline = build_default_pipeline(authorization=authorization)
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+def test_untampered_pipeline_allows_valid_execution(tmp_path) -> None:
+    """REV-005-001 forward control: with a real grant, an untampered pipeline
+    claims the grant and executes the side effect exactly once.
 
-    outcome = executor.run(
-        operation_type="memory.e2e",
-        mode=ExecutionMode.READ_ONLY,
-        target="bank",
-        body=lambda _op: provider.run_e2e(),
-    )
+    This is the positive control that pairs with the negative tampering tests:
+    if the integrity gate is removed, this test succeeds; if the grant is
+    invalid/absent, the grant guard refuses.
+    """
+    executor, provider, grant_id, operation_id = _granted_executor(tmp_path)
+    outcome = _run_granted(executor, provider, grant_id, operation_id)
 
     assert outcome.refused is False, (
         f"untampered pipeline refused valid execution: {outcome.error}"
