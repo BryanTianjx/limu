@@ -32,6 +32,7 @@ The chain covers *events*. The evidence records keep their own
 integrity checksum, and the event that references an evidence record
 binds the two: the event's digest covers the evidence id.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -41,6 +42,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from memassure.core.contracts.store import fsync_directory
+from memassure.core.domain.redaction import RedactionLevel, redact_mapping
 
 #: The schema version of the event log.
 EVENT_SCHEMA_VERSION = "1.0"
@@ -116,9 +120,7 @@ def compute_digest(record: Dict[str, Any]) -> str:
     changing any field changes the digest.
     """
     payload = {k: v for k, v in record.items() if k != "digest"}
-    canonical = json.dumps(
-        payload, sort_keys=True, ensure_ascii=False, default=str
-    )
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -134,18 +136,27 @@ class JsonlEventStore:
     :class:`~memassure.core.contracts.store.EventStorePort`.
     """
 
-    def __init__(self, path: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        path: Optional[Path] = None,
+        *,
+        redaction_level: RedactionLevel = RedactionLevel.STRICT,
+    ) -> None:
         """Create the store.
 
         Args:
             path: where the log lives. Defaults to the user scope's
                 ``events/operations.jsonl``.
+            redaction_level: how much incidental text is scrubbed in
+                the stored payload. Strict by default: a credential
+                must never reach the log (REV-007-F09).
         """
         if path is None:
             from memassure.core.contracts.store import default_layout
 
             path = default_layout().events_file()
         self.path = Path(path)
+        self.redaction_level = redaction_level
 
     # ── file handling ────────────────────────────────────────────────────
     def _ensure_ready(self) -> None:
@@ -194,8 +205,7 @@ class JsonlEventStore:
             os.chmod(self.path, 0o600)
         except OSError as exc:
             raise EventStoreError(
-                f"the event log {self.path} could not be made private "
-                f"(0600): {exc}"
+                f"the event log {self.path} could not be made private (0600): {exc}"
             ) from exc
 
     def _lock(self):
@@ -246,9 +256,7 @@ class JsonlEventStore:
                 # corruption is reported by read(), not hidden here.
                 pass
 
-            previous = (
-                records[-1].digest if records else GENESIS_DIGEST
-            )
+            previous = records[-1].digest if records else GENESIS_DIGEST
             sequence = (records[-1].sequence + 1) if records else 1
 
             record = EventRecord(
@@ -260,32 +268,36 @@ class JsonlEventStore:
                 target=str(event.get("target", "")),
                 status=str(event.get("status", "")),
                 timestamp=str(event.get("timestamp") or _now()),
-                payload={
-                    k: v
-                    for k, v in event.items()
-                    if k
-                    not in (
-                        "event",
-                        "operation_id",
-                        "operation_type",
-                        "mode",
-                        "target",
-                        "status",
-                        "timestamp",
-                    )
-                },
+                payload=redact_mapping(
+                    {
+                        k: v
+                        for k, v in event.items()
+                        if k
+                        not in (
+                            "event",
+                            "operation_id",
+                            "operation_type",
+                            "mode",
+                            "target",
+                            "status",
+                            "timestamp",
+                        )
+                    },
+                    level=self.redaction_level,
+                ),
                 previous_digest=previous,
             )
             record.digest = compute_digest(record.to_dict())
 
-            line = json.dumps(
-                record.to_dict(), ensure_ascii=False, default=str
-            )
+            line = json.dumps(record.to_dict(), ensure_ascii=False, default=str)
             try:
                 with open(self.path, "a", encoding="utf-8") as handle:
                     handle.write(line + "\n")
                     handle.flush()
                     os.fsync(handle.fileno())
+                # Directory fsync so the append (and the creation of the
+                # log) is durable, not only the bytes in the page cache.
+                fsync_directory(self.path.parent)
             except OSError as exc:
                 raise EventStoreError(
                     f"the event could not be appended to {self.path}: {exc}"
@@ -303,9 +315,7 @@ class JsonlEventStore:
     def read_for_operation(self, operation_id: str) -> List[Dict[str, Any]]:
         """The events of one operation, in order."""
         return [
-            event
-            for event in self.read()
-            if event.get("operation_id") == operation_id
+            event for event in self.read() if event.get("operation_id") == operation_id
         ]
 
     # ── integrity ────────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from .settings import get_compose_file
-from memassure.core.evidence.redaction import redact_text
+from memassure.core.domain.redaction import redact_text
 
 #: The extension the deployment expects in its database.
 REQUIRED_EXTENSION = "vector"

@@ -19,6 +19,7 @@ The tests are reverse-verifiable: reverting the recovery to restore
 ``ISSUED`` makes :func:`test_the_provider_write_is_not_duplicated_after_a_crash`
 fail, because the provider's write counter reaches two.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -69,10 +70,16 @@ def _approver() -> PrincipalIdentity:
     return _principal("local:approver", (PrincipalRole.APPROVER,))
 
 
+def _resolver() -> PrincipalIdentity:
+    """A trusted interactive principal holding the resolver role."""
+    return _principal("local:resolver", (PrincipalRole.RESOLVER,))
+
+
 def _service(store_path: Path) -> AuthorizationService:
     return AuthorizationService(
         store=AuthorizationStore(store_path),
         approver_resolver=lambda: _approver(),
+        identity_resolver=lambda: _requester(),
     )
 
 
@@ -83,9 +90,10 @@ def _issued_grant(service: AuthorizationService, operation_id: str):
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan=_PLAN,
-        requester=_requester(),
     )
-    return service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    return service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
 
 def _claim(service: AuthorizationService, grant, operation_id: str):
@@ -210,8 +218,7 @@ def test_the_recovered_grant_is_indeterminate_not_issued(tmp_path) -> None:
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
     assert stored is not None
     assert stored.state is GrantState.INDETERMINATE, (
-        f"the recovered grant is {stored.state.value}; it must be "
-        "indeterminate"
+        f"the recovered grant is {stored.state.value}; it must be indeterminate"
     )
     assert stored.state is not GrantState.ISSUED, (
         "the recovered grant was issued again: it is claimable and the "
@@ -241,8 +248,7 @@ def test_the_original_claim_and_idempotency_key_are_preserved(tmp_path) -> None:
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
     assert stored is not None
     assert stored.claim_id == claim_id, (
-        "the claim binding was dropped: the work in doubt cannot be "
-        "identified"
+        "the claim binding was dropped: the work in doubt cannot be identified"
     )
     assert stored.idempotency_key, (
         "the idempotency key was dropped: the retry could not be tied "
@@ -294,13 +300,20 @@ def test_an_unattributed_resolution_is_refused(tmp_path) -> None:
     _expire_the_lease(store_path, decision.details["claim_id"])
     _claim(service, grant, operation_id)
 
+    untrusted = PrincipalIdentity(
+        principal_id="local:operator",
+        display_name="operator",
+        roles=(PrincipalRole.RESOLVER,),
+        trust_level=TrustLevel.UNTRUSTED,
+        verification=None,
+    )
     with pytest.raises(AuthorizationDenied) as excinfo:
         service.resolve_indeterminate(
             grant.grant_id,
             side_effect_happened=False,
-            verified_by="",
+            verifier=untrusted,
         )
-    assert "verifier" in str(excinfo.value)
+    assert "trusted" in str(excinfo.value)
 
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
     assert stored is not None
@@ -327,7 +340,7 @@ def test_resolving_as_side_effect_happened_spends_the_grant(tmp_path) -> None:
     resolved = service.resolve_indeterminate(
         grant.grant_id,
         side_effect_happened=True,
-        verified_by="local:operator",
+        verifier=_resolver(),
         reason="the provider reported the write in its idempotency log",
     )
     assert resolved.allowed is True
@@ -335,14 +348,13 @@ def test_resolving_as_side_effect_happened_spends_the_grant(tmp_path) -> None:
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
     assert stored is not None
     assert stored.state is GrantState.CONSUMED, (
-        f"the grant is {stored.state.value}; a confirmed side effect must "
-        "spend it"
+        f"the grant is {stored.state.value}; a confirmed side effect must spend it"
     )
     assert stored.uses == 1, (
         f"the confirmed side effect was not counted: uses={stored.uses}"
     )
     assert stored.resolution is not None
-    assert stored.resolution["verified_by"] == "local:operator"
+    assert stored.resolution["verified_by"] == "local:resolver"
     assert stored.resolution["side_effect_happened"] is True
 
     # And the work may not run again.
@@ -369,7 +381,7 @@ def test_resolving_as_no_side_effect_allows_a_clean_retry(tmp_path) -> None:
     resolved = service.resolve_indeterminate(
         grant.grant_id,
         side_effect_happened=False,
-        verified_by="local:operator",
+        verifier=_resolver(),
         reason="the provider confirmed the write never reached it",
     )
     assert resolved.allowed is True
@@ -403,7 +415,7 @@ def test_resolving_a_healthy_grant_is_refused(tmp_path) -> None:
         service.resolve_indeterminate(
             grant.grant_id,
             side_effect_happened=False,
-            verified_by="local:operator",
+            verifier=_resolver(),
         )
     assert "indeterminate" in str(excinfo.value)
 
@@ -434,14 +446,13 @@ def test_the_resolution_is_recorded_as_an_audit_event(tmp_path) -> None:
     service.resolve_indeterminate(
         grant.grant_id,
         side_effect_happened=True,
-        verified_by="local:operator",
+        verifier=_resolver(),
         reason="verified against the provider idempotency log",
     )
 
     recorded: List[Dict[str, Any]] = list(events.read())
     resolutions = [
-        e for e in recorded
-        if e.get("event") == "authorization_indeterminate_resolved"
+        e for e in recorded if e.get("event") == "authorization_indeterminate_resolved"
     ]
     assert resolutions, (
         "the resolution wrote no audit event; an operator decision that "
@@ -449,7 +460,7 @@ def test_the_resolution_is_recorded_as_an_audit_event(tmp_path) -> None:
     )
     # The event store keeps the non-schema fields in the payload.
     payload = resolutions[0].get("payload", {}) or {}
-    assert payload.get("verified_by") == "local:operator", (
+    assert payload.get("verified_by") == "local:resolver", (
         f"the audit event does not name the verifier: {resolutions[0]}"
     )
     assert payload.get("grant_id") == grant.grant_id

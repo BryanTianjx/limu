@@ -20,6 +20,7 @@ cannot forge a permit, and that the legitimate path still works.
 The tests are reverse-verifiable: restoring the old boolean check makes
 :func:`test_a_caller_supplied_allowed_mapping_is_refused` fail.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -78,7 +79,10 @@ def _requester() -> PrincipalIdentity:
 
 
 def _granted_executor(tmp_path, *, provider_id: str = "fake"):
-    authorization = AuthorizationService(approver_resolver=lambda: _approver())
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+        identity_resolver=lambda: _requester(),
+    )
     operation_id = "op_isolation_001"
     request = authorization.request(
         operation_id=operation_id,
@@ -86,9 +90,10 @@ def _granted_executor(tmp_path, *, provider_id: str = "fake"):
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan=_PLAN,
-        requester=_requester(),
     )
-    grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
+    grant_id = authorization.approve(
+        request.request_id, confirmation=authorization.confirmation_for(request)
+    ).grant_id
     pipeline = build_default_pipeline(
         authorization=authorization, provider_id=provider_id
     )
@@ -145,8 +150,7 @@ def test_a_caller_supplied_allowed_mapping_is_refused(tmp_path) -> None:
         provider,
         grant_id,
         operation_id,
-        {"isolation": {"allowed": True, "provider_id": "fake",
-                       "resource_id": _TARGET}},
+        {"isolation": {"allowed": True, "provider_id": "fake", "resource_id": _TARGET}},
     )
 
     assert outcome.refused is True, (
@@ -166,9 +170,7 @@ def test_a_caller_supplied_isolated_flag_is_refused(tmp_path) -> None:
     executor, grant_id, operation_id = _granted_executor(tmp_path)
     provider = _CountingProvider()
 
-    outcome = _run(
-        executor, provider, grant_id, operation_id, {"isolated": True}
-    )
+    outcome = _run(executor, provider, grant_id, operation_id, {"isolated": True})
 
     assert outcome.refused is True
     assert provider.write_calls == 0
@@ -197,9 +199,7 @@ def test_a_caller_supplied_decision_mapping_is_refused(tmp_path) -> None:
         },
     )
 
-    assert outcome.refused is True, (
-        "a caller-supplied decision was believed"
-    )
+    assert outcome.refused is True, "a caller-supplied decision was believed"
     assert provider.write_calls == 0
 
 
@@ -218,7 +218,10 @@ def test_a_caller_supplied_proof_for_another_resource_is_refused(tmp_path) -> No
         boundary=IsolationBoundary.DEDICATED_TEST_BANK,
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
@@ -241,7 +244,10 @@ def test_a_caller_supplied_proof_from_another_provider_is_refused(tmp_path) -> N
         boundary=IsolationBoundary.DEDICATED_TEST_BANK,
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
@@ -263,13 +269,14 @@ def test_an_expired_proof_is_refused(tmp_path) -> None:
         ttl_seconds=-1.0,
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
-    assert outcome.refused is True, (
-        "an expired proof let the write through"
-    )
+    assert outcome.refused is True, "an expired proof let the write through"
     assert provider.write_calls == 0
 
 
@@ -288,7 +295,10 @@ def test_a_not_verifiable_proof_is_refused(tmp_path) -> None:
         detail="the provider cannot determine this",
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
@@ -310,7 +320,10 @@ def test_a_production_proof_needs_a_production_approval(tmp_path) -> None:
         detail="this is the customer's production data",
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
@@ -364,7 +377,10 @@ def test_a_valid_proof_allows_the_write(tmp_path) -> None:
         boundary=IsolationBoundary.DEDICATED_TEST_BANK,
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 
@@ -420,9 +436,7 @@ def test_the_verified_verdict_is_recorded_for_the_audit(tmp_path) -> None:
         detail="the provider cannot determine this",
     )
     metadata: Dict[str, Any] = {ISOLATION_PROOF_KEY: proof}
-    outcome = _run(
-        executor, provider, grant_id, operation_id, metadata
-    )
+    outcome = _run(executor, provider, grant_id, operation_id, metadata)
 
     assert outcome.refused is True
     recorded = outcome.context.metadata.get(ISOLATION_DECISION_KEY)
@@ -457,7 +471,10 @@ def test_the_refusal_reason_reaches_the_result(tmp_path) -> None:
         detail="production",
     )
     outcome = _run(
-        executor, provider, grant_id, operation_id,
+        executor,
+        provider,
+        grant_id,
+        operation_id,
         {ISOLATION_PROOF_KEY: proof},
     )
 

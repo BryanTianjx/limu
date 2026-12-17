@@ -13,6 +13,7 @@ inject a stub.
 The concrete authorization service satisfies this port structurally;
 it does not need to subclass anything.
 """
+
 from __future__ import annotations
 
 from typing import Any, Optional, Protocol, runtime_checkable
@@ -47,6 +48,23 @@ class AuthorizationPort(Protocol):
 
     def release_claim(self, claim_id: str, *, reason: str = "") -> bool:
         """Release a claim without consuming the grant (the failure path)."""
+        ...
+
+    def begin_execution(self, claim_id: str, *, reason: str = "") -> bool:
+        """Move a reserved claim to EXECUTING before the side effect.
+
+        After this point a release is refused: the outcome may be
+        unknown. Implementations must refuse any state that is not
+        RESERVED (or already EXECUTING, idempotently).
+        """
+        ...
+
+    def indeterminate_claim(self, claim_id: str, *, reason: str) -> bool:
+        """Record that an executing claim's outcome is unknown.
+
+        Moves the grant to INDETERMINATE and keeps its claim binding.
+        Only a trusted resolution may leave that state.
+        """
         ...
 
 

@@ -14,6 +14,7 @@ The SDK is also the reference for what "the stable Application API"
 means. Anything an SDK caller can do here is something the MCP server
 and the CLI can do too.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -109,20 +110,20 @@ class MemAssure:
                 ),
             )
 
-        self.authorization = authorization or AuthorizationService(
-            store=AuthorizationStore(),
-            identity_resolver=lambda: resolve_client_principal(
-                authorization_channel
-            ),
-            approver_resolver=_approver_resolver,
-            approval_provider=approval_provider,
-        )
-        self.evidence = evidence or EvidenceStore()
         # The audit trail is on the default path for the SDK too
-        # (MEMASSURE-AUD-002 F11).
+        # (MEMASSURE-AUD-002 F11): authorization lifecycle events use
+        # the same event store as the executor (REV-007-F08).
         from memassure.core.contracts.event_store import JsonlEventStore
 
         self.events = JsonlEventStore()
+        self.authorization = authorization or AuthorizationService(
+            store=AuthorizationStore(),
+            identity_resolver=lambda: resolve_client_principal(authorization_channel),
+            approver_resolver=_approver_resolver,
+            approval_provider=approval_provider,
+            event_store=self.events,
+        )
+        self.evidence = evidence or EvidenceStore()
         # The provider id is fixed by this composition root, so the
         # isolation guard can check that an isolation proof was issued
         # by the provider that will actually be written to
@@ -203,9 +204,7 @@ class MemAssure:
         """Inspect the provider's identity, health and configuration."""
         return inspect_provider(self._context, check_llm=check_llm)
 
-    def diagnose_provider(
-        self, *, status_code: Optional[int] = None
-    ) -> UseCaseResult:
+    def diagnose_provider(self, *, status_code: Optional[int] = None) -> UseCaseResult:
         """Explain a provider failure."""
         return diagnose_provider(self._context, status_code=status_code)
 
@@ -293,8 +292,10 @@ class MemAssure:
             plan=plan,
             justification=justification,
         )
-        store = AuthorizationStore()
-        store.save_request(request)
+        # The service persists the request (and records the
+        # authorization_requested event) when it has a store; the SDK's
+        # default service does. Re-saving here would be a second writer
+        # (REV-007-F05/F08), so it is intentionally not repeated.
         return request.to_dict()
 
     def approve_authorization(
@@ -329,13 +330,15 @@ class MemAssure:
             max_uses=max_uses,
             confirmation=confirmation,
         )
-        AuthorizationStore().save_grant(grant)
+        # The service persists the request state and the grant in one
+        # atomic replace (REV-007-F05). Saving the grant here too would
+        # be a second, non-atomic write and could persist a grant for a
+        # request this service did not approve; the service is the
+        # single writer.
         return grant.to_dict()
 
     # ── reporting ────────────────────────────────────────────────────────
-    def generate_report(
-        self, *, operation_id: Optional[str] = None
-    ) -> Dict[str, Any]:
+    def generate_report(self, *, operation_id: Optional[str] = None) -> Dict[str, Any]:
         """Generate a report from the evidence that already exists.
 
         This never runs a check of its own (NEG-022).

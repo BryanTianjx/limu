@@ -22,6 +22,7 @@ https://github.com/BryanTianjx/HindsightDeploy and is not an official
 Hindsight project. This adapter carries that boundary forward: it does
 not claim Hindsight upstream support for any behaviour.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -29,8 +30,22 @@ from typing import Any, Dict, List, Optional
 from memassure.core.contracts.isolation import (
     IsolationBoundary,
     IsolationProof,
+    IsolationProofIssuer,
     ResourceKind,
 )
+
+
+def _sign_proof(proof: IsolationProof) -> IsolationProof:
+    """Sign *proof* when a key is configured; otherwise return it as is.
+
+    The issuer lives with the provider adapter (composition root), not
+    with the caller: the key is never passed to the executor or to
+    code that constructs isolation proofs (F03).
+    """
+    issuer = IsolationProofIssuer.load()
+    return issuer.issue(proof) if issuer is not None else proof
+
+
 from memassure.core.contracts.provider import (
     MemoryBank,
     ProviderCapabilities,
@@ -149,16 +164,19 @@ class HindsightProvider(ProviderPort):
         for check in report.checks:
             result = _result_from_ok(check.ok)
             if check.detail and any(
-                token in check.detail.lower() for token in ("fail", "error", "unhealthy")
+                token in check.detail.lower()
+                for token in ("fail", "error", "unhealthy")
             ):
                 result = CheckResult.FAIL
             worst = max(worst, result, key=lambda r: r.severity)
-            checks.append({
-                "name": check.name,
-                "result": result.value,
-                "detail": check.detail,
-                "evidence": check.evidence,
-            })
+            checks.append(
+                {
+                    "name": check.name,
+                    "result": result.value,
+                    "detail": check.detail,
+                    "evidence": check.evidence,
+                }
+            )
 
         # The version lives on the individual "version" check's evidence,
         # not at the top level of the report.
@@ -178,7 +196,7 @@ class HindsightProvider(ProviderPort):
             version=version,
         )
 
-    def isolation_proof(self, resource_id: str) -> IsolationProof:
+    def _isolation_proof_unkeyed(self, resource_id: str) -> IsolationProof:
         """Prove, or refuse to prove, that a bank is isolated.
 
         The proof comes from the **server's own metadata** about the
@@ -248,9 +266,7 @@ class HindsightProvider(ProviderPort):
             return IsolationProof.production_resource(
                 provider_id=provider_id,
                 resource_id=resource_id,
-                detail=(
-                    f"the provider reports bank {resource_id!r} is production"
-                ),
+                detail=(f"the provider reports bank {resource_id!r} is production"),
                 metadata=metadata,
             )
 
@@ -283,6 +299,15 @@ class HindsightProvider(ProviderPort):
             metadata=metadata,
         )
 
+    def isolation_proof(self, resource_id: str) -> IsolationProof:
+        """Return the signed isolation proof (F03).
+
+        The adapter signs with the configured key; the verifier is the
+        only component that trusts it, and the key is not exposed to
+        callers.
+        """
+        return _sign_proof(self._isolation_proof_unkeyed(resource_id))
+
     def diagnose(self) -> ProviderHealth:
         """Explain why the deployment is unhealthy."""
         from .health import run_diagnostics
@@ -307,8 +332,9 @@ class HindsightProvider(ProviderPort):
         ]
         worst = CheckResult.PASS
         for check in checks:
-            worst = max(worst, CheckResult.coerce(check["result"]),
-                        key=lambda r: r.severity)
+            worst = max(
+                worst, CheckResult.coerce(check["result"]), key=lambda r: r.severity
+            )
         return ProviderHealth(
             result=worst, detail="provider diagnostics", checks=checks
         )
@@ -316,7 +342,7 @@ class HindsightProvider(ProviderPort):
     # ── configuration ───────────────────────────────────────────────────
     def configuration(self) -> Dict[str, Any]:
         """The deployment configuration, already redacted."""
-        from memassure.core.evidence.redaction import redact_mapping
+        from memassure.core.domain.redaction import redact_mapping
 
         from .settings import llm_settings
 

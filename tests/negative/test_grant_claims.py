@@ -12,6 +12,7 @@ MEMASSURE-AUD-002 findings F02, F06 and F07:
 The concurrency test is a real one: two *processes* race for the same
 single-use grant, over a real file lock, and exactly one may win.
 """
+
 from __future__ import annotations
 
 import json
@@ -81,7 +82,10 @@ def _service(store_path: Path | None = None) -> AuthorizationService:
     The approver is resolved from a fixed resolver so that callers cannot
     inject a forged identity (REV-003-P0-001).
     """
-    kwargs = {"approver_resolver": lambda: _approver()}
+    kwargs = {
+        "approver_resolver": lambda: _approver(),
+        "identity_resolver": lambda: _requester(),
+    }
     if store_path is None:
         return AuthorizationService(**kwargs)
     return AuthorizationService(store=AuthorizationStore(store_path), **kwargs)
@@ -95,9 +99,10 @@ def _issued_grant(service: AuthorizationService):
         target_id="target",
         allowed_scope=["deployment.apply"],
         plan={"steps": ["one"]},
-        requester=_requester(),
     )
-    return service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    return service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
 
 # ── NEG-GRANT-001: concurrent claim ─────────────────────────────────────
@@ -179,9 +184,7 @@ def test_neg_grant_001_two_processes_race_for_one_single_use_grant() -> None:
     script.write_text(_CLAIM_SCRIPT, encoding="utf-8")
 
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(
-        REPO_ROOT / "core" / "src"
-    )
+    env["PYTHONPATH"] = str(REPO_ROOT / "core" / "src")
     env.pop("PYTHONHOME", None)
     env.pop("PYTHONPATH", None)
     env["PYTHONPATH"] = str(REPO_ROOT / "core" / "src")
@@ -227,6 +230,7 @@ def test_neg_grant_001_two_processes_race_for_one_single_use_grant() -> None:
 
 
 # ── NEG-GRANT-002: crash recovery ───────────────────────────────────────
+
 
 def test_neg_grant_002_a_crashed_claim_is_recoverable_but_not_silent() -> None:
     """NEG-GRANT-002: a claim left behind by a crash is not silently reused.
@@ -282,7 +286,10 @@ def test_neg_grant_002_a_crashed_claim_is_recoverable_but_not_silent() -> None:
 
 # ── NEG-GRANT-003: concurrent updates of different grants ───────────────
 
-def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state() -> None:
+
+def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state() -> (
+    None
+):
     """NEG-GRANT-003: two claims of *different* grants both survive."""
     workdir = Path(tempfile.mkdtemp())
     store_path = workdir / "authorization.json"
@@ -296,10 +303,11 @@ def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state(
             target_id=f"target_{index}",
             allowed_scope=["deployment.apply"],
             plan={"steps": ["one"], "index": index},
-            requester=_requester(),
         )
         grants.append(
-            service.approve(request.request_id, confirmation=service.confirmation_for(request))
+            service.approve(
+                request.request_id, confirmation=service.confirmation_for(request)
+            )
         )
 
     for index, grant in enumerate(grants):
@@ -311,9 +319,7 @@ def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state(
             scope=["deployment.apply"],
             grant_id=grant.grant_id,
         )
-        assert decision.allowed is True, (
-            f"grant {index} was not claimable"
-        )
+        assert decision.allowed is True, f"grant {index} was not claimable"
 
     store = AuthorizationStore(store_path)
     assert len(store.list_claims()) == 2, "one claim was lost"
@@ -324,6 +330,7 @@ def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state(
 
 
 # ── NEG-GRANT-004: idempotency ──────────────────────────────────────────
+
 
 def test_neg_grant_004_the_same_idempotency_key_does_not_execute_twice() -> None:
     """NEG-GRANT-004: a repeated apply with the same key is not a new claim."""
@@ -369,6 +376,7 @@ def test_the_idempotency_key_is_derived_from_the_work() -> None:
 
 # ── NEG-GRANT-005: the state whitelist ──────────────────────────────────
 
+
 @pytest.mark.parametrize(
     "state",
     [
@@ -385,6 +393,7 @@ def test_neg_grant_005_only_an_issued_grant_may_be_executed(state) -> None:
     """NEG-GRANT-005: every state except ISSUED is refused."""
     service = AuthorizationService(
         approver_resolver=lambda: _approver(),
+        identity_resolver=lambda: _requester(),
     )
     request = service.request(
         operation_id="op_test",
@@ -392,9 +401,10 @@ def test_neg_grant_005_only_an_issued_grant_may_be_executed(state) -> None:
         target_id="target",
         allowed_scope=["deployment.apply"],
         plan={"steps": ["one"]},
-        requester=_requester(),
     )
-    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    grant = service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
     grant.state = state
 
     decision = service.claim(
@@ -438,9 +448,7 @@ def test_an_illegal_transition_raises() -> None:
         # has exactly two explicit exits.
         GrantState.EXPIRED,
     ):
-        assert GRANT_TRANSITIONS[terminal] == (), (
-            f"{terminal} must be terminal"
-        )
+        assert GRANT_TRANSITIONS[terminal] == (), f"{terminal} must be terminal"
 
 
 def test_the_indeterminate_state_has_only_explicit_exits() -> None:
@@ -456,8 +464,7 @@ def test_the_indeterminate_state_has_only_explicit_exits() -> None:
         "a confirmed side effect must be able to spend the grant"
     )
     assert GrantState.ISSUED in exits, (
-        "a verified non-effect must be able to release the grant for a "
-        "clean retry"
+        "a verified non-effect must be able to release the grant for a clean retry"
     )
     # And nothing else: in particular no path that skips a decision.
     assert set(exits) == {GrantState.CONSUMED, GrantState.ISSUED}, (
@@ -471,6 +478,7 @@ def test_the_indeterminate_state_has_only_explicit_exits() -> None:
 
 
 # ── NEG-GRANT-006: strict operation binding ────────────────────────────
+
 
 def test_neg_grant_006_a_different_operation_id_is_refused_by_default() -> None:
     """NEG-GRANT-006: the default binding is strict."""

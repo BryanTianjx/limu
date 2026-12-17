@@ -32,6 +32,7 @@ This module fixes all three:
   repeated apply with the same key is recognised instead of producing a
   second side effect.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -121,15 +122,18 @@ GRANT_TRANSITIONS: Dict[GrantState, tuple] = {
     ),
     GrantState.RESERVED: (
         GrantState.EXECUTING,
-        GrantState.CONSUMED,
-        GrantState.FAILED,
-        GrantState.ISSUED,  # a reclaimed, expired lease
+        GrantState.ISSUED,
         GrantState.REVOKED,
+        # No RESERVED -> CONSUMED/FAILED: completing a claim requires
+        # EXECUTING (REV-007-F04). No RESERVED -> INDETERMINATE: the
+        # outcome is only unknown once execution started.
     ),
     GrantState.EXECUTING: (
         GrantState.CONSUMED,
         GrantState.FAILED,
-        GrantState.RESERVED,  # a reclaimed, expired lease
+        # No EXECUTING -> RESERVED: an expired lease must not reclaim
+        # an executing grant without knowing the outcome (REV-007-F04);
+        # it goes to INDETERMINATE instead.
     ),
     GrantState.CONSUMED: (),
     GrantState.FAILED: (),

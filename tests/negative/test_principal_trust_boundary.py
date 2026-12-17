@@ -86,7 +86,10 @@ def _requester() -> PrincipalIdentity:
 
 
 def _granted_executor(tmp_path, principal: PrincipalIdentity, *, grant: bool = True):
-    authorization = AuthorizationService(approver_resolver=lambda: _approver())
+    authorization = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+        identity_resolver=lambda: _requester(),
+    )
     operation_id = "op_principal_trust"
     grant_id = None
     if grant:
@@ -96,9 +99,10 @@ def _granted_executor(tmp_path, principal: PrincipalIdentity, *, grant: bool = T
             target_id=_TARGET,
             allowed_scope=list(_SCOPE),
             plan=_PLAN,
-            requester=_requester(),
         )
-        grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
+        grant_id = authorization.approve(
+            request.request_id, confirmation=authorization.confirmation_for(request)
+        ).grant_id
     pipeline = build_default_pipeline(authorization=authorization)
     executor = Executor(
         authorization=authorization,
