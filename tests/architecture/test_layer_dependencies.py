@@ -258,27 +258,23 @@ def test_cli_depends_on_application_not_on_core_internals() -> None:
     """The CLI may use the core's public vocabulary and its use cases.
 
     It must not reach into the execution internals, which is where the
-    policy gate lives.
+    policy gate lives, and it must not reach into the authorization
+    submodules: the service is public, its collaborators are
+    implementation details (REV-007-F16). The composition root builds
+    the executor and the authorization service, so it is allowed to
+    name them; every CLI module must use the public authorization
+    package instead of its submodules.
     """
-    forbidden = (
-        "memassure.core.execution",
-        "memassure.core.authorization",
-        "memassure.core.policy",
-    )
-    problems = _violations(CLI_SRC, forbidden)
-    # The CLI needs the authorization service to implement `auth request`
-    # and `auth approve`; those commands are thin wrappers over the
-    # service, and the service is the gate. The check below therefore
-    # allows the authorization import but requires that no *other*
-    # core-internal module is imported.
-    # The composition root builds the executor and the authorization
-    # service, so it is allowed to name them.
+    forbidden = ("memassure.core.execution", "memassure.core.policy")
     allowed_files = {"composition.py"}
-    problems = [
-        p for p in problems
-        if p[0] not in allowed_files
-        and not p[1].startswith("memassure.core.authorization")
-    ]
+    problems = [p for p in _violations(CLI_SRC, forbidden) if p[0] not in allowed_files]
+    # The authorization service is public; its submodules (store,
+    # approval, identity, provider) are implementation details. No CLI
+    # module, including the composition root, may import them (F16).
+    for path in _python_files(CLI_SRC):
+        for imported in _imports(path):
+            if imported.startswith("memassure.core.authorization."):
+                problems.append((path.name, imported, "F16"))
     assert not problems, (
         "the CLI must not reach into core internals: "
         + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
@@ -286,19 +282,21 @@ def test_cli_depends_on_application_not_on_core_internals() -> None:
 
 
 # ── rule 7: the provider implements the Port ────────────────────────────
-def test_provider_adapters_import_only_contracts() -> None:
-    """A provider adapter depends on the contracts, not on the application."""
+def test_provider_adapters_import_only_contracts_and_domain() -> None:
+    """A provider adapter depends on the contracts/domain, not the application."""
     problems: List[Tuple[str, str]] = []
     for path in _python_files(PROVIDER_SRC):
         for imported in _imports(path):
-            if imported.startswith("memassure.core."):
+            if imported in ("memassure.core.contracts", "memassure.core.domain") or imported.startswith(
+                ("memassure.core.contracts.", "memassure.core.domain.")
+            ):
                 continue
             if imported.startswith("memassure.providers.hindsight"):
                 continue
             if imported.startswith("memassure."):
                 problems.append((path.name, imported))
     assert not problems, (
-        "the provider adapter may only depend on the core contracts: "
+        "the provider adapter may only depend on the core contracts/domain: "
         + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
     )
 

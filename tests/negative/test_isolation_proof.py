@@ -22,6 +22,7 @@ These tests assert:
 * NEG-ISO-004 -- a forged production approval cannot bypass the gate;
 * NEG-ISO-005 -- a cleanup failure is not reported as a full PASS.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -40,6 +41,8 @@ from memassure.core.authorization.identity import (
 )
 from memassure.core.application.integration import run_memory_e2e_test
 from memassure.core.authorization import AuthorizationService
+from memassure.core.authorization.store import AuthorizationStore
+from memassure.core.contracts.operation import plan_digest
 from memassure.core.contracts.isolation import (
     IsolationBoundary,
     IsolationProof,
@@ -186,6 +189,7 @@ def _context(
     store = EvidenceStore(Path(tempfile.mkdtemp()))
     authorization = AuthorizationService(
         approver_resolver=lambda: _approver(),
+        identity_resolver=lambda: principal,
     )
     executor = Executor(authorization=authorization, evidence=store)
 
@@ -215,9 +219,10 @@ def _context(
             target_id=provider_bank(provider),
             allowed_scope=list(E2E_SCOPE),
             plan=_plan_for(provider_bank(provider)),
-            requester=principal,
         )
-        grant = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request))
+        grant = authorization.approve(
+            request.request_id, confirmation=authorization.confirmation_for(request)
+        )
         context.grant_id = grant.grant_id
         context.operation_id = operation_id
     return context
@@ -279,6 +284,7 @@ def _approver() -> PrincipalIdentity:
 
 # ── NEG-ISO-001 ─────────────────────────────────────────────────────────
 
+
 def test_neg_iso_001_a_production_bank_named_test_sandbox_is_refused() -> None:
     """NEG-ISO-001: the name does not make a production bank safe.
 
@@ -311,9 +317,7 @@ def test_neg_iso_001_a_production_bank_named_test_sandbox_is_refused() -> None:
     # proof itself, so the body is never entered and the write path is
     # never reached -- a stronger property than the old
     # "the body noticed" behaviour.
-    guard_refusal = [
-        c for c in result.checks if c["name"] == "guard.isolation"
-    ]
+    guard_refusal = [c for c in result.checks if c["name"] == "guard.isolation"]
     assert guard_refusal, (
         "the isolation guard did not refuse: the checks are "
         f"{[c['name'] for c in result.checks]}"
@@ -342,6 +346,7 @@ def test_neg_iso_001_the_name_alone_never_produces_a_proof() -> None:
 
 
 # ── NEG-ISO-002 ─────────────────────────────────────────────────────────
+
 
 def test_neg_iso_002_a_real_isolated_bank_runs_with_a_valid_proof() -> None:
     """NEG-ISO-002: a proof is enough, whatever the bank is called.
@@ -390,6 +395,7 @@ def test_neg_iso_002_an_expired_proof_is_not_a_proof() -> None:
 
 
 # ── NEG-ISO-003 ─────────────────────────────────────────────────────────
+
 
 def test_neg_iso_003_a_provider_that_cannot_verify_refuses_the_write() -> None:
     """NEG-ISO-003: no proof means no write."""
@@ -440,8 +446,7 @@ def test_neg_iso_003_a_provider_that_does_not_support_the_probe_refuses() -> Non
     assert result.refused is True
     assert operations.write_calls == 0
     assert any(
-        c["name"] == "e2e.write" and c["result"] == "NOT_CHECKED"
-        for c in result.checks
+        c["name"] == "e2e.write" and c["result"] == "NOT_CHECKED" for c in result.checks
     )
 
     # REV-003-P1-004: the refusal must go through the Executor, so an
@@ -462,6 +467,7 @@ def test_neg_iso_003_a_provider_that_does_not_support_the_probe_refuses() -> Non
 
 
 # ── NEG-ISO-004 ─────────────────────────────────────────────────────────
+
 
 def test_neg_iso_004_a_forged_production_approval_cannot_bypass() -> None:
     """NEG-ISO-004: the approval must reference a grant.
@@ -517,8 +523,66 @@ def test_neg_iso_004_the_boolean_parameter_no_longer_exists() -> None:
     assert "production_approval" in parameters
 
 
-def test_neg_iso_004_a_valid_approval_permits_a_production_write() -> None:
-    """NEG-ISO-004: the positive case -- a real approval works."""
+def test_neg_iso_004_a_valid_approval_permits_a_production_write(tmp_path) -> None:
+    """NEG-ISO-004: the positive case -- a real grant-backed approval works."""
+    requester = PrincipalIdentity(
+        principal_id="local:requester",
+        display_name="requester",
+        roles=(PrincipalRole.REQUESTER,),
+        trust_level=TrustLevel.IDENTIFIED,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-17T00:00:00Z"
+        ),
+    )
+    approver = PrincipalIdentity(
+        principal_id="local:approver",
+        display_name="approver",
+        roles=(PrincipalRole.APPROVER,),
+        trust_level=TrustLevel.TRUSTED_SESSION,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-17T00:00:00Z"
+        ),
+    )
+    store = AuthorizationStore(tmp_path / "auth.json")
+    service = AuthorizationService(
+        store=store,
+        identity_resolver=lambda: requester,
+        approver_resolver=lambda: approver,
+    )
+    plan = {"steps": ["one"]}
+    request = service.request(
+        operation_id="op_iso_004",
+        operation_type="test.apply",
+        target_id="prod-bank",
+        allowed_scope=["deployment.apply"],
+        plan=plan,
+    )
+    grant = service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
+    approval = ProductionApproval(
+        grant_id=grant.grant_id,
+        resource_id="prod-bank",
+        approved_by=approver.principal_id,
+    )
+    decision = decide_isolation(
+        proof=IsolationProof.production_resource(
+            provider_id="fake", resource_id="prod-bank"
+        ),
+        provider_id="fake",
+        resource_id="prod-bank",
+        production_approval=approval,
+        authorization_store=store,
+        operation_id=request.operation_id,
+        scope=["deployment.apply"],
+        plan_digest=plan_digest(plan),
+    )
+    assert decision.allowed is True
+    assert decision.production_approved is True
+
+
+def test_neg_iso_004_a_production_approval_without_the_store_is_refused() -> None:
+    """NEG-ISO-004: a caller-supplied approval without the grant store is refused."""
     proof = IsolationProof.production_resource(
         provider_id="fake", resource_id="prod-bank"
     )
@@ -533,11 +597,12 @@ def test_neg_iso_004_a_valid_approval_permits_a_production_write() -> None:
         resource_id="prod-bank",
         production_approval=approval,
     )
-    assert decision.allowed is True
-    assert decision.production_approved is True
+    assert decision.allowed is False
+    assert "no authorization store" in decision.reason
 
 
 # ── NEG-ISO-005 ─────────────────────────────────────────────────────────
+
 
 def test_neg_iso_005_a_cleanup_failure_is_not_a_full_pass() -> None:
     """NEG-ISO-005: a failed cleanup is a FAIL, not a WARN."""

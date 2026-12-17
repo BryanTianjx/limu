@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, Optional
 
-from memassure.core.evidence.redaction import redact_text
+from memassure.core.domain.redaction import redact_text
 
 
 class FailureStage(str, Enum):

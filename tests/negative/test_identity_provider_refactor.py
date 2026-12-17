@@ -64,7 +64,12 @@ def _granted_executor(tmp_path, *, principal_provider=None):
     authorization = AuthorizationService(
         approver_resolver=lambda: _pid(
             "local:approver", [PrincipalRole.APPROVER], TrustLevel.TRUSTED_SESSION
-        )
+        ),
+        identity_resolver=lambda: _pid(
+            "client:cli",
+            [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR],
+            TrustLevel.IDENTIFIED,
+        ),
     )
     operation_id = "op_idp_refactor"
     request = authorization.request(
@@ -73,13 +78,10 @@ def _granted_executor(tmp_path, *, principal_provider=None):
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan=_PLAN,
-        requester=_pid(
-            "client:cli",
-            [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR],
-            TrustLevel.IDENTIFIED,
-        ),
     )
-    grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
+    grant_id = authorization.approve(
+        request.request_id, confirmation=authorization.confirmation_for(request)
+    ).grant_id
     executor = Executor(
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
@@ -184,11 +186,20 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
     operation (deployment/backup.create pattern)."""
     provider = TrustedIdentityProvider(
         requester_resolver=lambda: _pid(
-            "client:cli", [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR], TrustLevel.IDENTIFIED
+            "client:cli",
+            [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR],
+            TrustLevel.IDENTIFIED,
         )
     )
     authorization = AuthorizationService(
-        approver_resolver=lambda: _pid("local:approver", [PrincipalRole.APPROVER], TrustLevel.TRUSTED_SESSION)
+        approver_resolver=lambda: _pid(
+            "local:approver", [PrincipalRole.APPROVER], TrustLevel.TRUSTED_SESSION
+        ),
+        identity_resolver=lambda: _pid(
+            "client:cli",
+            [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR],
+            TrustLevel.IDENTIFIED,
+        ),
     )
     operation_id = "op_idp_wiring"
     request = authorization.request(
@@ -197,9 +208,10 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan=_PLAN,
-        requester=_pid("client:cli", [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR], TrustLevel.IDENTIFIED),
     )
-    grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
+    grant_id = authorization.approve(
+        request.request_id, confirmation=authorization.confirmation_for(request)
+    ).grant_id
     executor = Executor(
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),

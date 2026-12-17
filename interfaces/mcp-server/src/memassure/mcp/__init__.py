@@ -17,9 +17,10 @@ The tool set follows SAD-001 §6.4. The tool names are the ones the PRD
 lists, and each tool's input is a small, explicit schema -- there is no
 arbitrary-shell or arbitrary-file tool, by design.
 """
+
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 from memassure.core.application import UseCaseResult
 
@@ -42,11 +43,24 @@ class ToolError(Exception):
 # A schema failure is a usage error: the application and the provider are
 # never reached, so NEG-MCP-003 holds. The validator covers the subset of
 # JSON Schema the tool surface actually uses: type, enum, required,
-# additionalProperties and per-property type/enum.
+# additionalProperties, per-property type/enum, and nested object
+# properties/array items. An unknown type name fails closed, and a
+# non-object tool input is a ToolError (REV-007-F12).
+
+
+#: JSON Schema types this validator knows. An unknown type name is a
+#: schema bug and must fail closed (REV-007-F12), not pass everything.
+_KNOWN_TYPES = frozenset(
+    {"string", "boolean", "integer", "number", "object", "array", "null"}
+)
 
 
 def _type_matches(value: Any, type_name: str) -> bool:
-    """Whether *value* has JSON Schema type *type_name*."""
+    """Whether *value* has JSON Schema type *type_name*.
+
+    An unknown type name returns False: a schema type this validator
+    does not understand must not silently accept any value.
+    """
     if type_name == "string":
         return isinstance(value, str)
     if type_name == "boolean":
@@ -61,64 +75,75 @@ def _type_matches(value: Any, type_name: str) -> bool:
         return isinstance(value, list)
     if type_name == "null":
         return value is None
-    return True  # an unknown type name is not rejected here
+    return False
+
+
+def _validate_value(value: Any, schema: Dict[str, Any], path: str) -> None:
+    """Validate *value* against *schema*, recursing into objects/arrays.
+
+    Nested object ``properties``/``required``/``additionalProperties``
+    and array ``items`` are enforced, not just the top-level fields
+    (REV-007-F12).
+    """
+    schema_type = schema.get("type")
+    if schema_type is not None:
+        if schema_type not in _KNOWN_TYPES:
+            raise ToolError(f"schema at {path} has unsupported type {schema_type}")
+        if not _type_matches(value, schema_type):
+            raise ToolError(
+                f"{path} must be a {schema_type}, got {type(value).__name__}"
+            )
+
+    enum_values = schema.get("enum")
+    if enum_values is not None and value not in enum_values:
+        raise ToolError(f"{path} must be one of {enum_values}, got {value!r}")
+
+    is_object = schema_type == "object" or (
+        schema_type is None
+        and (
+            "properties" in schema
+            or "required" in schema
+            or "additionalProperties" in schema
+        )
+    )
+    if is_object and isinstance(value, dict):
+        properties = schema.get("properties") or {}
+        required = schema.get("required") or []
+        for key in required:
+            if key not in value:
+                raise ToolError(f"missing required field {path}.{key}")
+        additional = schema.get("additionalProperties", True)
+        for key, sub_value in value.items():
+            if key in properties:
+                _validate_value(sub_value, properties[key] or {}, f"{path}.{key}")
+            elif additional is False:
+                raise ToolError(
+                    f"undeclared field {path}.{key}; "
+                    "additional properties are not allowed"
+                )
+    elif (
+        schema_type == "array" or (schema_type is None and "items" in schema)
+    ) and isinstance(value, list):
+        items = schema.get("items")
+        if isinstance(items, dict):
+            for index, item in enumerate(value):
+                _validate_value(item, items, f"{path}[{index}]")
 
 
 def _validate_input(
-    arguments: Dict[str, Any], schema: Dict[str, Any], path: str = "input"
+    arguments: Any, schema: Dict[str, Any], path: str = "input"
 ) -> None:
     """Validate *arguments* against *schema*, raising ToolError on failure.
 
-    Only the schema subset the tool surface uses is enforced. Anything
-    the schema does not describe is left alone unless
-    ``additionalProperties`` is false.
+    Tool input is always an object; a non-dict value (including a list)
+    is a usage error, not an AttributeError. Nested object/array
+    schemas are validated recursively (REV-007-F12).
     """
+    if arguments is None:
+        arguments = {}
     if not isinstance(arguments, dict):
-        arguments = {} if arguments is None else arguments
-
-    schema_type = schema.get("type")
-    if schema_type and schema_type != "object":
-        # Tool input is always an object; other top-level types are not
-        # used by this server.
-        raise ToolError(
-            f"tool input must be an object, got {type(arguments).__name__}"
-        )
-
-    properties = schema.get("properties", {}) or {}
-    required = schema.get("required", []) or []
-    additional = schema.get("additionalProperties", True)
-
-    # Required fields.
-    for key in required:
-        if key not in arguments:
-            raise ToolError(
-                f"tool input is missing required field {path}.{key}"
-            )
-
-    # Per-field type / enum / additional properties.
-    declared = set(properties)
-    for key, value in arguments.items():
-        if key not in declared:
-            if additional is False:
-                raise ToolError(
-                    f"tool input has an undeclared field {path}.{key}; "
-                    "additional properties are not allowed"
-                )
-            continue
-        prop_schema = properties[key] or {}
-        prop_type = prop_schema.get("type")
-        if prop_type and not _type_matches(value, prop_type):
-            raise ToolError(
-                f"tool input field {path}.{key} must be a {prop_type}, "
-                f"got {type(value).__name__}"
-            )
-        enum_values = prop_schema.get("enum")
-        if enum_values is not None and value not in enum_values:
-            raise ToolError(
-                f"tool input field {path}.{key} must be one of "
-                f"{enum_values}, got {value!r}"
-            )
-
+        raise ToolError(f"tool input must be an object, got {type(arguments).__name__}")
+    _validate_value(arguments, schema, path)
 
 
 class ToolDefinition:
@@ -224,8 +249,7 @@ class MemAssureMCPServer:
         self._add(
             ToolDefinition(
                 "inspect_provider",
-                "Inspect the provider's identity, health and configuration. "
-                "Read-only.",
+                "Inspect the provider's identity, health and configuration. Read-only.",
                 {
                     "type": "object",
                     "properties": {"check_llm": boolean},
@@ -266,9 +290,7 @@ class MemAssureMCPServer:
                     "properties": {"host": string},
                     "required": ["host"],
                 },
-                lambda args: self.client.validate_agent_connection(
-                    host=args["host"]
-                ),
+                lambda args: self.client.validate_agent_connection(host=args["host"]),
             )
         )
         self._add(
@@ -387,7 +409,7 @@ class MemAssureMCPServer:
         """The tool descriptors."""
         return [tool.to_dict() for tool in self._tools.values()]
 
-    def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def call_tool(self, name: str, arguments: Any = None) -> Dict[str, Any]:
         """Call a tool.
 
         Args:
@@ -403,25 +425,21 @@ class MemAssureMCPServer:
         tool = self._tools.get(name)
         if tool is None:
             raise ToolError(
-                f"unknown tool {name!r}; available: "
-                + ", ".join(sorted(self._tools))
+                f"unknown tool {name!r}; available: " + ", ".join(sorted(self._tools))
             )
 
-        args = arguments or {}
+        args = {} if arguments is None else arguments
         # Validate against the declared input schema *before* the handler
         # runs. A schema failure is a usage error: the application and the
         # provider are never reached (NEG-MCP-003).
         _validate_input(args, tool.input_schema)
 
         missing = [
-            key
-            for key in tool.input_schema.get("required", [])
-            if key not in args
+            key for key in tool.input_schema.get("required", []) if key not in args
         ]
         if missing:
             raise ToolError(
-                f"tool {name!r} is missing required argument(s): "
-                + ", ".join(missing)
+                f"tool {name!r} is missing required argument(s): " + ", ".join(missing)
             )
 
         result = tool.handler(args)
@@ -468,12 +486,13 @@ def _result_to_payload(result: UseCaseResult) -> Dict[str, Any]:
 def _render_text(result: UseCaseResult) -> str:
     """A short human-readable summary of the result."""
     lines = [
-        f"operation {result.operation_id} ({result.operation_type}): "
-        f"{result.status}"
+        f"operation {result.operation_id} ({result.operation_type}): {result.status}"
     ]
     for item in result.checks:
-        lines.append(f"  {item.get('result', '')} {item.get('name', '')}: "
-                     f"{item.get('detail', '')}")
+        lines.append(
+            f"  {item.get('result', '')} {item.get('name', '')}: "
+            f"{item.get('detail', '')}"
+        )
     if result.error:
         lines.append(f"  error: {result.error}")
     return "\n".join(lines)
