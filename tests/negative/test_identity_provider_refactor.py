@@ -27,6 +27,11 @@ from memassure.core.authorization.identity import (
 )
 from memassure.core.authorization.provider import TrustedIdentityProvider
 from memassure.core.application import UseCaseContext
+from memassure.core.contracts.isolation import (
+    ISOLATION_PROOF_KEY,
+    IsolationBoundary,
+    IsolationProof,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, ExecutionMode
 from memassure.core.execution.guards import build_default_pipeline
@@ -74,7 +79,7 @@ def _granted_executor(tmp_path, *, principal_provider=None):
             TrustLevel.IDENTIFIED,
         ),
     )
-    grant_id = authorization.approve(request.request_id).grant_id
+    grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
     executor = Executor(
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
@@ -94,13 +99,14 @@ def _run(executor, grant_id, operation_id, *, principal=None, principal_provider
         operation_id=operation_id,
         principal=principal,
         principal_provider=principal_provider,
+        # REV-006-P0-003: the operation carries the *proof*, not a
+        # verdict. The isolation guard verifies the proof itself.
         metadata={
-            "isolation": {
-                "allowed": True,
-                "provider_id": "fake",
-                "resource_id": _TARGET,
-                "detail": "test fixture",
-            }
+            ISOLATION_PROOF_KEY: IsolationProof.proven(
+                provider_id="fake",
+                resource_id=_TARGET,
+                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
+            )
         },
         body=lambda _op: {"ok": True},
     )
@@ -193,7 +199,7 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
         plan=_PLAN,
         requester=_pid("client:cli", [PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR], TrustLevel.IDENTIFIED),
     )
-    grant_id = authorization.approve(request.request_id).grant_id
+    grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
     executor = Executor(
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
@@ -212,7 +218,13 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
         grant_id=grant_id,
         operation_id=operation_id,
         principal=context.trusted_principal(),
-        metadata={"isolation": {"allowed": True, "provider_id": "fake", "resource_id": _TARGET, "detail": "test fixture"}},
+        metadata={
+            ISOLATION_PROOF_KEY: IsolationProof.proven(
+                provider_id="fake",
+                resource_id=_TARGET,
+                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
+            )
+        },
         body=lambda _op: {"ok": True},
     )
     assert outcome.refused is False

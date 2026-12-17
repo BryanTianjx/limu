@@ -30,6 +30,11 @@ from memassure.core.authorization.identity import (
     TrustLevel,
     VerificationContext,
 )
+from memassure.core.contracts.isolation import (
+    ISOLATION_PROOF_KEY,
+    IsolationBoundary,
+    IsolationProof,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, ExecutionMode
 from memassure.core.execution.guards import build_default_pipeline
@@ -93,7 +98,7 @@ def _granted_executor(tmp_path, principal: PrincipalIdentity, *, grant: bool = T
             plan=_PLAN,
             requester=_requester(),
         )
-        grant_id = authorization.approve(request.request_id).grant_id
+        grant_id = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request)).grant_id
     pipeline = build_default_pipeline(authorization=authorization)
     executor = Executor(
         authorization=authorization,
@@ -154,13 +159,14 @@ def _run(executor, provider, grant_id, operation_id, principal):
         grant_id=grant_id,
         operation_id=operation_id,
         principal=principal,
+        # REV-006-P0-003: the operation carries the *proof*, not a
+        # verdict. The isolation guard verifies the proof itself.
         metadata={
-            "isolation": {
-                "allowed": True,
-                "provider_id": "fake",
-                "resource_id": _TARGET,
-                "detail": "test fixture",
-            }
+            ISOLATION_PROOF_KEY: IsolationProof.proven(
+                provider_id="fake",
+                resource_id=_TARGET,
+                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
+            )
         },
         body=lambda _op: provider.run_e2e(),
     )

@@ -24,7 +24,6 @@ from typing import Any, Optional
 
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import resolve_local_principal
 from memassure.core.authorization.store import AuthorizationStore
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
@@ -52,13 +51,73 @@ def build_authorization_service(
     Neither is settable by a parameter at the call site: the channel is
     fixed by this composition root and the operator identity comes from
     the environment (MEMASSURE-AUD-002 F01).
+
+    REV-006-P0-002: the operator's approval must additionally confirm
+    the request's challenge, and the confirmation is verified against
+    the approval provider's key -- a 0600 file, not an environment
+    variable. A process that merely inherited the environment cannot
+    produce it.
     """
-    from memassure.core.authorization.identity import resolve_client_principal
+    from memassure.core.authorization.approval import FileApprovalProvider
+    from memassure.core.authorization.identity import (
+        PrincipalRole,
+        resolve_client_principal,
+    )
+
+    provider = FileApprovalProvider()
+
+    def approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
+        """The operator, resolved against the request being approved.
+
+        The resolver receives the request *and* the confirmation, so
+        the confirmation can be checked against *this* request's
+        challenge. A confirmation the caller supplied directly is
+        used; otherwise the environment is consulted.
+        """
+        from memassure.core.authorization.approval import (
+            resolve_approver_principal,
+        )
+        from memassure.core.authorization.identity import (
+            resolve_local_principal,
+        )
+
+        if request is None:
+            request = _pending_request()
+        return resolve_approver_principal(
+            request,
+            provider=provider,
+            confirmation=confirmation,
+            principal=resolve_local_principal(
+                roles=[PrincipalRole.APPROVER], require_interactive=False
+            ),
+        )
 
     return AuthorizationService(
         store=AuthorizationStore(store_path),
         identity_resolver=lambda: resolve_client_principal(channel),
-        approver_resolver=resolve_local_principal,
+        approver_resolver=approver_resolver,
+        approval_provider=provider,
+    )
+
+
+def _pending_request() -> Any:
+    """The request the service is about to approve.
+
+    The composition root does not know which request it is, so the
+    request-aware resolver reads it from the environment variable the
+    CLI sets just before approving.
+    """
+    import os
+
+    request_id = os.environ.get("MEMASSURE_PENDING_REQUEST_ID", "")
+    from memassure.core.authorization.store import AuthorizationStore
+
+    store = AuthorizationStore()
+    for request in store.list_requests():
+        if request.request_id == request_id:
+            return request
+    raise RuntimeError(
+        f"the request being approved was not found: {request_id!r}"
     )
 
 
@@ -80,13 +139,31 @@ def build_event_store(path: Optional[Any] = None) -> Any:
 
 
 def build_executor(
-    *, authorization: Optional[AuthorizationService] = None,
+    *,
+    authorization: Optional["AuthorizationService"] = None,
     evidence: Optional[EvidenceStore] = None,
+    events: Optional[Any] = None,
+    provider_id: str = "",
 ) -> Executor:
-    """Build the executor that applies the policy and the authorization gate."""
+    """Build the executor that applies the policy and the authorization gate.
+
+    *provider_id* is the provider the executor will write to. The
+    isolation guard verifies that the isolation proof was issued by
+    that provider, so a proof cannot be carried over from another one
+    (REV-006-P0-003).
+    """
+    from memassure.core.execution.guards import build_default_pipeline
+
+    authorization = authorization or build_authorization_service()
+    pipeline = build_default_pipeline(
+        authorization=authorization,
+        provider_id=provider_id,
+    )
     return Executor(
-        authorization=authorization or build_authorization_service(),
+        authorization=authorization,
         evidence=evidence or build_evidence_store(),
+        events=events,
+        guards=pipeline,
     )
 
 
@@ -120,8 +197,15 @@ def build_context(
     # The event store is injected on the default path: the audit trail
     # must exist in every real run, not only when a caller asks for it.
     events = build_event_store()
-    executor = Executor(
-        authorization=authorization, evidence=evidence, events=events
+    # The provider id is fixed by this composition root, so the
+    # isolation guard can check that an isolation proof was issued by
+    # the provider that will actually be written to
+    # (REV-006-P0-003).
+    executor = build_executor(
+        authorization=authorization,
+        evidence=evidence,
+        events=events,
+        provider_id="hindsight",
     )
 
     def provider_factory() -> Any:

@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
 from memassure.core.contracts.isolation import (
+    ISOLATION_PROOF_KEY,
     ProductionApproval,
     decide_isolation,
 )
@@ -429,10 +430,12 @@ def run_memory_e2e_test(
         scope=list(E2E_SCOPE),
         grant_id=grant_id,
         metadata={
-            # The isolation proof travels with the operation, so the
-            # isolation guard checks the proof rather than the name.
-            "isolated": isolation_proven,
-            "isolation": isolation_decision.to_dict(),
+            # REV-006-P0-003: the *proof* travels with the operation,
+            # not a verdict. The isolation guard verifies it against
+            # the provider and the target itself; the caller cannot
+            # assert that the target is isolated.
+            ISOLATION_PROOF_KEY: proof,
+            "production_approval": production_approval,
         },
         preconditions=[
             "the target bank has a verifiable isolation proof",

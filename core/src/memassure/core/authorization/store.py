@@ -171,9 +171,15 @@ class AuthorizationStore:
                 # grant -- the grant is ISSUED again but can never be
                 # claimed with the key it was first claimed under.
                 #
-                # An *expired* claim also blocks the retry: the side
-                # effect may have happened before the holder died, so the
-                # work must be re-examined rather than silently repeated.
+                # An *expired* claim does not block the retry either, but
+                # for a different reason: by the time the claim expired,
+                # the grant was moved to INDETERMINATE, and the state
+                # whitelist above already refuses it. The retry only
+                # becomes possible after an explicit resolution that
+                # concluded the side effect did *not* happen
+                # (REV-006-P0-001). Without that resolution the grant is
+                # unreachable, so the expired claim can never enable a
+                # duplicate side effect.
                 for claim in claims:
                     if (
                         claim.get("grant_id") == grant_id
@@ -288,13 +294,20 @@ class AuthorizationStore:
         """Recover a grant whose claim lease has expired.
 
         The holder's process died while holding the grant. The lease
-        time decides, deterministically: once it has passed, the grant
-        is freed and the stale claim is recorded as ``expired``.
+        time decides, deterministically: once it has passed, the stale
+        claim is recorded as ``expired``.
 
-        An expired claim is deliberately *not* a released one: the audit
-        trail distinguishes a recovery after a crash from a clean retry.
-        The grant is reclaimable, because a dead holder must not strand
-        it for ever.
+        REV-006-P0-001: the grant does **not** go back to ``ISSUED``.
+        The side effect may have happened before the holder died, and
+        silently reclaiming the grant would let the same work run a
+        second time -- a duplicate side effect. The grant moves to
+        :attr:`GrantState.INDETERMINATE`, which no execution path may
+        act on, and it leaves that state only through an explicit
+        resolution (see :meth:`resolve_indeterminate`).
+
+        The original claim and its idempotency key are **kept**: they
+        are what the operator verifies against, and what proves which
+        work is in doubt.
 
         Args:
             grant_id: the grant to recover.
@@ -318,9 +331,88 @@ class AuthorizationStore:
                 if not _lease_expired(data, held_claim_id):
                     return False
                 _mark_claim_expired(data, held_claim_id)
-                entry["state"] = GrantState.ISSUED.value
-                entry.pop("claim_id", None)
-                entry.pop("idempotency_key", None)
+                # The outcome of the side effect is unknown. The grant
+                # is not reclaimable, and it keeps its claim binding so
+                # the resolution can be made against the exact work
+                # that is in doubt.
+                entry["state"] = GrantState.INDETERMINATE.value
+                entry["indeterminate_at"] = _now_iso()
+                entry["indeterminate_reason"] = (
+                    "the claim lease expired while the grant was held; "
+                    "the side effect may or may not have happened"
+                )
+                self._save(data)
+                return True
+            return False
+
+    def resolve_indeterminate(
+        self,
+        grant_id: str,
+        *,
+        side_effect_happened: bool,
+        verified_by: str,
+        reason: str = "",
+    ) -> bool:
+        """Resolve a grant that is in :attr:`GrantState.INDETERMINATE`.
+
+        This is the *only* way out of the indeterminate state, and it
+        is an explicit, recorded act: somebody verified out of band
+        what actually happened.
+
+        * ``side_effect_happened=True`` -- the side effect **did**
+          happen. The grant is ``CONSUMED`` and its use count is
+          incremented: the work is spent and must not run again.
+        * ``side_effect_happened=False`` -- the side effect did **not**
+          happen. The grant returns to ``ISSUED`` and the work is
+          legitimately retryable. Its use count is untouched, because
+          no side effect was produced.
+
+        Args:
+            grant_id: the grant to resolve.
+            side_effect_happened: what the verification concluded.
+            verified_by: who verified it. Never empty: an
+                unattributed resolution is not a resolution.
+            reason: the audit detail.
+
+        Returns:
+            True when the grant was resolved, False when it was not in
+            the indeterminate state or the verification was unattributed.
+        """
+        if not verified_by:
+            return False
+        with file_lock(self.lock_path):
+            data = self._load()
+            for entry in data.get("grants", []):
+                if entry.get("grant_id") != grant_id:
+                    continue
+                if entry.get("state") != GrantState.INDETERMINATE.value:
+                    return False
+                # The claim this resolution is about. It is captured
+                # before the binding is cleared, so the resolution is
+                # attributed to exactly this claim and not to some
+                # other expired claim in the store.
+                resolved_claim_id = entry.get("claim_id")
+                if side_effect_happened:
+                    entry["state"] = GrantState.CONSUMED.value
+                    entry["uses"] = int(entry.get("uses", 0) or 0) + 1
+                else:
+                    entry["state"] = GrantState.ISSUED.value
+                    entry.pop("claim_id", None)
+                    entry.pop("idempotency_key", None)
+                entry["completed_at"] = _now_iso()
+                entry["resolution"] = {
+                    "side_effect_happened": bool(side_effect_happened),
+                    "verified_by": verified_by,
+                    "reason": reason,
+                    "resolved_at": _now_iso(),
+                }
+                # The claim's own record carries the resolution too, so
+                # the audit trail of the claim and the grant agree.
+                for claim in data.get("claims", []):
+                    if resolved_claim_id and (
+                        claim.get("claim_id") == resolved_claim_id
+                    ):
+                        claim["resolution"] = entry["resolution"]
                 self._save(data)
                 return True
             return False
@@ -409,7 +501,14 @@ def _request_from_dict(data: Dict[str, Any]) -> AuthorizationRequest:
 
 
 def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
-    """Rebuild a grant from its stored form."""
+    """Rebuild a grant from its stored form.
+
+    The claim binding is restored too: ``claim_id``,
+    ``idempotency_key`` and ``bind_operation_id`` are what tie a grant
+    to the work it was claimed for. Dropping them on reload would make
+    a reloaded grant look unclaimed, which is how an expired lease
+    could look like a fresh grant (REV-006-P0-001).
+    """
     grant = AuthorizationGrant(
         grant_id=data.get("grant_id", ""),
         request_id=data.get("request_id", ""),
@@ -425,9 +524,28 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
         max_uses=int(data.get("max_uses", 1) or 1),
         uses=int(data.get("uses", 0) or 0),
         attempts=int(data.get("attempts", 0) or 0),
+        claim_id=data.get("claim_id"),
+        claimed_at=data.get("claimed_at"),
+        idempotency_key=data.get("idempotency_key"),
+        bind_operation_id=bool(data.get("bind_operation_id", True)),
+        indeterminate_at=data.get("indeterminate_at"),
+        indeterminate_reason=str(data.get("indeterminate_reason", "") or ""),
+        resolution=_resolution_from_dict(data.get("resolution")),
     )
     grant.state = _state(data.get("state", "issued"))
     return grant
+
+
+def _resolution_from_dict(value: Any) -> Optional[Dict[str, Any]]:
+    """Rebuild a resolution record from its stored form."""
+    if not isinstance(value, dict):
+        return None
+    return {
+        "side_effect_happened": bool(value.get("side_effect_happened", False)),
+        "verified_by": str(value.get("verified_by", "") or ""),
+        "reason": str(value.get("reason", "") or ""),
+        "resolved_at": str(value.get("resolved_at", "") or ""),
+    }
 
 
 def _now_iso() -> str:

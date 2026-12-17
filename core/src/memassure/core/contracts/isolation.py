@@ -301,6 +301,208 @@ class IsolationDecision:
         }
 
 
+#: The key under which the *proof* travels in the operation metadata.
+#:
+#: REV-006-P0-003: the isolation guard used to read a caller-supplied
+#: ``{"isolation": {"allowed": true}}`` mapping. That is a boolean the
+#: caller controls: anyone who can reach ``Executor.run`` could assert
+#: that the target is isolated and the guard would believe it. The
+#: guard now reads the *proof* -- the provider's own signed-ish
+#: assertion, bound to the provider and the resource -- and verifies it
+#: itself. The decision travels separately, under
+#: :data:`ISOLATION_DECISION_KEY`, and is only ever an audit record of
+#: the verification the guard performed.
+ISOLATION_PROOF_KEY = "isolation_proof"
+
+#: The key under which the verified decision travels, for the audit.
+ISOLATION_DECISION_KEY = "isolation_decision"
+
+
+@dataclass(frozen=True)
+class IsolationProofVerifier:
+    """The verdict of checking one isolation proof against one target.
+
+    This is what the guard consumes. It is produced by
+    :func:`verify_isolation_proof`, which is the only thing that may
+    produce it -- the caller cannot construct one, because the
+    constructor is not exported and the module-level factory is the
+    only way in.
+
+    The fields mirror the checks that were actually performed, so a
+    refusal can be audited field by field.
+    """
+
+    allowed: bool
+    state: IsolationProofState
+    reason: str
+    provider_id: str = ""
+    resource_id: str = ""
+    production_approved: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        """JSON-friendly representation."""
+        return {
+            "allowed": self.allowed,
+            "state": self.state.value,
+            "reason": self.reason,
+            "provider_id": self.provider_id,
+            "resource_id": self.resource_id,
+            "production_approved": self.production_approved,
+        }
+
+
+def verify_isolation_proof(
+    *,
+    proof: Optional[IsolationProof],
+    provider_id: str,
+    resource_id: str,
+    production_approval: Optional[ProductionApproval] = None,
+    now: Optional[float] = None,
+) -> IsolationProofVerifier:
+    """Verify an isolation proof against the provider and resource.
+
+    This is the trusted form of :func:`decide_isolation`: it performs
+    the same checks, but it returns an :class:`IsolationProofVerifier`
+    that names the provider and resource it verified against, so the
+    guard can confirm the verdict belongs to *this* write.
+
+    The checks, in order:
+
+    1. There must be a proof. No proof means no write.
+    2. The proof must be about this provider.
+    3. The proof must be about this resource.
+    4. The proof must not have expired.
+    5. The proof must say the resource is isolated.
+    6. A production resource needs a
+       :class:`ProductionApproval` that references a grant, and the
+       approval's resource id must match.
+
+    Args:
+        proof: the proof the provider returned.
+        provider_id: the provider that will be written to.
+        resource_id: the resource the write is about.
+        production_approval: the production exception, if any.
+        now: the current time, for the expiry check.
+
+    Returns:
+        The verdict. It is a refusal unless the proof holds.
+    """
+    if proof is None:
+        return IsolationProofVerifier(
+            allowed=False,
+            state=IsolationProofState.NOT_VERIFIABLE,
+            reason=(
+                f"no isolation proof was produced for resource {resource_id!r}; "
+                "a write to an unproven target is refused (ADR-020)"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
+    if proof.provider_id != provider_id:
+        return IsolationProofVerifier(
+            allowed=False,
+            state=proof.state,
+            reason=(
+                f"the isolation proof was issued by provider "
+                f"{proof.provider_id!r}, not {provider_id!r}"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
+    if proof.resource_id != resource_id:
+        return IsolationProofVerifier(
+            allowed=False,
+            state=proof.state,
+            reason=(
+                f"the isolation proof is about resource "
+                f"{proof.resource_id!r}, not {resource_id!r}"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
+    if proof.is_expired(now=now):
+        return IsolationProofVerifier(
+            allowed=False,
+            state=IsolationProofState.EXPIRED,
+            reason=(
+                f"the isolation proof for resource {resource_id!r} expired"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
+    if proof.state is IsolationProofState.PRODUCTION or proof.production:
+        if production_approval is None:
+            return IsolationProofVerifier(
+                allowed=False,
+                state=IsolationProofState.PRODUCTION,
+                reason=(
+                    f"resource {resource_id!r} is production; a production "
+                    "write requires a trusted approval credential (ADR-020)"
+                ),
+                provider_id=provider_id,
+                resource_id=resource_id,
+            )
+        if production_approval.resource_id != resource_id:
+            return IsolationProofVerifier(
+                allowed=False,
+                state=IsolationProofState.PRODUCTION,
+                reason=(
+                    f"the production approval is about resource "
+                    f"{production_approval.resource_id!r}, not {resource_id!r}"
+                ),
+                provider_id=provider_id,
+                resource_id=resource_id,
+            )
+        if not production_approval.grant_id:
+            return IsolationProofVerifier(
+                allowed=False,
+                state=IsolationProofState.PRODUCTION,
+                reason=(
+                    "the production approval does not reference an "
+                    "authorization grant"
+                ),
+                provider_id=provider_id,
+                resource_id=resource_id,
+            )
+        return IsolationProofVerifier(
+            allowed=True,
+            state=IsolationProofState.PRODUCTION,
+            reason=(
+                f"resource {resource_id!r} is production and was approved "
+                f"by grant {production_approval.grant_id}"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+            production_approved=True,
+        )
+
+    if proof.state is not IsolationProofState.PROVEN:
+        return IsolationProofVerifier(
+            allowed=False,
+            state=proof.state,
+            reason=(
+                f"the provider cannot prove that resource {resource_id!r} is "
+                f"isolated: {proof.detail}"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
+    return IsolationProofVerifier(
+        allowed=True,
+        state=IsolationProofState.PROVEN,
+        reason=(
+            f"resource {resource_id!r} is isolated by {proof.boundary.value}"
+        ),
+        provider_id=provider_id,
+        resource_id=resource_id,
+    )
+
+
 def decide_isolation(
     *,
     proof: Optional[IsolationProof],

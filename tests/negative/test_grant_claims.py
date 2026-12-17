@@ -97,7 +97,7 @@ def _issued_grant(service: AuthorizationService):
         plan={"steps": ["one"]},
         requester=_requester(),
     )
-    return service.approve(request.request_id)
+    return service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 # ── NEG-GRANT-001: concurrent claim ─────────────────────────────────────
@@ -299,7 +299,7 @@ def test_neg_grant_003_concurrent_updates_of_different_grants_do_not_lose_state(
             requester=_requester(),
         )
         grants.append(
-            service.approve(request.request_id)
+            service.approve(request.request_id, confirmation=service.confirmation_for(request))
         )
 
     for index, grant in enumerate(grants):
@@ -394,7 +394,7 @@ def test_neg_grant_005_only_an_issued_grant_may_be_executed(state) -> None:
         plan={"steps": ["one"]},
         requester=_requester(),
     )
-    grant = service.approve(request.request_id)
+    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
     grant.state = state
 
     decision = service.claim(
@@ -431,10 +431,43 @@ def test_an_illegal_transition_raises() -> None:
         GrantState.FAILED,
         GrantState.REVOKED,
         GrantState.REJECTED,
+        # REV-006-P0-001: an expired *grant* is terminal too. Its
+        # validity window has passed, so the work it authorised is no
+        # longer authorised at all. The state that an expired *claim
+        # lease* leads to is INDETERMINATE, which is not terminal -- it
+        # has exactly two explicit exits.
+        GrantState.EXPIRED,
     ):
         assert GRANT_TRANSITIONS[terminal] == (), (
             f"{terminal} must be terminal"
         )
+
+
+def test_the_indeterminate_state_has_only_explicit_exits() -> None:
+    """REV-006-P0-001: INDETERMINATE is not a silent gateway to ISSUED.
+
+    The state exists because the outcome of a side effect is unknown.
+    It leaves that state only through an explicit, recorded resolution:
+    CONSUMED (the side effect happened) or ISSUED (it did not, so the
+    work is retryable).
+    """
+    exits = GRANT_TRANSITIONS[GrantState.INDETERMINATE]
+    assert GrantState.CONSUMED in exits, (
+        "a confirmed side effect must be able to spend the grant"
+    )
+    assert GrantState.ISSUED in exits, (
+        "a verified non-effect must be able to release the grant for a "
+        "clean retry"
+    )
+    # And nothing else: in particular no path that skips a decision.
+    assert set(exits) == {GrantState.CONSUMED, GrantState.ISSUED}, (
+        f"INDETERMINATE has unexpected exits: {exits}"
+    )
+    # An expired grant is not the same thing as an expired lease.
+    assert GrantState.INDETERMINATE not in GRANT_TRANSITIONS[GrantState.EXPIRED], (
+        "an expired grant must not be re-evaluated into an indeterminate "
+        "state: the work it authorised is no longer authorised at all"
+    )
 
 
 # ── NEG-GRANT-006: strict operation binding ────────────────────────────

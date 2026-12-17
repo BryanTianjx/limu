@@ -63,36 +63,132 @@ def _run(cmd: list, **kw) -> subprocess.CompletedProcess:
 # ── NEG-PKG-001 ─────────────────────────────────────────────────────────
 
 def test_neg_pkg_001_each_distribution_builds_and_installs_isolated() -> None:
-    """NEG-PKG-001: every distribution builds a wheel and installs alone."""
+    """NEG-PKG-001: every distribution builds a wheel and installs alone.
+
+    REV-006-P1-010: the distribution is installed into its *own*
+    virtual environment, not into a shared ``--target`` directory.
+
+    A shared directory proves nothing about independence: the last
+    wheel installed wins the namespace, and a distribution that is
+    broken on its own is masked by its siblings. One venv per
+    distribution means the import that succeeds is the import that
+    distribution alone supports.
+
+    The dependency resolution runs for real: ``--no-deps`` is
+    deliberately not used, because otherwise a broken dependency
+    declaration would go unnoticed.
+    """
     with tempfile.TemporaryDirectory() as td:
-        target = Path(td) / "target"
-        target.mkdir()
+        root = Path(td)
+        wheels_dir = root / "wheels"
+        wheels_dir.mkdir()
 
         for dist, subdir in PACKAGES:
             pkg_dir = REPO_ROOT / subdir
-            # Build a wheel into the target directory using uv (the
+            # Build a wheel into the wheels directory using uv (the
             # workspace's build tool; pip is not available as a module
             # in the uv venv).
             result = _run(
-                ["uv", "build", str(pkg_dir), "--out-dir", str(target)],
+                ["uv", "build", str(pkg_dir), "--out-dir", str(wheels_dir)],
                 timeout=300,
             )
             assert result.returncode == 0, (
                 f"wheel build failed for {dist}:\n{result.stderr}"
             )
 
-            # Install into the isolated target.
-            wheels = list(target.glob(f"{dist.replace('-', '_')}-*.whl"))
+            wheels = list(wheels_dir.glob(f"{dist.replace('-', '_')}-*.whl"))
             assert wheels, f"no wheel produced for {dist}"
+
+            # A venv that holds exactly this distribution.
+            venv = root / f"venv-{dist}"
+            result = _run(
+                ["uv", "venv", "--python", "3.12", str(venv)],
+                timeout=300,
+            )
+            assert result.returncode == 0, (
+                f"venv creation failed for {dist}:\n{result.stderr}"
+            )
+
+            # Install the distribution *and its dependencies* into that
+            # venv. --find-links lets the sibling wheels resolve.
             result = _run(
                 [
                     "uv", "pip", "install",
-                    "--no-deps", "--target", str(target), str(wheels[0]),
+                    "--python", str(venv / "bin" / "python"),
+                    "--find-links", str(wheels_dir),
+                    str(wheels[0]),
+                ],
+                timeout=600,
+            )
+            assert result.returncode == 0, (
+                f"wheel install failed for {dist}:\n{result.stderr}"
+            )
+
+
+def test_neg_pkg_001_each_distribution_imports_from_its_own_venv() -> None:
+    """NEG-PKG-001: the distribution imports in its own venv, alone.
+
+    This is the half of the check that matters: the import runs in a
+    venv that contains one distribution, so a passing import proves
+    that distribution stands on its own.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        wheels_dir = root / "wheels"
+        wheels_dir.mkdir()
+
+        for (dist, subdir), (_d, module, symbol) in zip(
+            PACKAGES, SMOKE, strict=True
+        ):
+            result = _run(
+                [
+                    "uv", "build", str(REPO_ROOT / subdir),
+                    "--out-dir", str(wheels_dir),
                 ],
                 timeout=300,
             )
             assert result.returncode == 0, (
+                f"wheel build failed for {dist}:\n{result.stderr}"
+            )
+
+            wheels = list(wheels_dir.glob(f"{dist.replace('-', '_')}-*.whl"))
+            assert wheels, f"no wheel produced for {dist}"
+
+            venv = root / f"venv-{dist}"
+            result = _run(
+                ["uv", "venv", "--python", "3.12", str(venv)],
+                timeout=300,
+            )
+            assert result.returncode == 0, (
+                f"venv creation failed for {dist}:\n{result.stderr}"
+            )
+
+            result = _run(
+                [
+                    "uv", "pip", "install",
+                    "--python", str(venv / "bin" / "python"),
+                    "--find-links", str(wheels_dir),
+                    str(wheels[0]),
+                ],
+                timeout=600,
+            )
+            assert result.returncode == 0, (
                 f"wheel install failed for {dist}:\n{result.stderr}"
+            )
+
+            # The import runs with the venv's own interpreter, so only
+            # what was installed into it is importable.
+            result = _run(
+                [
+                    str(venv / "bin" / "python"), "-c",
+                    f"import {module}; "
+                    f"assert hasattr({module}, {symbol!r})",
+                ],
+                timeout=120,
+            )
+            assert result.returncode == 0, (
+                f"{dist} does not import on its own: "
+                f"{module}.{symbol}\n{result.stderr}"
             )
 
 

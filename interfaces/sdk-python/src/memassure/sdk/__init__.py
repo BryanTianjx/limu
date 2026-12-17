@@ -81,12 +81,41 @@ class MemAssure:
             resolve_local_principal,
         )
 
+        # REV-006-P0-002: the approval trust root is the same file-backed
+        # provider the CLI uses, and the approver resolver is
+        # request-aware: it checks the operator's confirmation against
+        # *this* request's challenge.
+        from memassure.core.authorization.approval import (
+            FileApprovalProvider,
+            resolve_approver_principal,
+        )
+        from memassure.core.authorization.identity import PrincipalRole
+
+        approval_provider = FileApprovalProvider()
+
+        def _approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
+            """The operator, resolved against the request being approved."""
+            if request is None:
+                raise RuntimeError(
+                    "the request being approved was not supplied to the "
+                    "approver resolver"
+                )
+            return resolve_approver_principal(
+                request,
+                provider=approval_provider,
+                confirmation=confirmation,
+                principal=resolve_local_principal(
+                    roles=[PrincipalRole.APPROVER], require_interactive=False
+                ),
+            )
+
         self.authorization = authorization or AuthorizationService(
             store=AuthorizationStore(),
             identity_resolver=lambda: resolve_client_principal(
                 authorization_channel
             ),
-            approver_resolver=resolve_local_principal,
+            approver_resolver=_approver_resolver,
+            approval_provider=approval_provider,
         )
         self.evidence = evidence or EvidenceStore()
         # The audit trail is on the default path for the SDK too
@@ -94,10 +123,20 @@ class MemAssure:
         from memassure.core.contracts.event_store import JsonlEventStore
 
         self.events = JsonlEventStore()
+        # The provider id is fixed by this composition root, so the
+        # isolation guard can check that an isolation proof was issued
+        # by the provider that will actually be written to
+        # (REV-006-P0-003).
+        from memassure.core.execution.guards import build_default_pipeline
+
         self.executor = Executor(
             authorization=self.authorization,
             evidence=self.evidence,
             events=self.events,
+            guards=build_default_pipeline(
+                authorization=self.authorization,
+                provider_id="hindsight",
+            ),
         )
 
         def default_provider_factory() -> Any:
@@ -264,6 +303,7 @@ class MemAssure:
         *,
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
+        confirmation: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Approve a request and issue a grant.
 
@@ -271,15 +311,23 @@ class MemAssure:
         ``approved_by`` parameter: a caller-supplied name is not a trust
         root (MEMASSURE-AUD-002 F01).
 
+        REV-006-P0-002: the *confirmation* binds the approval to this
+        exact request. It is the confirmation of the request's
+        challenge -- a digest of the request's content, which
+        :meth:`request_authorization` returns. When it is not given,
+        the environment is consulted.
+
         Raises:
-            AuthorizationDenied: when the approver is not trusted or is
-                the requester.
+            AuthorizationDenied: when the approver is not trusted, is
+                the requester, or the confirmation does not match the
+                request.
         """
         grant = self.authorization.approve(
             request_id,
             approval_source="sdk",
             expires_in_seconds=expires_in_seconds,
             max_uses=max_uses,
+            confirmation=confirmation,
         )
         AuthorizationStore().save_grant(grant)
         return grant.to_dict()
