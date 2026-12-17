@@ -35,8 +35,16 @@ from memassure.core.application.provider import (
     inspect_provider,
 )
 from memassure.core.application.report import build_report, render_markdown
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.store import AuthorizationStore
+from memassure.core.authorization import (
+    AuthorizationService,
+    AuthorizationStore,
+    FileApprovalProvider,
+    PrincipalRole,
+    TrustedIdentityProvider,
+    resolve_approver_principal,
+    resolve_client_principal,
+    resolve_local_principal,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
 
@@ -77,21 +85,10 @@ class MemAssure:
         """
         self.mode = mode
         self.requested_by = requested_by
-        from memassure.core.authorization.identity import (
-            resolve_client_principal,
-            resolve_local_principal,
-        )
-
         # REV-006-P0-002: the approval trust root is the same file-backed
         # provider the CLI uses, and the approver resolver is
         # request-aware: it checks the operator's confirmation against
         # *this* request's challenge.
-        from memassure.core.authorization.approval import (
-            FileApprovalProvider,
-            resolve_approver_principal,
-        )
-        from memassure.core.authorization.identity import PrincipalRole
-
         approval_provider = FileApprovalProvider()
 
         def _approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
@@ -173,8 +170,6 @@ class MemAssure:
             from memassure.providers.hindsight import hosts as _hosts  # noqa: F401
         except Exception:  # noqa: BLE001 - the provider may not be installed
             pass
-
-        from memassure.core.authorization.provider import TrustedIdentityProvider
 
         self._context = UseCaseContext(
             executor=self.executor,

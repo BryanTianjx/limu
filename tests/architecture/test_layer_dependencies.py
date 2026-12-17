@@ -18,6 +18,7 @@ The rules:
 A violation is an architecture failure, not a style nit: it means there
 is a path by which an entry point could bypass the application layer.
 """
+
 from __future__ import annotations
 
 import ast
@@ -31,12 +32,24 @@ import pytest
 CORE_SRC = Path(__file__).resolve().parents[2] / "core" / "src" / "memassure" / "core"
 CLI_SRC = (
     Path(__file__).resolve().parents[2]
-    / "apps" / "cli" / "src" / "memassure" / "apps" / "cli"
+    / "apps"
+    / "cli"
+    / "src"
+    / "memassure"
+    / "apps"
+    / "cli"
 )
 PROVIDER_SRC = (
     Path(__file__).resolve().parents[2]
-    / "providers" / "hindsight" / "src" / "memassure" / "providers" / "hindsight"
+    / "providers"
+    / "hindsight"
+    / "src"
+    / "memassure"
+    / "providers"
+    / "hindsight"
 )
+REPO = Path(__file__).resolve().parents[2]
+SDK_SRC = REPO / "interfaces" / "sdk-python" / "src" / "memassure" / "sdk"
 
 
 def _module_name(path: Path) -> str:
@@ -44,7 +57,7 @@ def _module_name(path: Path) -> str:
     parts = list(path.with_suffix("").parts)
     if "src" in parts:
         index = len(parts) - 1 - parts[::-1].index("src")
-        parts = parts[index + 1:]
+        parts = parts[index + 1 :]
     if parts and parts[-1] == "__init__":
         parts = parts[:-1]
     return ".".join(parts)
@@ -160,9 +173,7 @@ def _violations(
         for imported in _imports(path):
             for prefix in forbidden_prefixes:
                 if imported == prefix or imported.startswith(prefix + "."):
-                    problems.append(
-                        (str(path.relative_to(root)), imported, prefix)
-                    )
+                    problems.append((str(path.relative_to(root)), imported, prefix))
     return problems
 
 
@@ -196,8 +207,7 @@ def test_contracts_only_depend_on_domain() -> None:
                 problems.append((path.name, imported))
     assert not problems, (
         "the contracts layer may only depend on the domain and on its own "
-        "package: "
-        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+        "package: " + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
     )
 
 
@@ -218,9 +228,8 @@ def test_application_does_not_import_adapters() -> None:
 def test_core_does_not_import_providers() -> None:
     """No core module may import a provider (NEG-019)."""
     problems = _violations(CORE_SRC, ("memassure.providers", "memassure.integrations"))
-    assert not problems, (
-        "the core must not import an adapter: "
-        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    assert not problems, "the core must not import an adapter: " + "; ".join(
+        f"{p[0]} -> {p[1]}" for p in problems
     )
 
 
@@ -236,8 +245,7 @@ def test_cli_does_not_import_provider_directly() -> None:
     offenders = [p for p in problems if p[0] not in allowed]
     assert not offenders, (
         "the CLI must not import a provider or host adapter outside the "
-        "composition root: "
-        + "; ".join(f"{p[0]} -> {p[1]}" for p in offenders)
+        "composition root: " + "; ".join(f"{p[0]} -> {p[1]}" for p in offenders)
     )
 
 
@@ -275,8 +283,22 @@ def test_cli_depends_on_application_not_on_core_internals() -> None:
         for imported in _imports(path):
             if imported.startswith("memassure.core.authorization."):
                 problems.append((path.name, imported, "F16"))
+    assert not problems, "the CLI must not reach into core internals: " + "; ".join(
+        f"{p[0]} -> {p[1]}" for p in problems
+    )
+
+
+# ── the SDK composes the service from the public authorization package ─
+def test_sdk_does_not_use_authorization_submodules() -> None:
+    """The SDK may use the execution composition API, not authorization internals (F16)."""
+    problems = [
+        (str(path.relative_to(REPO)), imported, "F16")
+        for path in _python_files(SDK_SRC)
+        for imported in _imports(path)
+        if imported.startswith("memassure.core.authorization.")
+    ]
     assert not problems, (
-        "the CLI must not reach into core internals: "
+        "the SDK must use the public authorization package: "
         + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
     )
 
@@ -287,7 +309,10 @@ def test_provider_adapters_import_only_contracts_and_domain() -> None:
     problems: List[Tuple[str, str]] = []
     for path in _python_files(PROVIDER_SRC):
         for imported in _imports(path):
-            if imported in ("memassure.core.contracts", "memassure.core.domain") or imported.startswith(
+            if imported in (
+                "memassure.core.contracts",
+                "memassure.core.domain",
+            ) or imported.startswith(
                 ("memassure.core.contracts.", "memassure.core.domain.")
             ):
                 continue
@@ -310,8 +335,6 @@ def test_no_provider_import_in_domain_or_contracts() -> None:
             f"the {layer} layer must not import a provider: "
             + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
         )
-
-
 
 
 # ── rule 4b: execution depends only on domain + contracts + execution ──
@@ -446,8 +469,7 @@ def test_namespace_directories_have_no_init() -> None:
         repo / "interfaces" / "mcp-server" / "src" / "memassure",
     ]
     offenders = [
-        str(d.relative_to(repo)) for d in namespace_dirs
-        if (d / "__init__.py").exists()
+        str(d.relative_to(repo)) for d in namespace_dirs if (d / "__init__.py").exists()
     ]
     assert not offenders, (
         "these namespace directories must not contain __init__.py: "
