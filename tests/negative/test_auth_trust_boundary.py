@@ -89,7 +89,7 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         approver_resolver=lambda: claiming_agent,
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     # The same is true when it carries a verification of an untrusted
     # mechanism.
@@ -104,7 +104,7 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         approver_resolver=lambda: forged,
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 # ── NEG-AUTH-002 ─────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ def test_neg_auth_002_a_forged_approved_by_parameter_elevates_nothing() -> None:
         approver_resolver=lambda: _verified("local:requester"),
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 def test_neg_auth_002_the_cli_has_no_approved_by_option() -> None:
@@ -148,7 +148,7 @@ def test_neg_auth_003_the_requester_and_the_approver_must_differ() -> None:
     request = _request(service, requester=same)
     # The same principal is both requester and approver.
     with pytest.raises(AuthorizationDenied) as excinfo:
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
     assert "separation of duties" in str(excinfo.value)
 
 
@@ -174,7 +174,7 @@ def test_neg_auth_004_an_approval_without_a_trusted_identity_is_refused() -> Non
         approver_resolver=lambda: untrusted_principal("no identity"),
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 def test_neg_auth_004_the_untrusted_principal_cannot_approve() -> None:
@@ -192,7 +192,7 @@ def test_a_verified_local_principal_can_approve() -> None:
         approver_resolver=lambda: _verified("local:approver"),
     )
     request = _request(service)
-    grant = service.approve(request.request_id)
+    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     assert grant.approver is not None
     assert grant.approver.principal_id == "local:approver"
@@ -205,7 +205,7 @@ def test_the_approval_records_the_verification_context_but_no_secret() -> None:
         approver_resolver=lambda: _verified("local:approver"),
     )
     request = _request(service)
-    grant = service.approve(request.request_id)
+    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     record = grant.to_dict()
     assert record["approver"]["principal_id"] == "local:approver"
@@ -286,14 +286,14 @@ def test_separation_of_duties_is_enforced_by_the_service() -> None:
     )
     client_service._requests[request.request_id] = request
     with pytest.raises(AuthorizationDenied):
-        client_service.approve(request.request_id)
+        client_service.approve(request.request_id, confirmation=client_service.confirmation_for(request))
 
     # A verified local operator can.
     operator_service = AuthorizationService(
         approver_resolver=lambda: _verified("local:operator"),
     )
     operator_service._requests[request.request_id] = request
-    grant = operator_service.approve(request.request_id)
+    grant = operator_service.approve(request.request_id, confirmation=operator_service.confirmation_for(request))
     assert grant.approver is not None
     assert grant.approver.principal_id != client.principal_id
 
@@ -393,7 +393,7 @@ def test_the_default_service_refuses_approval_without_human_presence(
     request = _request(service)
 
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 def test_a_forged_trusted_session_object_cannot_approve(
@@ -435,4 +435,4 @@ def test_a_forged_trusted_session_object_cannot_approve(
     service = AuthorizationService()
     request = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))

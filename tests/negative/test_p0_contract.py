@@ -198,7 +198,7 @@ def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
 
     # The requester tries to approve its own request.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id)
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     # A principal that is not trusted to approve is refused too.
     service = AuthorizationService(
@@ -209,7 +209,7 @@ def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
     )
     request2 = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(request2.request_id)
+        service.approve(request2.request_id, confirmation=service.confirmation_for(request2))
 
 
 def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
@@ -218,7 +218,7 @@ def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
         approver_resolver=lambda: _approver(),
     )
     request = _request(service)
-    service.approve(request.request_id)
+    service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     decision = service.claim(
         operation_id="op_test",
@@ -237,7 +237,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
         approver_resolver=lambda: _approver(),
     )
     request = _request(service)
-    service.approve(request.request_id)
+    service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     wrong_target = service.claim(
         operation_id="op_test",
@@ -266,7 +266,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         approver_resolver=lambda: _approver(),
     )
     request = _request(service)
-    grant = service.approve(request.request_id)
+    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     # Consume it.
     service.consume(grant.grant_id)
@@ -288,7 +288,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         approver_resolver=lambda: _approver(),
     )
     request2 = _request(service2)
-    grant2 = service2.approve(request2.request_id)
+    grant2 = service2.approve(request2.request_id, confirmation=service2.confirmation_for(request2))
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
     revoked = service2.claim(
         operation_id="op_test",

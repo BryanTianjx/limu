@@ -86,7 +86,7 @@ def _issued_grant(service: AuthorizationService):
         plan={"steps": ["one"]},
         requester=_requester(),
     )
-    return service.approve(request.request_id)
+    return service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
 
 def _claim(service: AuthorizationService, grant):
@@ -245,9 +245,15 @@ def test_neg_grant_retry_003_uses_counts_only_completed_side_effects() -> None:
 
 
 def test_neg_grant_retry_004_an_expired_lease_is_recovered() -> None:
-    """NEG-GRANT-RETRY-004: an expired lease frees the grant.
+    """NEG-GRANT-RETRY-004: an expired lease moves the grant out of RESERVED.
 
     The holder's process died. The lease time decides, deterministically.
+
+    REV-006-P0-001 changed what the recovery *does*: the grant no
+    longer goes back to ``ISSUED`` (which would make the work
+    immediately re-runnable and risk a duplicate side effect). It goes
+    to ``INDETERMINATE``, and only an explicit resolution can release
+    it. See ``test_grant_indeterminate.py`` for the full behaviour.
     """
     workdir = Path(tempfile.mkdtemp())
     store_path = workdir / "authorization.json"
@@ -272,9 +278,19 @@ def test_neg_grant_retry_004_an_expired_lease_is_recovered() -> None:
             claim["lease_expires_at"] = "2000-01-01T00:00:00Z"
     store._save(data)
 
+    # The recovery runs: the grant leaves RESERVED, and the retry is
+    # refused because the outcome of the side effect is unknown.
     recovered = _claim(service, grant)
-    assert recovered.allowed is True, (
-        "an expired lease did not free the grant"
+    assert recovered.allowed is False, (
+        "an expired lease left the grant claimable: the same side effect "
+        "could run a second time"
+    )
+
+    stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
+    assert stored is not None
+    assert stored.state.value == "indeterminate", (
+        f"the recovered grant is {stored.state.value}; it must be "
+        "indeterminate until somebody verifies the side effect"
     )
 
 

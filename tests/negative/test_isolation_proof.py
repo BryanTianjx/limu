@@ -217,7 +217,7 @@ def _context(
             plan=_plan_for(provider_bank(provider)),
             requester=principal,
         )
-        grant = authorization.approve(request.request_id)
+        grant = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request))
         context.grant_id = grant.grant_id
         context.operation_id = operation_id
     return context
@@ -306,9 +306,23 @@ def test_neg_iso_001_a_production_bank_named_test_sandbox_is_refused() -> None:
         "the provider's write path was reached for a production bank"
     )
     assert any(c["result"] == "FAIL" for c in result.checks)
-    isolation = [c for c in result.checks if c["name"] == "e2e.isolation"]
-    assert isolation, "the isolation check is missing from the result"
-    assert "production" in isolation[0]["detail"].lower()
+    # REV-006-P0-003: the refusal now comes from the isolation *guard*,
+    # not only from the check inside the body. The guard verifies the
+    # proof itself, so the body is never entered and the write path is
+    # never reached -- a stronger property than the old
+    # "the body noticed" behaviour.
+    guard_refusal = [
+        c for c in result.checks if c["name"] == "guard.isolation"
+    ]
+    assert guard_refusal, (
+        "the isolation guard did not refuse: the checks are "
+        f"{[c['name'] for c in result.checks]}"
+    )
+    assert "production" in guard_refusal[0]["detail"].lower(), (
+        f"the refusal does not say why: {guard_refusal[0]['detail']!r}"
+    )
+    # The refusal is recorded as evidence.
+    assert result.evidence_ids, "the refusal wrote no evidence"
 
 
 def test_neg_iso_001_the_name_alone_never_produces_a_proof() -> None:

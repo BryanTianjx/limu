@@ -247,6 +247,16 @@ class Executor:
             )
             guard_results = self.guards.run(guard_context)
 
+            # The guards' own findings travel into the operation
+            # context. In particular the isolation verdict the guard
+            # computed (not one the caller supplied) is what the audit
+            # and the report read (REV-006-P0-003). This happens before
+            # the refusal branch, so a refused operation carries the
+            # verdict too.
+            for key, value in guard_context.metadata.items():
+                if key not in context.metadata:
+                    context.metadata[key] = value
+
             # Independently verify that every required guard produced a
             # result. An empty or incomplete result list means a required
             # check did not execute, and the side effect must not proceed

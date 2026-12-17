@@ -58,6 +58,12 @@ from memassure.core.contracts.authorization import (
     AuthorizationPort,
     make_idempotency_key,
 )
+from memassure.core.contracts.isolation import (
+    ISOLATION_DECISION_KEY,
+    ISOLATION_PROOF_KEY,
+    IsolationProof,
+    verify_isolation_proof,
+)
 from memassure.core.contracts.operation import plan_digest
 from memassure.core.authorization.identity import (
     PrincipalIdentity,
@@ -160,6 +166,13 @@ class GuardContext:
     #: The claim taken by the grant guard, if it ran.
     claim_id: Optional[str] = None
     idempotency_key: Optional[str] = None
+    #: Why a guard refused, keyed by guard name.
+    #:
+    #: A guard that refuses without a reason cannot be audited: the
+    #: operator cannot tell a production target from an expired proof.
+    #: The pipeline reads and clears these entries after each guard
+    #: runs, so a reason belongs to exactly one guard.
+    guard_reasons: Dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         """JSON-friendly representation."""
@@ -434,15 +447,29 @@ class GuardPipeline:
                 index += 1
                 continue
 
+            # A guard may explain its refusal through the context's
+            # reason channel. The channel is drained here, after each
+            # guard, so a reason belongs to exactly this guard and a
+            # stale reason from an earlier guard cannot be mistaken
+            # for this one's.
+            reason = ""
+            if context.guard_reasons:
+                reason = "; ".join(
+                    value for value in context.guard_reasons.values() if value
+                )
+                context.guard_reasons.clear()
+            if not reason:
+                reason = (
+                    "the guard allowed the side effect"
+                    if verdict is GuardVerdict.ALLOW
+                    else f"the {name!r} guard refused the side effect"
+                )
+
             results.append(
                 GuardResult(
                     name=name,
                     verdict=verdict,
-                    reason=(
-                        "the guard allowed the side effect"
-                        if verdict is GuardVerdict.ALLOW
-                        else f"the {name!r} guard refused the side effect"
-                    ),
+                    reason=reason,
                     index=index,
                     guard_id=id(guard),
                 )
@@ -517,47 +544,85 @@ def target_guard(
     return guard
 
 
-def isolation_guard(*, require_isolated: bool = True) -> Guard:
+def isolation_guard(
+    *,
+    require_isolated: bool = True,
+    provider_id: str = "",
+) -> Guard:
     """The guard that checks the target is a verified isolated target.
 
-    The isolation proof is produced by the provider and passed in
-    through the context metadata. An operation that does not produce a
-    proof has no proof, and therefore fails the guard.
+    REV-006-P0-003: this guard used to read a caller-supplied
+    ``{"isolation": {"allowed": true}}`` mapping out of the operation
+    metadata and believe it. That is a boolean the caller controls: any
+    code that could reach ``Executor.run`` could assert that the target
+    was isolated and the guard would wave it through.
+
+    The guard now does the verification itself, from the *proof*:
+
+    * the proof must be present;
+    * the proof must be about the provider that will be written to;
+    * the proof must be about the resource that is being written to;
+    * the proof must not have expired;
+    * the proof must actually say the resource is isolated;
+    * a production resource needs a trusted production approval.
+
+    The caller may still supply the proof -- it comes from the
+    provider, and the provider is the only thing that knows whether a
+    resource is disposable. But the caller cannot supply the *verdict*:
+    the guard computes it.
 
     The requirement is conditional in one direction only:
 
-    * when the operation supplies an isolation decision -- that is, it
-      went through the isolation check -- the decision is enforced
-      exactly as it was made;
-    * when the operation supplies no decision at all, the guard
-      requires one only for an isolated-test mode, because that is the
-      mode whose whole purpose is to write to a disposable target.
+    * when the operation supplies a proof -- that is, it went through
+      the isolation check -- the proof is verified exactly as it was
+      made;
+    * when the operation supplies no proof at all, the guard requires
+      one only for an isolated-test mode, because that is the mode
+      whose whole purpose is to write to a disposable target.
 
-    It never turns a refusal into a permit: a decision of ``False`` is
-    always a refusal.
+    It never turns a refusal into a permit: a proof that does not hold
+    is always a refusal. And it never believes a proof it did not
+    verify: ``require_isolated=False`` only relaxes the *presence*
+    requirement, never the verification of a proof that is present.
     """
 
     def guard(context: GuardContext) -> GuardVerdict:
-        if not require_isolated:
+        proof = context.metadata.get(ISOLATION_PROOF_KEY)
+        if proof is None:
+            # No proof at all. An isolated-test mode must have one.
+            if require_isolated and (
+                context.mode == ExecutionMode.ISOLATED_TEST.value
+            ):
+                return GuardVerdict.DENY
             return GuardVerdict.ALLOW
 
-        decision = context.metadata.get("isolation")
-        if isinstance(decision, dict):
-            # The operation went through the isolation check. Its
-            # verdict is enforced as-is.
-            if decision.get("allowed") is True:
-                return GuardVerdict.ALLOW
+        if not isinstance(proof, IsolationProof):
+            # A caller cannot hand the guard a dict that says "allowed".
             return GuardVerdict.DENY
 
-        if "isolated" in context.metadata:
-            if context.metadata.get("isolated") is True:
-                return GuardVerdict.ALLOW
-            return GuardVerdict.DENY
-
-        # No decision at all. An isolated-test mode must have one.
-        if context.mode == ExecutionMode.ISOLATED_TEST.value:
-            return GuardVerdict.DENY
-        return GuardVerdict.ALLOW
+        # A proof that was supplied is *always* verified. The
+        # ``require_isolated`` flag decides whether a proof is
+        # mandatory; it never decides whether a supplied proof is
+        # believed.
+        verdict = verify_isolation_proof(
+            proof=proof,
+            provider_id=provider_id or proof.provider_id,
+            resource_id=context.target,
+            production_approval=context.metadata.get(
+                "production_approval"
+            ),
+        )
+        # The verified verdict is what the audit records. The caller
+        # cannot set it: it is overwritten here with the verdict the
+        # guard actually computed.
+        context.metadata[ISOLATION_DECISION_KEY] = verdict.to_dict()
+        if verdict.allowed:
+            return GuardVerdict.ALLOW
+        # The refusal says why. A guard that refuses without a reason
+        # cannot be audited: the operator cannot tell a production
+        # target from an expired proof.
+        context.guard_reasons["isolation"] = verdict.reason
+        return GuardVerdict.DENY
 
     return guard
 
@@ -634,14 +699,19 @@ def build_default_pipeline(
     authorization: AuthorizationPort,
     allowed_targets: Optional[Sequence[str]] = None,
     require_isolated: bool = True,
+    provider_id: str = "",
 ) -> GuardPipeline:
     """Build the pipeline with the built-in guards.
 
     Args:
-        authorization: the service that claims the grants.
+        authorization: the port that claims the grants.
         allowed_targets: the targets that may be acted on. ``None``
             means "no target restriction".
         require_isolated: whether the isolation proof is required.
+        provider_id: the provider that will be written to. The
+            isolation guard verifies that the proof was issued by this
+            provider; when it is empty, the proof's own provider is
+            used (REV-006-P0-003).
 
     Returns:
         The pipeline.
@@ -650,7 +720,10 @@ def build_default_pipeline(
         guards={
             "principal": principal_guard(),
             "target": target_guard(allowed_targets=allowed_targets),
-            "isolation": isolation_guard(require_isolated=require_isolated),
+            "isolation": isolation_guard(
+                require_isolated=require_isolated,
+                provider_id=provider_id,
+            ),
             "scope": scope_guard(),
             "grant": grant_guard(authorization),
             "idempotency": idempotency_guard(),

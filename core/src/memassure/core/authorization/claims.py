@@ -86,11 +86,23 @@ class GrantState(str, Enum):
     """The request was refused. Nothing may be executed."""
 
     EXPIRED = "expired"
+    """The grant passed its expiry. Nothing may be executed.
+
+    This is the *grant's* expiry (its own validity window), not the
+    *claim's* lease. An expired grant is terminal: the work it
+    authorised is no longer authorised at all.
+    """
+
     INDETERMINATE = "indeterminate"
-    """The side effect outcome is unknown (e.g. process crashed
-    between write and complete_claim). The grant must not be
-    automatically reclaimed for retry without operator verification."""
-    """The grant passed its expiry. Nothing may be executed."""
+    """The side effect outcome is unknown.
+
+    The claim's lease expired while the grant was held in ``RESERVED``
+    or ``EXECUTING``: the holder's process died, and the side effect
+    may or may not have happened (REV-006-P0-001). The grant must not
+    be reclaimed for retry automatically. It leaves this state only
+    through an explicit resolution: a provider idempotency
+    confirmation, or an independent human verification.
+    """
 
     CONSUMABLE = "consumed"
 
@@ -123,12 +135,25 @@ GRANT_TRANSITIONS: Dict[GrantState, tuple] = {
     GrantState.FAILED: (),
     GrantState.REVOKED: (),
     GrantState.REJECTED: (),
-    GrantState.EXPIRED: (GrantState.INDETERMINATE, GrantState.CONSUMABLE),
-    # expired grants can be re-evaluated or marked consumed
-
+    # An expired *grant* is terminal: its validity window has passed,
+    # so the work it authorised is no longer authorised at all.
+    GrantState.EXPIRED: (),
+    # An INDETERMINATE grant leaves this state only through an
+    # explicit resolution -- never automatically (REV-006-P0-001):
+    #
+    #   * CONSUMED  -- the operator verified that the side effect
+    #     *did* happen. The grant is spent.
+    #   * ISSUED   -- the operator verified that the side effect did
+    #     *not* happen, so the work is legitimately retryable under
+    #     the same idempotency key.
+    #
+    # Both require an out-of-band decision: a provider idempotency
+    # confirmation, or an independent human verification. The automatic
+    # path that used to exist (an expired lease silently restoring the
+    # grant to ISSUED) is what allowed a duplicate side effect.
     GrantState.INDETERMINATE: (
-        GrantState.CONSUMABLE,  # after operator verification
-        GrantState.ISSUED,  # re-claim with operator approval
+        GrantState.CONSUMED,
+        GrantState.ISSUED,
     ),
 }
 

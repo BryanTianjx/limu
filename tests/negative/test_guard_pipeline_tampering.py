@@ -25,6 +25,11 @@ from typing import Any, Dict, List
 import pytest
 
 from memassure.core.authorization import AuthorizationService
+from memassure.core.contracts.isolation import (
+    ISOLATION_PROOF_KEY,
+    IsolationBoundary,
+    IsolationProof,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
 from memassure.core.execution.guards import (
@@ -898,7 +903,7 @@ def _granted_executor(tmp_path, tamper=None, monkeypatch=None, suffix=""):
         plan=_GATE_PLAN,
         requester=_requester_principal(),
     )
-    grant = authorization.approve(request.request_id)
+    grant = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request))
     pipeline = build_default_pipeline(authorization=authorization)
     if tamper is not None:
         if monkeypatch is not None:
@@ -923,15 +928,16 @@ def _run_granted(executor, provider, grant_id, operation_id, **overrides):
         grant_id=grant_id,
         operation_id=operation_id,
         principal=_requester_principal(),
-        # A valid isolated-test isolation decision (allowed), so the
-        # isolation guard is satisfied and integrity is the only blocker.
+        # REV-006-P0-003: the operation carries the *proof*, not a
+        # verdict. The isolation guard verifies the proof itself, so a
+        # valid isolated-test proof satisfies the guard and integrity
+        # is the only blocker left.
         metadata={
-            "isolation": {
-                "allowed": True,
-                "provider_id": "fake",
-                "resource_id": _GATE_TARGET,
-                "detail": "test fixture",
-            }
+            ISOLATION_PROOF_KEY: IsolationProof.proven(
+                provider_id="fake",
+                resource_id=_GATE_TARGET,
+                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
+            )
         },
         body=lambda _op: provider.run_e2e(),
     )

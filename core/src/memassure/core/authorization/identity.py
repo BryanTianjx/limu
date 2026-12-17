@@ -333,6 +333,68 @@ HUMAN_PRESENCE_ENV = "MEMASSURE_HUMAN_PRESENT"
 HUMAN_PRESENCE_VALUE = "interactive-operator-confirmed"
 
 
+#: The environment variable that carries the approval *challenge*.
+#:
+#: REV-006-P0-002: a session-level marker is not a trust root. Any
+#: process in the session's environment can export
+#: ``MEMASSURE_HUMAN_PRESENT``, so the marker proves only that
+#: somebody set a variable -- not that the operator who is approving
+#: *this request* saw *this request*.
+#:
+#: The approval therefore carries a second, independent half: the
+#: operator confirms the request's challenge. The challenge is a
+#: digest of the request's own content (operation, target, scope and
+#: plan), so:
+#:
+#: * an approval is bound to the exact request it approves, and cannot
+#:   be replayed against a different request;
+#: * a process that merely inherited the environment cannot approve,
+#:   because it does not know the challenge of the request in front of
+#:   it;
+#: * the operator can read the challenge (the CLI prints it) and
+#:   confirm it deliberately.
+#:
+#: The credential that carries the confirmation lives in
+#: :mod:`memassure.core.authorization.approval`, which is where the
+#: trust root itself is defined.
+APPROVAL_CHALLENGE_ENV = "MEMASSURE_APPROVAL_CHALLENGE"
+
+
+def approval_challenge(
+    *,
+    request_id: str,
+    operation_type: str,
+    target_id: str,
+    plan_digest: str,
+) -> str:
+    """The challenge an operator must confirm to approve a request.
+
+    The challenge is a digest of the request's own content. It is not
+    a secret: it is shown to the operator, who confirms it. What it
+    buys is *binding* -- a confirmation produced for one request does
+    not approve another, and a process that did not read the request
+    cannot produce the confirmation at all.
+
+    Args:
+        request_id: the request being approved.
+        operation_type: the kind of operation.
+        target_id: what the operation acts on.
+        plan_digest: the digest of the plan.
+
+    Returns:
+        The challenge string.
+    """
+    payload = "|".join(
+        [
+            request_id,
+            operation_type,
+            target_id,
+            plan_digest,
+        ]
+    )
+    return _digest(payload)
+
+
 def _is_interactive() -> bool:
     """Whether the current session is interactive.
 

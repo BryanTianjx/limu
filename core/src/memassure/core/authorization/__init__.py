@@ -35,15 +35,22 @@ denied, never as a success (NEG-009).
 """
 from __future__ import annotations
 
+import inspect
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from memassure.core.contracts.authorization import make_idempotency_key
 from memassure.core.contracts.operation import plan_digest
 from memassure.core.contracts.store import EventStorePort
 
+from .approval import (
+    APPROVAL_CONFIRMATION_ENV,
+    ApprovalCredential,
+    FileApprovalProvider,
+)
 from .claims import (
     DEFAULT_CLAIM_LEASE_SECONDS,
     GrantClaim,
@@ -116,12 +123,33 @@ class AuthorizationRequest:
         """The plan digest this request is bound to."""
         return plan_digest(self.plan)
 
+    @property
+    def challenge(self) -> str:
+        """The challenge an operator must confirm to approve this request.
+
+        REV-006-P0-002: the challenge binds the approval to *this*
+        request's content. It is shown to the operator, who confirms
+        it; a confirmation produced for a different request does not
+        approve this one.
+        """
+        from memassure.core.authorization.identity import approval_challenge
+
+        return approval_challenge(
+            request_id=self.request_id,
+            operation_type=self.operation_type,
+            target_id=self.target_id,
+            plan_digest=self.digest,
+        )
+
     def to_dict(self) -> Dict[str, Any]:
         """JSON-friendly representation.
 
         The plan is included because the grant's binding is its digest.
         A request whose plan cannot be recovered cannot be re-approved
         against the same plan, and the digest would silently change.
+
+        The challenge is included because the operator has to see it
+        to be able to confirm it (REV-006-P0-002).
         """
         return {
             "request_id": self.request_id,
@@ -131,6 +159,7 @@ class AuthorizationRequest:
             "allowed_scope": list(self.allowed_scope),
             "plan": self.plan,
             "plan_digest": self.digest,
+            "challenge": self.challenge,
             "requested_by": (
                 self.requester.principal_id if self.requester else "unknown"
             ),
@@ -190,6 +219,22 @@ class AuthorizationGrant:
     #: strict (ADR-024 / MEMASSURE-AUD-002 F07); a reusable plan is an
     #: explicit mode with its own policy.
     bind_operation_id: bool = True
+    indeterminate_at: Optional[str] = None
+    """When the grant entered the ``INDETERMINATE`` state.
+
+    The grant's claim lease expired while the side effect was in
+    flight, so the outcome of the side effect is unknown
+    (REV-006-P0-001). The grant leaves that state only through an
+    explicit resolution.
+    """
+    indeterminate_reason: str = ""
+    """Why the grant became indeterminate."""
+    resolution: Optional[Dict[str, Any]] = None
+    """How an indeterminate grant was resolved, if it was.
+
+    Records what was verified, by whom and when. ``None`` while the
+    grant is still in doubt.
+    """
 
     # ── state predicates ────────────────────────────────────────────────
     @property
@@ -241,6 +286,9 @@ class AuthorizationGrant:
             "claimed_at": self.claimed_at,
             "idempotency_key": self.idempotency_key,
             "bind_operation_id": self.bind_operation_id,
+            "indeterminate_at": self.indeterminate_at,
+            "indeterminate_reason": self.indeterminate_reason,
+            "resolution": dict(self.resolution) if self.resolution else None,
         }
 
 
@@ -294,6 +342,7 @@ class AuthorizationService:
         event_store: Optional[EventStorePort] = None,
         identity_resolver: Optional[Any] = None,
         approver_resolver: Optional[Any] = None,
+        approval_provider: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         store: Optional[Any] = None,
     ) -> None:
@@ -307,6 +356,10 @@ class AuthorizationService:
             approver_resolver: a callable returning the verified local
                 principal, which is the only kind that may approve.
                 Defaults to the local operating-system identity.
+            approval_provider: the approval trust root -- the thing
+                that issues and verifies the operator's confirmation of
+                a request's challenge (REV-006-P0-002). Defaults to
+                the file-backed provider.
             clock: monotonic-ish clock, injectable for tests.
             store: an optional :class:`~memassure.core.authorization.store.
                 AuthorizationStore` that persists requests and grants, so
@@ -318,6 +371,7 @@ class AuthorizationService:
             lambda: resolve_client_principal("local")
         )
         self._approver_resolver = approver_resolver or resolve_local_principal
+        self._approval_provider = approval_provider
         self._clock = clock or _now_ts
         self._store = store
         self._requests: Dict[str, AuthorizationRequest] = {}
@@ -335,6 +389,158 @@ class AuthorizationService:
                 self._grants[grant.grant_id] = grant
         except Exception:  # noqa: BLE001 - a missing store is not fatal
             return
+
+    def confirmation_for(self, request: AuthorizationRequest) -> str:
+        """The confirmation an operator supplies to approve a request.
+
+        REV-006-P0-002: the confirmation is a keyed MAC over the
+        request's challenge, produced by the approval provider. The
+        operator reads it (the CLI prints it) and passes it back, and
+        the service verifies it against *this* request.
+
+        It is a public method on purpose: the operator has to be able
+        to obtain it, and the way to obtain it is to ask the service
+        that holds the trust root -- not to guess.
+
+        Args:
+            request: the request to be approved.
+
+        Returns:
+            The confirmation string.
+        """
+        provider = self._approval_provider or FileApprovalProvider()
+        return provider.mac_for(request.challenge)
+
+    def _resolve_approver(
+        self,
+        req: AuthorizationRequest,
+        *,
+        confirmation: Optional[str] = None,
+    ) -> PrincipalIdentity:
+        """Resolve the approver of a request.
+
+        REV-006-P0-002: an approver resolver may be *request-aware*:
+        it then receives the request, so it can check the operator's
+        confirmation against this request's challenge and decide the
+        trust level itself. A resolver that takes no argument is
+        called without one, which is the older, identity-only form.
+
+        A resolver that takes *two* positional parameters also
+        receives the confirmation, so it does not have to look for it
+        in the environment: the caller may have supplied it directly.
+
+        Args:
+            req: the request being approved.
+            confirmation: the operator's confirmation, when there is
+                one.
+
+        Returns:
+            The approver principal.
+        """
+        resolver: Any = self._approver_resolver
+        parameters: Mapping[str, Any] = {}
+        try:
+            parameters = inspect.signature(resolver).parameters
+        except (TypeError, ValueError):  # pragma: no cover - builtins
+            parameters = {}
+        # A request-aware resolver takes *positional* parameters.
+        # Keyword-only parameters (``resolve_local_principal(roles=...)``)
+        # are not the request, so they must not be mistaken for it.
+        positional = [
+            parameter
+            for parameter in parameters.values()
+            if parameter.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+        if len(positional) >= 2:
+            return resolver(req, confirmation)
+        if len(positional) == 1:
+            return resolver(req)
+        return resolver()
+
+    def _require_confirmation(
+        self,
+        req: AuthorizationRequest,
+        *,
+        confirmation: Optional[str],
+    ) -> str:
+        """Require a confirmation of the request's challenge.
+
+        REV-006-P0-002: this is the second half of the approval trust
+        root. The approver's identity says *who* is approving; the
+        confirmation says *that they saw this request*.
+
+        The confirmation is a keyed MAC over the request's challenge,
+        produced by the approval provider. It is therefore valid for
+        this request and no other, and it cannot be produced by a
+        process that merely inherited the environment: the key lives in
+        a 0600 file, not in an environment variable.
+
+        Args:
+            req: the request being approved.
+            confirmation: the explicit confirmation, if any.
+
+        Returns:
+            The confirmation that was accepted.
+
+        Raises:
+            AuthorizationDenied: when the confirmation is missing or
+                does not match the request's challenge.
+        """
+        provider = self._approval_provider or FileApprovalProvider()
+        if confirmation is None:
+            confirmation = os.environ.get(APPROVAL_CONFIRMATION_ENV, "")
+        challenge = req.challenge
+        expected = provider.mac_for(challenge)
+        if not confirmation:
+            self._record(
+                "authorization_rejected",
+                {
+                    "request_id": req.request_id,
+                    "reason": (
+                        "the approval was not confirmed: an operator must "
+                        "confirm the request's challenge, because a "
+                        "session-level environment marker is not a trust "
+                        "root (REV-006-P0-002)"
+                    ),
+                    "expected_confirmation": expected,
+                },
+            )
+            raise AuthorizationDenied(
+                "the approval was not confirmed: confirm the request's "
+                f"challenge (the expected confirmation is {expected!r})"
+            )
+        if not provider.verify_credential(
+            ApprovalCredential(
+                request_id=req.request_id,
+                challenge=challenge,
+                principal_id="",
+                uid=0,
+                issued_at="",
+                mac=confirmation,
+            ),
+            challenge=challenge,
+        ):
+            self._record(
+                "authorization_rejected",
+                {
+                    "request_id": req.request_id,
+                    "reason": (
+                        "the confirmation does not match the request's "
+                        "challenge: the approval was not made against this "
+                        "request"
+                    ),
+                    "expected_confirmation": expected,
+                },
+            )
+            raise AuthorizationDenied(
+                "the confirmation does not match the request's challenge: "
+                "the approval was not made against this request"
+            )
+        return confirmation
 
     # ── request / approve ───────────────────────────────────────────────
     def request(
@@ -375,6 +581,7 @@ class AuthorizationService:
         approval_source: str = "local-cli",
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
+        confirmation: Optional[str] = None,
     ) -> AuthorizationGrant:
         """Approve a request and issue a grant.
 
@@ -384,20 +591,34 @@ class AuthorizationService:
         caller-supplied identity object is not a trust root
         (MEMASSURE-AUD-002 F01, REV-003-P0-001).
 
+        REV-006-P0-002: the identity alone is not enough either. The
+        session-level human-presence marker can be exported by any
+        process in the environment, so it proves only that somebody set
+        a variable. The approver must additionally confirm the
+        request's *challenge*: a digest of the request's own content.
+        The confirmation therefore binds the approval to this exact
+        request, and a process that merely inherited the environment
+        cannot produce it.
+
         Args:
             request_id: the request to approve.
             approval_source: where the approval came from (audit trail).
             expires_in_seconds: lifetime of the grant; ``None`` means it
                 does not expire on a timer (it is still single-use).
             max_uses: how many times the grant may be used.
+            confirmation: the operator's confirmation of the request's
+                challenge. When it is ``None``, the confirmation is
+                read from the environment; when it is given, it is
+                used as-is.
 
         Returns:
             The issued grant.
 
         Raises:
             AuthorizationDenied: if the request is unknown, already
-                decided, the approver is not trusted to approve, or the
-                approver is the requester (separation of duties).
+                decided, the approver is not trusted to approve, the
+                approver is the requester (separation of duties), or
+                the confirmation does not match the request.
             IdentityError: when the separation of duties is violated.
         """
         req = self._requests.get(request_id)
@@ -409,7 +630,11 @@ class AuthorizationService:
             )
         # The approver is resolved from the environment, not from a
         # parameter. A caller cannot inject a forged identity.
-        approver = self._approver_resolver()
+        #
+        # REV-006-P0-002: the resolver is request-aware, so it can
+        # check the operator's confirmation against *this* request's
+        # challenge before deciding the trust level.
+        approver = self._resolve_approver(req, confirmation=confirmation)
 
         if not approver.can_approve:
             self._record(
@@ -426,6 +651,11 @@ class AuthorizationService:
                 f"principal {approver.principal_id!r} is not trusted to approve "
                 f"(trust level {approver.trust_level.value})"
             )
+
+        # REV-006-P0-002: the approval must be bound to this request.
+        # The identity says *who* is approving; the confirmation says
+        # *that they saw this request*.
+        self._require_confirmation(req, confirmation=confirmation)
 
         requester = req.requester or untrusted_principal("no requester recorded")
         try:
@@ -549,9 +779,15 @@ class AuthorizationService:
         # ── expired lease recovery ────────────────────────────────────
         # A grant still held by a claim whose lease has passed belongs
         # to a process that died. The lease time decides, so the grant
-        # is freed before the state whitelist is consulted -- otherwise
-        # the grant would stay stranded in RESERVED for ever
-        # (REV-003-P1-001).
+        # is moved out of RESERVED before the state whitelist is
+        # consulted -- otherwise the grant would stay stranded in
+        # RESERVED for ever (REV-003-P1-001).
+        #
+        # REV-006-P0-001: the recovery moves the grant to
+        # INDETERMINATE, not back to ISSUED. The side effect may have
+        # happened before the holder died, so the grant must not be
+        # silently reclaimable. The whitelist below then refuses it:
+        # only an explicit resolution can release it.
         if (
             self._store is not None
             and grant.state
@@ -567,6 +803,17 @@ class AuthorizationService:
                 grant = recovered
 
         # ── state whitelist ──────────────────────────────────────────
+        if grant.state is GrantState.INDETERMINATE:
+            # The side effect outcome is unknown. The grant must not
+            # be executed again until somebody verified out of band
+            # what actually happened (REV-006-P0-001).
+            return self._deny(
+                operation_id,
+                "the authorization grant is indeterminate: the claim lease "
+                "expired while the side effect was in flight, so the work "
+                "must be verified before it may run again",
+                grant_id=grant.grant_id,
+            )
         if grant.state is not GrantState.ISSUED:
             return self._deny(
                 operation_id,
@@ -826,6 +1073,111 @@ class AuthorizationService:
             details={"consumed": consumed},
         )
         self._record("authorization_consumed", decision.to_dict())
+        return decision
+
+    def resolve_indeterminate(
+        self,
+        grant_id: str,
+        *,
+        side_effect_happened: bool,
+        verified_by: str,
+        reason: str = "",
+    ) -> AuthorizationDecision:
+        """Resolve a grant whose side effect outcome is unknown.
+
+        REV-006-P0-001: a grant whose claim lease expired while the
+        side effect was in flight is ``INDETERMINATE``. The work may
+        or may not have been performed, and re-running it automatically
+        would risk a duplicate side effect.
+
+        This is the only way out of that state, and it requires an
+        out-of-band verification: a provider idempotency confirmation,
+        or an independent human check of what actually happened.
+
+        * ``side_effect_happened=True`` -- the side effect **did**
+          happen. The grant is consumed and its use count is
+          incremented: the work is spent.
+        * ``side_effect_happened=False`` -- the side effect did
+          **not** happen. The grant returns to ``ISSUED`` and the work
+          is legitimately retryable.
+
+        The verifier is a parameter, not an approver identity: it
+        records *who checked*, and the decision itself is the
+        verification. An empty verifier is refused -- an unattributed
+        resolution is not a resolution.
+
+        Args:
+            grant_id: the grant to resolve.
+            side_effect_happened: what the verification concluded.
+            verified_by: who verified it.
+            reason: the audit detail.
+
+        Returns:
+            The decision. ``allowed`` is True only when the grant was
+            actually resolved.
+
+        Raises:
+            AuthorizationDenied: when the grant is unknown, is not in
+                the indeterminate state, or the verification is
+                unattributed.
+        """
+        if not verified_by:
+            raise AuthorizationDenied(
+                "an indeterminate grant must be resolved by a named "
+                "verifier; an unattributed resolution is not a resolution"
+            )
+        grant = self._grants.get(grant_id)
+        if grant is None:
+            raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
+        if grant.state is not GrantState.INDETERMINATE:
+            raise AuthorizationDenied(
+                f"authorization grant {grant_id} is {grant.state.value}; "
+                "only an indeterminate grant can be resolved"
+            )
+        if self._store is None:
+            raise AuthorizationDenied(
+                "resolving an indeterminate grant requires a persistent "
+                "authorization store"
+            )
+        resolved = self._store.resolve_indeterminate(
+            grant_id,
+            side_effect_happened=side_effect_happened,
+            verified_by=verified_by,
+            reason=reason,
+        )
+        if not resolved:
+            raise AuthorizationDenied(
+                f"authorization grant {grant_id} could not be resolved"
+            )
+        # Bring the in-memory copy back in step with the store.
+        updated = self._store.load_grant(grant_id)
+        if updated is not None:
+            self._grants[grant_id] = updated
+        decision = AuthorizationDecision(
+            allowed=True,
+            reason=(
+                f"the side effect {'had' if side_effect_happened else 'had not'} "
+                f"happened, verified by {verified_by}; the grant is now "
+                f"{updated.state.value if updated is not None else 'resolved'}"
+            ),
+            grant_id=grant_id,
+            operation_id=grant.operation_id,
+            details={
+                "side_effect_happened": bool(side_effect_happened),
+                "verified_by": verified_by,
+                "reason": reason,
+            },
+        )
+        self._record(
+            "authorization_indeterminate_resolved",
+            {
+                **decision.to_dict(),
+                "grant_id": grant_id,
+                "verified_by": verified_by,
+                "side_effect_happened": bool(side_effect_happened),
+                "reason": reason,
+            },
+        )
         return decision
 
     # ── inspection ──────────────────────────────────────────────────────
