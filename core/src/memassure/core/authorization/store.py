@@ -15,6 +15,8 @@ detectable across processes (NEG-008).
 from __future__ import annotations
 
 import json
+import os
+from contextlib import contextmanager
 from pathlib import Path
 import uuid
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
@@ -26,6 +28,28 @@ from . import (
 )
 from .claims import GrantClaim, file_lock
 from .identity import PrincipalIdentity, PrincipalRole, TrustLevel
+
+#: The on-disk schema version of the authorization store. Bumped whenever
+#: the persisted layout changes; a store whose version does not match is
+#: refused rather than silently reset (REV-008-F05).
+STORE_SCHEMA_VERSION = "1.1"
+
+
+class AuthorizationStoreError(RuntimeError):
+    """The authorization store cannot be safely used.
+
+    Raised for corrupt files, permission errors, schema mismatches and
+    other conditions where returning an empty state would hide data loss
+    and could resurrect a revoked or consumed grant.
+    """
+
+
+class CorruptStoreError(AuthorizationStoreError):
+    """The authorization store file is unreadable or structurally invalid."""
+
+
+class SchemaMismatchError(AuthorizationStoreError):
+    """The authorization store schema version is not the one expected."""
 
 #: Where the authorization store lives by default.
 DEFAULT_STORE_PATH = Path.home() / ".config" / "memassure" / "authorization.json"
@@ -109,28 +133,74 @@ class AuthorizationStore:
 
     # ── reading ──────────────────────────────────────────────────────────
     def _load(self) -> Dict[str, Any]:
-        """Read the store, tolerating a missing or corrupt file."""
+        """Read the store, distinguishing missing from corrupt.
+
+        Returns the stored data when the file exists and parses.
+
+        Raises:
+            CorruptStoreError: the file exists but is not valid JSON, or
+                is unreadable for permission/OS reasons.
+            SchemaMismatchError: the file parses but carries an
+                unsupported schema version.
+        """
+        if not self.path.exists():
+            return {
+                "version": STORE_SCHEMA_VERSION,
+                "requests": [],
+                "grants": [],
+                "claims": [],
+            }
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {
-                "version": STORE_VERSION,
-                "requests": [],
-                "grants": [],
-                "claims": [],
-            }
+            raw = self.path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise CorruptStoreError(
+                f"the authorization store at {self.path} is unreadable: {exc}"
+            ) from exc
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise CorruptStoreError(
+                f"the authorization store at {self.path} is corrupt "
+                f"(invalid JSON): {exc}. "
+                f"Back the file up and restore a known-good copy before "
+                f"resuming authorization operations."
+            ) from exc
         if not isinstance(data, dict):
-            return {
-                "version": STORE_VERSION,
-                "requests": [],
-                "grants": [],
-                "claims": [],
-            }
-        data.setdefault("version", STORE_VERSION)
+            raise CorruptStoreError(
+                f"the authorization store at {self.path} does not contain "
+                f"a JSON object; refusing to reset it to an empty state."
+            )
+        version = data.get("version")
+        if version is not None and version != STORE_SCHEMA_VERSION:
+            raise SchemaMismatchError(
+                f"the authorization store at {self.path} declares schema "
+                f"version {version!r}, but this code expects "
+                f"{STORE_SCHEMA_VERSION!r}. Refusing to reset; migrate "
+                f"the store first."
+            )
+        data.setdefault("version", STORE_SCHEMA_VERSION)
         data.setdefault("requests", [])
         data.setdefault("grants", [])
         data.setdefault("claims", [])
         return data
+
+    @contextmanager
+    def _transaction(self):
+        """A cross-process read-modify-write transaction on the store.
+
+        Holds :attr:`lock_path` for the whole block, loads the store once,
+        yields the mutable data structure, and saves it atomically on exit.
+        Every writer (``save_request``, ``save_grant``, ``update_grant``,
+        claim/approve/revoke/resolve) must use this so that two processes
+        cannot interleave read-modify-write cycles and resurrect a grant
+        that another process has already reserved or consumed.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            try:
+                yield data
+            finally:
+                self._save(data)
 
     def _save(self, data: Dict[str, Any]) -> None:
         """Write the store atomically at 0600."""
@@ -141,13 +211,17 @@ class AuthorizationStore:
 
     # ── requests ─────────────────────────────────────────────────────────
     def save_request(self, request: AuthorizationRequest) -> None:
-        """Persist a request."""
-        data = self._load()
-        data["requests"] = [
-            r for r in data["requests"] if r.get("request_id") != request.request_id
-        ]
-        data["requests"].append(request.to_dict())
-        self._save(data)
+        """Persist a request.
+
+        The read-modify-write happens under the store's cross-process
+        lock so that a concurrent ``save_grant`` cannot overwrite this
+        request's effects (REV-008-F01).
+        """
+        with self._transaction() as data:
+            data["requests"] = [
+                r for r in data["requests"] if r.get("request_id") != request.request_id
+            ]
+            data["requests"].append(request.to_dict())
 
     def load_request(self, request_id: str) -> Optional[AuthorizationRequest]:
         """Load a request by id."""
@@ -162,13 +236,40 @@ class AuthorizationStore:
 
     # ── grants ───────────────────────────────────────────────────────────
     def save_grant(self, grant: AuthorizationGrant) -> None:
-        """Persist a grant."""
-        data = self._load()
-        data["grants"] = [
-            g for g in data["grants"] if g.get("grant_id") != grant.grant_id
-        ]
-        data["grants"].append(grant.to_dict())
-        self._save(data)
+        """Persist a grant.
+
+        The write happens under the store's cross-process lock. A grant
+        that already exists in the store is only overwritten when the
+        in-memory :attr:`AuthorizationGrant.version` matches the stored
+        version (compare-and-swap); otherwise the save is refused so that
+        a stale in-memory grant cannot resurrect an older state
+        (REV-008-F01 / REV-008-F04).
+        """
+        with self._transaction() as data:
+            existing_idx = None
+            for i, entry in enumerate(data.get("grants", [])):
+                if entry.get("grant_id") == grant.grant_id:
+                    existing_idx = i
+                    break
+
+            if existing_idx is not None:
+                existing = data["grants"][existing_idx]
+                stored_version = int(existing.get("version", 0) or 0)
+                if grant.version and grant.version != stored_version:
+                    raise AuthorizationStoreError(
+                        f"grant {grant.grant_id} is at stored version "
+                        f"{stored_version}, but the in-memory grant carries "
+                        f"version {grant.version}; refusing to overwrite a "
+                        f"newer state (CAS failed)"
+                    )
+                grant.version = stored_version + 1
+            else:
+                grant.version = 1
+
+            data["grants"] = [
+                g for g in data.get("grants", []) if g.get("grant_id") != grant.grant_id
+            ]
+            data["grants"].append(grant.to_dict())
 
     def load_grant(self, grant_id: str) -> Optional[AuthorizationGrant]:
         """Load a grant by id."""
@@ -182,7 +283,11 @@ class AuthorizationStore:
         return [_grant_from_dict(entry) for entry in self._load()["grants"]]
 
     def update_grant(self, grant: AuthorizationGrant) -> None:
-        """Write a grant's current state back (use count, consumed, ...)."""
+        """Write a grant's current state back (use count, consumed, ...).
+
+        Delegates to :meth:`save_grant`, so it inherits the same
+        cross-process lock and CAS version check (REV-008-F01).
+        """
         self.save_grant(grant)
 
     def approve_request(
@@ -789,6 +894,7 @@ def _grant_from_dict(data: Dict[str, Any]) -> AuthorizationGrant:
         indeterminate_at=data.get("indeterminate_at"),
         indeterminate_reason=str(data.get("indeterminate_reason", "") or ""),
         resolution=_resolution_from_dict(data.get("resolution")),
+        version=int(data.get("version", 0) or 0),
     )
     grant.state = _state(data.get("state", "issued"))
     return grant
