@@ -67,6 +67,10 @@ from memassure.core.contracts.isolation import (
     load_isolation_proof_key,
     verify_isolation_proof,
 )
+from memassure.core.contracts.proof_replay import (
+    ProofReplayCache,
+    ReplayCacheError,
+)
 from memassure.core.contracts.operation import plan_digest
 from memassure.core.authorization.identity import (
     PrincipalIdentity,
@@ -570,6 +574,7 @@ def isolation_guard(
     provider_id: str = "",
     authorization_store: Any = None,
     deployment_mode: DeploymentMode = DeploymentMode.BASIC,
+    replay_cache: Any = None,
 ) -> Guard:
     """The guard that checks the target is a verified isolated target.
 
@@ -615,6 +620,11 @@ def isolation_guard(
     Executor's configuration), never from caller-supplied metadata. In
     production deployment mode an isolation proof key is mandatory and
     unsigned proofs are refused (REV-008-F03).
+
+    ``replay_cache`` is the :class:`ProofReplayCache` that records the
+    spent proof ids. It defaults to the user-scope cache; a test or a
+    deployment with its own state directory can supply its own. The
+    cache is what makes a signed proof single-use (REV-008-F07).
     """
 
     def guard(context: GuardContext) -> GuardVerdict:
@@ -658,15 +668,75 @@ def isolation_guard(
         # cannot set it: it is overwritten here with the verdict the
         # guard actually computed.
         context.metadata[ISOLATION_DECISION_KEY] = verdict.to_dict()
-        if verdict.allowed:
-            return GuardVerdict.ALLOW
-        # The refusal says why. A guard that refuses without a reason
-        # cannot be audited: the operator cannot tell a production
-        # target from an expired proof.
-        context.guard_reasons["isolation"] = verdict.reason
-        return GuardVerdict.DENY
+        if not verdict.allowed:
+            # The refusal says why. A guard that refuses without a
+            # reason cannot be audited: the operator cannot tell a
+            # production target from an expired proof.
+            context.guard_reasons["isolation"] = verdict.reason
+            return GuardVerdict.DENY
+
+        # ── REV-008-F07: the proof is spent here ──────────────────────
+        #
+        # The proof authorised *this* write. Spending its JTI here --
+        # at the guard boundary, where the side effect is about to
+        # happen -- is what makes it single-use: a captured proof
+        # cannot authorise a second write.
+        #
+        # The consumption happens after the MAC was verified, so an
+        # unsigned or forged proof never reaches the cache, and it
+        # happens in the guard rather than in the E2E pre-check, so
+        # the two verifications of one run do not compete for the
+        # same JTI.
+        if not _consume_proof_jti(proof, context, replay_cache):
+            return GuardVerdict.DENY
+
+        return GuardVerdict.ALLOW
 
     return guard
+
+
+def _consume_proof_jti(
+    proof: IsolationProof, context: GuardContext, replay_cache: Any = None
+) -> bool:
+    """Spend the proof's JTI, refusing a replay.
+
+    An unsigned proof has no JTI to spend: there is nothing to replay
+    *identically*, and the deployment-level rules already decide
+    whether an unsigned proof is acceptable (REV-008-F03). Such a
+    proof is therefore not consumed here.
+
+    Args:
+        proof: the verified proof.
+        context: the guard context, for the refusal reason.
+        replay_cache: the cache to use. The default is the user-scope
+            cache.
+
+    Returns:
+        True when the proof may be used, False when it was already
+        spent (a replay) or the cache could not be used safely.
+    """
+    if not proof.proof_jti:
+        return True
+
+    try:
+        cache = replay_cache if replay_cache is not None else ProofReplayCache()
+        if cache.consume(proof.proof_jti, expires_at=proof.expires_at):
+            return True
+    except ReplayCacheError as exc:
+        # A cache that cannot be read safely must not be treated as
+        # "nothing was spent": that would let every captured proof be
+        # replayed. Fail closed.
+        context.guard_reasons["isolation"] = (
+            f"the proof replay cache is not usable: {exc}"
+        )
+        return False
+
+    context.guard_reasons["isolation"] = (
+        f"the isolation proof {proof.proof_jti!r} has already been used; "
+        f"a signed isolation proof authorises one write and cannot be "
+        f"replayed (REV-008-F07)"
+    )
+    return False
 
 
 def scope_guard() -> Guard:
