@@ -17,6 +17,7 @@ and the CLI can do too.
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult
@@ -132,8 +133,18 @@ class MemAssure:
         # isolation guard can check that an isolation proof was issued
         # by the provider that will actually be written to
         # (REV-006-P0-003).
+        #
+        # The deployment mode comes from the same trusted source the
+        # Executor uses, so the pipeline this composition root builds
+        # is never weaker than the Executor's own level. A BASIC
+        # pipeline in a production deployment would be refused by the
+        # Executor (REV-008-F03).
+        from memassure.core.contracts.isolation import DeploymentMode
         from memassure.core.execution.guards import build_default_pipeline
 
+        self._deployment_mode = DeploymentMode(
+            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+        )
         self.executor = Executor(
             authorization=self.authorization,
             evidence=self.evidence,
@@ -141,6 +152,7 @@ class MemAssure:
             guards=build_default_pipeline(
                 authorization=self.authorization,
                 provider_id="hindsight",
+                deployment_mode=self._deployment_mode,
             ),
         )
 
@@ -247,6 +259,7 @@ class MemAssure:
             cleanup=cleanup,
             grant_id=grant_id,
             operation_id=operation_id,
+            deployment_mode=self._deployment_mode,
         )
 
     def create_backup(

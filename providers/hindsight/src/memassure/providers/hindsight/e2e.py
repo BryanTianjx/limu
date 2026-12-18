@@ -695,8 +695,14 @@ def _perform_cleanup(
 
 
 def _is_fully_verified(result: MemoryLoopResult) -> bool:
-    """True when every stage ran and passed (nothing was skipped)."""
-    return result.ok and not any(stage.not_checked for stage in result.stages)
+    """True when the whole loop was verified (nothing skipped, nothing missing).
+
+    This is :attr:`MemoryLoopResult.ok`, which is itself the boolean
+    form of ``status is PASS``. The helper is kept as the named entry
+    point the report uses, so there is exactly one definition of
+    "verified" (REV-008-F06).
+    """
+    return result.ok
 
 
 def render_report(result: MemoryLoopResult) -> Dict[str, Any]:
@@ -705,6 +711,7 @@ def render_report(result: MemoryLoopResult) -> Dict[str, Any]:
         "client": result.client,
         "bank_id": result.bank_id,
         "ok": _is_fully_verified(result),
+        "status": result.status.value,
         "failed_stage": result.failed_stage,
         "not_checked": [stage.name for stage in result.stages if stage.not_checked],
         "wrote": result.wrote,
