@@ -96,16 +96,20 @@ def _default_guards(authorization: AuthorizationPort) -> Dict[str, Any]:
     isolated target has no proof to check, and refusing every ordinary
     operation would be wrong.
 
-    The rule is expressed in the guard itself, not by removing it from
-    the pipeline: a missing guard refuses (MEMASSURE-AUD-002 F05), so
-    the isolation check is never simply absent.
+    The deployment mode comes from the same trusted source the
+    Executor uses, so this helper can never hand back a pipeline that
+    is weaker than the deployment's own level (REV-008-F03).
     """
     from memassure.core.execution.guards import (
         build_default_pipeline,
     )
 
     pipeline = build_default_pipeline(
-        authorization=authorization, require_isolated=False
+        authorization=authorization,
+        require_isolated=False,
+        deployment_mode=DeploymentMode(
+            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+        ),
     )
     return dict(pipeline.guards)
 
