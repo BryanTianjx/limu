@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, audit/memassure-aud-002-r1.0]
+    branches: [main, "audit/**"]
   pull_request:
 
 jobs:

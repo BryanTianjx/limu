@@ -163,27 +163,19 @@ class MemoryLoopResult:
 
     @property
     def ok(self) -> bool:
-        """True only when every *required* stage that is present ran
-        *and* passed.
+        """True only when the loop was **completely** verified.
 
-        A stage marked ``not_checked`` (read-only run, cleanup not
-        requested) did not execute, so it cannot count as a pass.
-        ``ok`` therefore represents complete verification of the
-        required stages that are present, not merely "the stages that
-        ran did not fail" (REV-008-F06). A result that omits required
-        stages entirely is not a full PASS (see :attr:`status`), but
-        its ok reflects whether the stages it *does* contain are sound.
+        This is exactly :attr:`status` being ``PASS``: every required
+        stage is present, executed and passed. A result that omits a
+        required stage, or that has a stage marked ``not_checked``
+        (read-only run, cleanup not requested), is *not* ok -- it is
+        partial evidence at best.
+
+        The two fields therefore have a single, testable meaning:
+        ``ok`` is the boolean form of ``status is PASS``
+        (REV-008-F06).
         """
-        if not self.stages:
-            return False
-        present_required = [
-            s for s in self.stages if s.name in REQUIRED_E2E_STAGES
-        ]
-        if not present_required:
-            return False
-        return all(
-            stage.ok and not stage.not_checked for stage in present_required
-        )
+        return self.status is LoopStatus.PASS
 
     @property
     def status(self) -> LoopStatus:

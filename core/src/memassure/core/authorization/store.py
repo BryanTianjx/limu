@@ -33,6 +33,15 @@ from .identity import PrincipalIdentity, PrincipalRole, TrustLevel
 #: refused rather than silently reset (REV-008-F05).
 STORE_SCHEMA_VERSION = "1.1"
 
+#: The version every grant is forced to during the 1.0 -> 1.1 migration.
+#:
+#: The migration *forces* this value rather than defaulting it: a 1.0
+#: store may already carry ``version: 0`` on some grants, and a stale
+#: in-memory grant carrying version 0 would then still satisfy the
+#: compare-and-swap check and could overwrite the migrated state
+#: (REV-008-F01).
+MIGRATED_GRANT_VERSION = 1
+
 
 class AuthorizationStoreError(RuntimeError):
     """The authorization store cannot be safely used.
@@ -115,6 +124,30 @@ def _transition(entry: Dict[str, Any], new_state: GrantState) -> bool:
     return True
 
 
+def _store_inventory(data: Dict[str, Any]) -> Dict[str, Any]:
+    """A comparable summary of what a store holds.
+
+    The migration must not lose or alter anything, so the counts and
+    the states of the requests, grants and claims are compared before
+    and after it (REV-008-F05). The grant *version* is deliberately
+    excluded: the migration is what changes it.
+    """
+    return {
+        "requests": len(data.get("requests", []) or []),
+        "grants": len(data.get("grants", []) or []),
+        "claims": len(data.get("claims", []) or []),
+        "request_states": sorted(
+            str(entry.get("state", "")) for entry in data.get("requests", []) or []
+        ),
+        "grant_states": sorted(
+            str(entry.get("state", "")) for entry in data.get("grants", []) or []
+        ),
+        "claim_outcomes": sorted(
+            str(entry.get("outcome", "")) for entry in data.get("claims", []) or []
+        ),
+    }
+
+
 class AuthorizationStore:
     """A file-backed store of authorization requests and grants."""
 
@@ -173,14 +206,40 @@ class AuthorizationStore:
         if version is not None and version != STORE_SCHEMA_VERSION:
             if version == "1.0":
                 # In-place 1.0 -> 1.1 migration: preserve every request,
-                # grant and claim, bump every stored grant to version 1
+                # grant and claim, force every stored grant to version 1
                 # (the first versioned state), and persist under the new
                 # schema. The original file is backed up before being
                 # overwritten (REV-008-F05).
+                #
+                # The version is *forced*, not defaulted: a 1.0 store may
+                # already carry ``version: 0`` on some grants, and
+                # ``setdefault`` would leave that zero in place. A stale
+                # in-memory grant carrying version 0 would then still
+                # satisfy the CAS check and could overwrite the
+                # migrated state (REV-008-F01).
+                #
+                # The migration preserves every request, grant, claim and
+                # their states; the counts are verified before the
+                # migrated store is written, so a lossy migration is
+                # refused rather than silently accepted (REV-008-F05).
+                before = _store_inventory(data)
                 self._migrate_10_to_11(data, raw)
                 data["version"] = STORE_SCHEMA_VERSION
                 for grant_entry in data.get("grants", []):
-                    grant_entry.setdefault("version", 1)
+                    grant_entry["version"] = MIGRATED_GRANT_VERSION
+                after = _store_inventory(data)
+                if before != after:
+                    raise CorruptStoreError(
+                        f"the 1.0 -> 1.1 migration of {self.path} would "
+                        f"change the store contents ({before} -> {after}); "
+                        f"the migration was refused. The original file and "
+                        f"its backup are intact."
+                    )
+                # Persist the migrated store. Without this the file on
+                # disk stays at 1.0 and every read would migrate again --
+                # the forced version would never be durable, and the
+                # store would keep accumulating backups (REV-008-F05).
+                self._save(data)
                 return data
             raise SchemaMismatchError(
                 f"the authorization store at {self.path} declares schema "
@@ -229,22 +288,77 @@ class AuthorizationStore:
     def _migrate_10_to_11(self, data: Dict[str, Any], raw: str) -> None:
         """Back up a 1.0 store file before it is overwritten by the 1.1 schema.
 
-        The backup keeps the original bytes next to the store with a
-        ``.bak-<utc-timestamp>`` suffix so the operator can inspect or
-        restore it if the migration ever needs to be rolled back.
-        """
-        import time as _time
-        import shutil
+        The backup keeps the original bytes next to the store so the
+        operator can inspect or restore it if the migration ever needs to
+        be rolled back.
 
+        The backup is security infrastructure for the authorization
+        store, so it is not allowed to degrade into a warning:
+
+        * the file is created with exclusive access (``O_EXCL``) and
+          0600 permissions from the start, so a backup can never
+          overwrite an existing one or be briefly world-readable;
+        * the name carries a nanosecond-resolution component and a
+          random suffix, so two migrations in the same second cannot
+          collide;
+        * the contents are flushed and fsynced, so the backup is durable
+          before the store is overwritten;
+        * a failure to create the backup aborts the migration, leaving
+          the original store untouched.
+
+        Args:
+            data: the parsed 1.0 store. It is not modified here.
+            raw: the original file bytes, exactly as read.
+
+        Raises:
+            OSError: the backup could not be created or written. The
+                caller aborts the migration; the original store is not
+                overwritten.
+        """
+        import os as _os
+        import time as _time
+        import uuid as _uuid
+
+        stamp = _time.strftime("%Y%m%dT%H%M%S", _time.gmtime())
+        nanos = _time.time_ns() % 1_000_000_000
         backup_path = self.path.with_name(
-            f"{self.path.name}.bak-{_time.strftime('%Y%m%dT%H%M%SZ', _time.gmtime())}"
+            f"{self.path.name}.bak-{stamp}-{nanos:09d}-{_uuid.uuid4().hex[:8]}"
         )
-        # Write the original raw bytes to the backup file at 0600.
-        backup_path.write_bytes(raw.encode("utf-8"))
+
+        # O_EXCL so an existing backup is never overwritten; 0600 from
+        # the start so the backup is never briefly readable by others.
+        fd = _os.open(
+            str(backup_path),
+            _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY,
+            0o600,
+        )
         try:
-            backup_path.chmod(0o600)
-        except OSError:
-            pass
+            payload = raw.encode("utf-8")
+            written = 0
+            while written < len(payload):
+                written += _os.write(fd, payload[written:])
+            # Durability before the store is overwritten: the backup has
+            # to survive a crash that follows the migration.
+            _os.fsync(fd)
+        finally:
+            _os.close(fd)
+
+        # Verify the backup is readable back and byte-identical before
+        # the caller overwrites the store.
+        try:
+            written_back = backup_path.read_bytes()
+        except OSError as exc:
+            raise OSError(
+                f"the authorization store backup at {backup_path} could not "
+                f"be read back: {exc}; the migration was aborted and the "
+                f"original store is unchanged"
+            ) from exc
+        if written_back != payload:
+            raise OSError(
+                f"the authorization store backup at {backup_path} does not "
+                f"match the original file; the migration was aborted and "
+                f"the original store is unchanged"
+            )
 
     # ── requests ─────────────────────────────────────────────────────────
     def save_request(self, request: AuthorizationRequest) -> None:

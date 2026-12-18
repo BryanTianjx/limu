@@ -1,11 +1,11 @@
 """Manifest schema validation and Hindsight External Bank lifecycle."""
 from __future__ import annotations
-import fcntl, hashlib, json, os, tempfile
+import fcntl, hashlib, json, os, re, tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Iterator, List, Optional
 from jsonschema import Draft202012Validator
 from .client import HindsightAPIError, HindsightClient
 
@@ -132,6 +132,28 @@ class RoutingError(RuntimeError):
     """
 
 
+#: A Markdown table separator cell: three or more dashes, optionally
+#: surrounded by a single colon on either side (``---``, ``:---``,
+#: ``---:``, ``:---:``).
+_SEPARATOR_CELL = re.compile(r"^:?-{3,}:?$")
+
+
+def _split_row(stripped: str) -> List[str]:
+    """Split a Markdown table row into its cells."""
+    return [cell.strip() for cell in stripped.strip("|").split("|")]
+
+
+def _is_separator_row(cells: List[str]) -> bool:
+    """Whether *cells* is a Markdown table separator row.
+
+    Every cell must match the separator pattern. Checking only the
+    first cell would accept a row such as ``|---|abc|---|``, which is
+    not a valid separator and would leave the table structurally
+    broken (REV-008-F04).
+    """
+    return bool(cells) and all(_SEPARATOR_CELL.match(cell) for cell in cells)
+
+
 def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
     """The banks the routing table sends real traffic to.
 
@@ -143,6 +165,11 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
     (the bank inventory, the alias notes) are not routing rules. A row
     that says no agent may write to the bank is not a routing rule
     either, so it is excluded.
+
+    The table is validated in steps -- section, header, separator, data
+    rows -- and every structural defect is a :class:`RoutingError`. A
+    table that cannot be understood must never be read as "no banks
+    are routed" (REV-008-F04).
 
     Returns:
         The routed bank ids.
@@ -164,53 +191,113 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
         ) from exc
 
     routed: set[str] = set()
-    in_routing_table = False
     found_routing_table = False
-    found_header = False
-    found_separator = False
-    expected_columns: Optional[int] = None
+
+    # Each routing-table section is parsed independently, so a defect in
+    # one section cannot be masked by a valid section elsewhere.
+    for cells_list in _routing_table_sections(text, path):
+        found_routing_table = True
+        routed |= _parse_routing_section(cells_list, path)
+
+    if not found_routing_table:
+        raise RoutingError(
+            f"the routing table at {path} contains no routing table "
+            f"section; cannot determine which banks carry real traffic"
+        )
+
+    return routed
+
+
+def _routing_table_sections(text: str, path: Path) -> List[List[List[str]]]:
+    """The table rows of every routing-table section in *text*.
+
+    A section starts at a heading that names the routing table and ends
+    at the next heading. Each section is returned as its list of rows
+    (already split into cells), so the sections can be validated
+    independently.
+
+    Raises:
+        RoutingError: a section contains a row that is not a table row
+            at all, so the structure cannot be determined.
+    """
+    sections: List[List[List[str]]] = []
+    current: Optional[List[List[str]]] = None
+    in_routing_table = False
 
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
-            # A new heading ends the routing table section.
             heading = stripped.lstrip("#").strip()
             if any(marker in heading for marker in ("路由表", "Routing table")):
                 in_routing_table = True
-                found_routing_table = True
-                found_header = False
-                found_separator = False
-                expected_columns = None
+                current = []
+                sections.append(current)
             else:
                 in_routing_table = False
+                current = None
             continue
-        if not in_routing_table:
+        if not in_routing_table or current is None:
             continue
         if not stripped.startswith("|"):
             # A paragraph between the heading and the table is allowed,
             # but a blank line or prose does not end the section; only a
             # new heading does.
             continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        if len(cells) < 3:
-            continue
-        # Separator row: |---|---|...
-        if set(cells[0]) <= set("-: "):
-            if not found_header:
+        current.append(_split_row(stripped))
+
+    return sections
+
+
+def _parse_routing_section(
+    rows: List[List[str]], path: Path
+) -> set[str]:
+    """Validate one routing-table section and extract its bank ids.
+
+    The order is fixed: the header row comes first, the separator row
+    second, and only then the data rows. A data row before the
+    separator, a separator with the wrong column count, a separator cell
+    that is not a valid Markdown separator, or a data row whose column
+    count differs from the header's are all structural defects and are
+    refused (REV-008-F04).
+
+    Returns:
+        The routed bank ids of this section.
+
+    Raises:
+        RoutingError: the section is structurally invalid.
+    """
+    routed: set[str] = set()
+
+    header: Optional[List[str]] = None
+    expected_columns: Optional[int] = None
+    seen_separator = False
+
+    for cells in rows:
+        if _is_separator_row(cells):
+            if header is None:
                 raise RoutingError(
                     f"the routing table at {path} has a separator row "
                     f"before a header row; the table is malformed"
                 )
-            found_separator = True
+            if seen_separator:
+                raise RoutingError(
+                    f"the routing table at {path} has more than one "
+                    f"separator row; the table is malformed"
+                )
+            # The separator must span the same columns as the header.
+            if len(cells) != expected_columns:
+                raise RoutingError(
+                    f"the routing table at {path} has a separator row with "
+                    f"{len(cells)} columns but the header declares "
+                    f"{expected_columns}; the table is malformed"
+                )
+            seen_separator = True
             continue
-        # Header row: must come before any data row and before the
-        # separator.
-        if not found_header:
-            # The header defines the column count and names.
-            found_header = True
+
+        if header is None:
+            # The header row: it defines the column count.
+            header = cells
             expected_columns = len(cells)
-            # The routing table must have at least the agent/profile
-            # column and one bank column.
             if expected_columns < 3:
                 raise RoutingError(
                     f"the routing table at {path} has fewer than 3 "
@@ -218,7 +305,14 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
                     f"bank column and a description column"
                 )
             continue
-        # Data row: validate column count matches the header.
+
+        if not seen_separator:
+            raise RoutingError(
+                f"the routing table at {path} has a data row before the "
+                f"separator row; the table is malformed"
+            )
+
+        # Data row: the column count must match the header's.
         if expected_columns is not None and len(cells) != expected_columns:
             raise RoutingError(
                 f"the routing table at {path} has a data row with "
@@ -227,7 +321,7 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
             )
         # The row is a routing rule unless it says no agent writes to the
         # bank (``无 Agent 写入``).
-        if "无 Agent 写入" in stripped:
+        if "无 Agent 写入" in "|".join(cells):
             continue
         # Only the two bank columns carry bank ids, and only a
         # backtick-quoted token is a bank id -- a plain description cell
@@ -240,17 +334,12 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
                     if token:
                         routed.add(token)
 
-    if not found_routing_table:
-        raise RoutingError(
-            f"the routing table at {path} contains no routing table "
-            f"section; cannot determine which banks carry real traffic"
-        )
-    if found_routing_table and not found_header:
+    if header is None:
         raise RoutingError(
             f"the routing table at {path} declares a routing table "
             f"section but has no header row; the table is malformed"
         )
-    if found_header and not found_separator:
+    if not seen_separator:
         raise RoutingError(
             f"the routing table at {path} has a header row but no "
             f"separator row; the table is malformed"
