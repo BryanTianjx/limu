@@ -259,6 +259,7 @@ class GuardPipeline:
         "_order",
         "_required",
         "_guard_identities",
+        "_deployment_mode",
         "_locked",
     )
 
@@ -268,6 +269,7 @@ class GuardPipeline:
         guards: Optional[Dict[str, Guard]] = None,
         order: Optional[Sequence[str]] = None,
         required: Optional[Sequence[str]] = None,
+        deployment_mode: DeploymentMode = DeploymentMode.BASIC,
     ) -> None:
         """Create the pipeline.
 
@@ -279,6 +281,10 @@ class GuardPipeline:
                 to :data:`REQUIRED_GUARDS`, never subtracted from it --
                 the canonical required guard set cannot be reduced by a
                 caller (REV-003-P0-002).
+            deployment_mode: the deployment security level this pipeline
+                enforces. It is recorded on the pipeline so an Executor
+                can refuse a pipeline built for a lower level than its
+                own (REV-008-F03).
 
         Raises:
             ValueError: when a required guard is not registered, or when
@@ -305,6 +311,7 @@ class GuardPipeline:
         self._order: Tuple[str, ...] = tuple(mutable_order)
         self._required: FrozenSet[str] = mutable_required
         self._guard_identities: Mapping[str, int] = MappingProxyType(mutable_identities)
+        self._deployment_mode: DeploymentMode = DeploymentMode(deployment_mode)
 
         missing = [
             name for name in _REQUIRED_GUARDS_CANONICAL if name not in self._guards
@@ -363,6 +370,16 @@ class GuardPipeline:
     def required(self) -> FrozenSet[str]:
         """The immutable required guard set."""
         return self._required
+
+    @property
+    def deployment_mode(self) -> DeploymentMode:
+        """The deployment security level this pipeline enforces.
+
+        Recorded at construction time so an Executor can refuse a
+        pipeline built for a lower level than its own trusted
+        configuration (REV-008-F03).
+        """
+        return self._deployment_mode
 
     @property
     def guard_identities(self) -> Mapping[str, int]:
@@ -782,10 +799,34 @@ def build_default_pipeline(
             "scope": scope_guard(),
             "grant": grant_guard(authorization),
             "idempotency": idempotency_guard(),
-        }
+        },
+        deployment_mode=deployment_mode,
     )
     per_authorization[key] = pipeline
     return pipeline
+
+
+#: The deployment security levels, ordered from least to most
+#: restrictive. A pipeline built for a lower level than the Executor's
+#: trusted configuration is refused (REV-008-F03).
+_DEPLOYMENT_MODE_STRENGTH = {
+    DeploymentMode.BASIC: 0,
+    DeploymentMode.PRODUCTION: 1,
+}
+
+
+def deployment_mode_at_least(
+    candidate: DeploymentMode, required: DeploymentMode
+) -> bool:
+    """Whether *candidate* enforces at least the level of *required*.
+
+    A BASIC pipeline does not enforce the production constraints (a
+    proof key is mandatory, unsigned proofs are refused), so it may not
+    be injected into a production Executor (REV-008-F03).
+    """
+    return _DEPLOYMENT_MODE_STRENGTH[DeploymentMode(candidate)] >= (
+        _DEPLOYMENT_MODE_STRENGTH[DeploymentMode(required)]
+    )
 
 
 def is_canonical_pipeline(

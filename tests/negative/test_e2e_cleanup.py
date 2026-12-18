@@ -6,7 +6,11 @@ from __future__ import annotations
 import pytest
 
 from memassure.providers.hindsight.client import HindsightAPIError
-from memassure.providers.hindsight.e2e import MemoryLoopResult, _perform_cleanup
+from memassure.providers.hindsight.e2e import (
+    LoopStatus,
+    MemoryLoopResult,
+    _perform_cleanup,
+)
 
 MARKER = "probe-f010"
 
@@ -66,7 +70,12 @@ def test_cleanup_retires_and_verifies() -> None:
     _perform_cleanup(result, api, "bank-f010", MARKER)
 
     assert result.cleaned is True
-    assert result.ok is True
+    # REV-008-F06: `ok` is the boolean form of "the whole loop was
+    # verified" (status is PASS). This result holds only the cleanup
+    # stage, so it is NOT ok -- it is partial evidence. The cleanup
+    # stage itself passed, which is what this test is about.
+    assert result.ok is False
+    assert result.status is LoopStatus.PARTIAL
     stage = _cleanup_stage(result)
     assert stage.ok is True
     assert stage.evidence["removed"] == 2

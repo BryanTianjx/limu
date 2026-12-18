@@ -751,7 +751,7 @@ def auth_confirm(
             f"error: cannot read the controlling terminal: {exc}",
             file=sys.stderr,
         )
-        raise typer.Exit(code=int(ExitCode.REFUSED))
+        raise typer.Exit(code=int(ExitCode.REFUSED)) from exc
 
     # The confirmation must echo back this request's challenge, binding
     # the approval to this exact request. A generic word such as

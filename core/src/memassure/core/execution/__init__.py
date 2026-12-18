@@ -132,6 +132,19 @@ class Executor:
         self.evidence = evidence
         self.policy = policy or ExecutionPolicy()
         self.events = events
+        #
+        # F03 (REV-008): the deployment mode comes from a trusted
+        # composition root (the environment), never from caller-supplied
+        # metadata or a caller-supplied pipeline. It is resolved *once*
+        # here, and every path below is checked against it: a pipeline
+        # built for a lower level than this one is refused.
+        #
+        # A production deployment therefore cannot be given a BASIC
+        # pipeline -- neither through the default construction nor by
+        # injecting one explicitly (REV-008-F03).
+        self._deployment_mode = DeploymentMode(
+            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+        )
         # F01: only the canonical pipeline built for this authorization
         # may execute. An injected pipeline with the same guard names
         # but different implementations, or a reordered one, is refused.
@@ -139,17 +152,10 @@ class Executor:
             # Same option set as the historical default: the isolation
             # guard is present but conditional (require_isolated=False),
             # so ordinary operations without a proof still run.
-            #
-            # Deployment mode comes from a trusted composition root
-            # (the environment), never from caller-supplied metadata
-            # (REV-008-F03).
-            _deployment_mode = DeploymentMode(
-                os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
-            )
             self.guards = build_default_pipeline(
                 authorization=authorization,
                 require_isolated=False,
-                deployment_mode=_deployment_mode,
+                deployment_mode=self._deployment_mode,
             )
         else:
             self.guards = self._trusted_pipeline(guards, authorization=authorization)
@@ -169,13 +175,42 @@ class Executor:
         refused. Build options (allowed targets, isolation requirement,
         provider) do not make a pipeline untrusted -- they configure the
         canonical guards rather than replace them.
+
+        The pipeline must also enforce at least the Executor's own
+        deployment level. A BASIC pipeline does not enforce the
+        production constraints -- a proof key is mandatory, unsigned
+        proofs are refused, only trusted issuers are accepted -- so
+        injecting one into a production Executor would silently drop
+        those constraints (REV-008-F03).
+
+        Raises:
+            ValueError: when the pipeline is not canonical, or when it
+                was built for a lower deployment level than this
+                Executor requires.
         """
-        from memassure.core.execution.guards import is_canonical_pipeline
+        from memassure.core.execution.guards import (
+            deployment_mode_at_least,
+            is_canonical_pipeline,
+        )
 
         if not is_canonical_pipeline(authorization, candidate):
             raise ValueError(
                 "refusing an untrusted GuardPipeline: build it with "
                 "build_default_pipeline(authorization)"
+            )
+        candidate_mode = getattr(candidate, "deployment_mode", None)
+        if candidate_mode is None:
+            raise ValueError(
+                "refusing a GuardPipeline that does not declare its "
+                "deployment mode; build it with build_default_pipeline()"
+            )
+        if not deployment_mode_at_least(candidate_mode, self._deployment_mode):
+            raise ValueError(
+                f"refusing a GuardPipeline built for deployment mode "
+                f"{candidate_mode.value!r} in a "
+                f"{self._deployment_mode.value!r} deployment: the pipeline "
+                f"does not enforce this deployment's security constraints "
+                f"(REV-008-F03)"
             )
         return candidate
 
