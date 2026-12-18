@@ -350,6 +350,44 @@ def test_pipeline_records_its_deployment_mode(tmp_path: Path) -> None:
     assert pipeline.deployment_mode is DeploymentMode.PRODUCTION
 
 
+def test_sdk_composition_root_uses_the_trusted_deployment_mode(
+    monkeypatch,
+) -> None:
+    """F03: the SDK's own composition root must not build a weaker pipeline.
+
+    The SDK builds its own GuardPipeline and injects it into the
+    Executor. If it used the BASIC default while the deployment is
+    production, the Executor would refuse it -- so the SDK must read
+    the same trusted source the Executor does.
+    """
+    from memassure.sdk import MemAssure
+
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    client = MemAssure()
+    assert client.executor.guards.deployment_mode is DeploymentMode.PRODUCTION
+    assert client._deployment_mode is DeploymentMode.PRODUCTION
+
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    client = MemAssure()
+    assert client.executor.guards.deployment_mode is DeploymentMode.BASIC
+    assert client._deployment_mode is DeploymentMode.BASIC
+
+
+def test_cli_composition_root_uses_the_trusted_deployment_mode(
+    monkeypatch,
+) -> None:
+    """F03: the CLI's composition root must not build a weaker pipeline."""
+    from memassure.apps.cli.composition import build_executor
+
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    executor = build_executor()
+    assert executor.guards.deployment_mode is DeploymentMode.PRODUCTION
+
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    executor = build_executor()
+    assert executor.guards.deployment_mode is DeploymentMode.BASIC
+
+
 # ── F04: the routing table structure ───────────────────────────────────
 
 

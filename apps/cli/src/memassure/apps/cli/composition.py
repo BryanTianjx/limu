@@ -21,6 +21,7 @@ The wiring it performs:
 
 from __future__ import annotations
 
+import os
 from typing import Any, Optional
 
 from memassure.core.application import UseCaseContext
@@ -157,13 +158,23 @@ def build_executor(
     isolation guard verifies that the isolation proof was issued by
     that provider, so a proof cannot be carried over from another one
     (REV-006-P0-003).
+
+    The pipeline is built for the deployment mode the Executor itself
+    uses, so this composition root can never hand the Executor a
+    weaker pipeline than its own trusted configuration
+    (REV-008-F03).
     """
+    from memassure.core.contracts.isolation import DeploymentMode
     from memassure.core.execution.guards import build_default_pipeline
 
     authorization = authorization or build_authorization_service(event_store=events)
+    deployment_mode = DeploymentMode(
+        os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    )
     pipeline = build_default_pipeline(
         authorization=authorization,
         provider_id=provider_id,
+        deployment_mode=deployment_mode,
     )
     return Executor(
         authorization=authorization,
