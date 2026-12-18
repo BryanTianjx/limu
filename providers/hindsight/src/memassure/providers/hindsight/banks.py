@@ -45,6 +45,12 @@ class Bank:
     seed_mode: str
     tags: list[str] = field(default_factory=list)
     ownership: dict[str, str] = field(default_factory=dict)
+    #: The isolation boundary declared in the manifest. Hindsight's REST
+    #: bank object carries no purpose/tags, so the disposable boundary is
+    #: declared locally and checked against the live server.
+    isolation_disposable: bool = False
+    isolation_reason: str = ""
+    isolation_boundary: str = "dedicated_test_bank"
     @property
     def seed_path(self) -> Optional[Path]:
         if not self.template: return None
@@ -77,7 +83,10 @@ def load_manifests(root: Path = MANIFEST_ROOT) -> list[Bank]:
         if seed["source"] != data["template"]: raise ManifestError(f"{file}: seed.source must equal template")
         item=Bank(bid,data["name"],data["purpose"],data["mission"],data["version"],digest(raw),folder,
                   data["template"] if seed["enabled"] and seed["mode"]!="disabled" else None,
-                  seed["enabled"],seed["mode"],data["tags"],data["ownership"])
+                  seed["enabled"],seed["mode"],data["tags"],data["ownership"],
+                  bool((data.get("isolation") or {}).get("disposable",False)),
+                  str((data.get("isolation") or {}).get("reason","")),
+                  str((data.get("isolation") or {}).get("boundary","dedicated_test_bank")))
         _=item.seed_path
         result.append(item)
     return result
@@ -99,8 +108,69 @@ SEED_SUBMISSION_TTL_SECONDS = 24 * 60 * 60
 # the manifest is local governance metadata and is NOT enforced server-side —
 # listing them explicitly prevents the impression that the server applies
 # them (MEM-07).
-SERVER_MANAGED_FIELDS = ("name", "purpose", "mission", "template", "version")
-LOCAL_GOVERNANCE_FIELDS = ("ownership", "scope", "exclusions", "recording_policy", "tags")
+# The list is the *measured* server contract of Hindsight 1.3.0, not an
+# aspiration: ``CreateBankRequest`` accepts ``name``, ``mission`` and
+# ``background``, and nothing else from the manifest. ``purpose`` and
+# ``tags`` are NOT server-managed — the server has no such fields
+# (ADR-032) — so they belong to the local governance list, next to the
+# isolation declaration they feed.
+SERVER_MANAGED_FIELDS = ("name", "mission", "background")
+LOCAL_GOVERNANCE_FIELDS = ("ownership", "scope", "exclusions", "recording_policy", "tags", "purpose", "isolation")
+
+#: The routing rules file: the declared fact source of which banks real
+#: traffic is routed to.
+ROUTING_FILE = MANIFEST_ROOT / "ROUTING.md"
+
+def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
+    """The banks the routing table sends real traffic to.
+
+    The routing table is the declared fact source (ADR-032): a bank that
+    an agent writes to, or reads from, is never disposable. Parsing the
+    table keeps the runtime rule and the document from drifting apart.
+
+    Only the *routing table* section is read: the tables further down
+    (the bank inventory, the alias notes) are not routing rules. A row
+    that says no agent may write to the bank is not a routing rule
+    either, so it is excluded.
+
+    Returns:
+        The routed bank ids. An unreadable table yields an empty set,
+        and the caller then proves no bank to be routed -- a missing
+        rule is not a permit.
+    """
+    try: text=path.read_text(encoding="utf-8")
+    except OSError: return set()
+
+    routed: set[str] = set(); in_routing_table = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip()
+            # The heading may carry a suffix ("## 路由表"), so it is
+            # matched by containment, not equality.
+            in_routing_table = any(marker in heading for marker in ("路由表","Routing table"))
+            continue
+        if not stripped.startswith("|"):
+            # A paragraph may sit between the heading and the table, so a
+            # blank line does not end the section; the next heading does.
+            continue
+        if not in_routing_table: continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 3: continue
+        if set(cells[0]) <= set("-: "): continue  # the separator row
+        # The row is a routing rule unless it says no agent writes to the
+        # bank (``无 Agent 写入``).
+        if "无 Agent 写入" in stripped: continue
+        # Only the two bank columns carry bank ids, and only a
+        # backtick-quoted token is a bank id -- a plain description cell
+        # is prose.
+        for cell in cells[1:3]:
+            for token in cell.replace("，", ",").split(","):
+                token = token.strip()
+                if token.startswith("`") and token.endswith("`"):
+                    token = token.strip("`").strip()
+                    if token: routed.add(token)
+    return routed
 
 def _migrate_state(data: dict) -> dict:
     """Migrate a state file to the current schema version (MEM-05).
@@ -367,8 +437,8 @@ def provision(client: HindsightClient, banks: list[Bank], state_path: Path = STA
                 try: current=client.get_bank(b.bank_id); r.creation="existing"
                 except HindsightAPIError as exc:
                     if exc.status_code!=404: raise
-                    client.create_bank(b.bank_id,b.mission,{"skepticism":3,"literalism":3,"empathy":3}); current=client.get_bank(b.bank_id); r.creation="created"
-                if current.get("mission")!=b.mission: client.update_bank(b.bank_id,b.mission); r.initialization="updated"
+                    client.create_bank(b.bank_id,b.mission,{"skepticism":3,"literalism":3,"empathy":3},purpose=b.purpose,tags=b.tags); current=client.get_bank(b.bank_id); r.creation="created"
+                if current.get("mission")!=b.mission: client.update_bank(b.bank_id,b.mission,purpose=b.purpose,tags=b.tags); r.initialization="updated"
                 else: r.initialization="matched"
                 if do_seed and b.seed_path:
                     content=b.seed_path.read_text(encoding="utf-8").strip()

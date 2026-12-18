@@ -88,11 +88,18 @@ class MemAssure:
         # REV-006-P0-002: the approval trust root is the same file-backed
         # provider the CLI uses, and the approver resolver is
         # request-aware: it checks the operator's confirmation against
-        # *this* request's challenge.
+        # *this* request's challenge. The approver must be TRUSTED_SESSION
+        # (interactive TTY + MEMASSURE_HUMAN_PRESENT marker); the
+        # confirmation is the MAC produced by auth confirm.
         approval_provider = FileApprovalProvider()
 
         def _approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
-            """The operator, resolved against the request being approved."""
+            """The operator, resolved against the request being approved.
+
+            TRUSTED_SESSION only: an interactive TTY with the
+            human-presence marker; a non-interactive/agent session
+            cannot approve (REV-003-P0-001, ADR-019).
+            """
             if request is None:
                 raise RuntimeError(
                     "the request being approved was not supplied to the "
@@ -103,7 +110,7 @@ class MemAssure:
                 provider=approval_provider,
                 confirmation=confirmation,
                 principal=resolve_local_principal(
-                    roles=[PrincipalRole.APPROVER], require_interactive=False
+                    roles=[PrincipalRole.APPROVER], require_interactive=True
                 ),
             )
 
@@ -224,8 +231,14 @@ class MemAssure:
         write_probe: bool = True,
         cleanup: bool = True,
         grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> UseCaseResult:
-        """Run an isolated end-to-end memory write/read/cleanup cycle."""
+        """Run an isolated end-to-end memory write/read/cleanup cycle.
+
+        ``operation_id`` must be the operation the grant is bound to
+        (ADR-025); it is generated when it is not given, and then the
+        grant cannot be claimed.
+        """
         return run_memory_e2e_test(
             self._context,
             bank_id=bank_id,
@@ -233,6 +246,7 @@ class MemAssure:
             write_probe=write_probe,
             cleanup=cleanup,
             grant_id=grant_id,
+            operation_id=operation_id,
         )
 
     def create_backup(

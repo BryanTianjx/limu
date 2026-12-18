@@ -316,6 +316,15 @@ def agent_validate(
     grant_id: Optional[str] = typer.Option(
         None, "--grant", help="Authorization grant id."
     ),
+    operation_id: Optional[str] = typer.Option(
+        None,
+        "--operation-id",
+        help=(
+            "The operation id the grant is bound to. A grant is bound to "
+            "the operation that requested it (ADR-025), so pass the "
+            "operation id printed by `memassure auth request`."
+        ),
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -328,6 +337,7 @@ def agent_validate(
         write_probe=write_probe,
         cleanup=cleanup,
         grant_id=grant_id,
+        operation_id=operation_id,
     )
     _run(result, output, redaction)
 
@@ -584,6 +594,17 @@ def auth_request(
         "--plan-file",
         help="A JSON file holding the plan to authorize.",
     ),
+    e2e_host: str = typer.Option(
+        "hermes", "--e2e-host", help="The E2E host to authorize (memory.e2e)."
+    ),
+    e2e_write_probe: bool = typer.Option(
+        True,
+        "--e2e-write-probe/--no-e2e-write-probe",
+        help="Authorize the write stage.",
+    ),
+    e2e_cleanup: bool = typer.Option(
+        True, "--e2e-cleanup/--no-e2e-cleanup", help="Authorize the cleanup stage."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -610,6 +631,18 @@ def auth_request(
 
         context = _build_context(mode=target)
         plan = build_deployment_plan(target, context.operations)
+    elif operation_type == "memory.e2e":
+        # The E2E run compares the grant's plan digest against the plan
+        # of the run that claims it (ADR-025), so the request must
+        # describe the same work: the same bank, host and stages.
+        from memassure.core.application.integration import build_e2e_plan
+
+        plan = build_e2e_plan(
+            target,
+            e2e_host,
+            write_probe=e2e_write_probe,
+            cleanup=e2e_cleanup,
+        )
     else:
         plan = {
             "operation_type": operation_type,
@@ -741,8 +774,13 @@ def auth_approve(
 ) -> None:
     """Approve a request and issue a grant.
 
-    The approver is the local operating-system user. There is no
-    ``--approved-by`` option: a caller-supplied name is not a trust root
+    The approver is the local operating-system user, but only as a
+    ``TRUSTED_SESSION`` principal: an interactive TTY with the
+    operator's human-presence marker
+    ``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``.
+    A non-interactive/agent session (no TTY or no marker) cannot
+    approve (REV-003-P0-001, ADR-019). There is no ``--approved-by``
+    option: a caller-supplied name is not a trust root
     (MEMASSURE-AUD-002 F01). A requester may not approve their own
     request (ADR-019, NEG-005).
 

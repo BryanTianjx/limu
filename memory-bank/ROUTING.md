@@ -32,7 +32,7 @@
 
 ## Bank 命名：`nas24501-codec` 与 `3gpp-codec` 的关系
 
-服务端 canonical bank id 是 **`nas24501-codec`**（与 `03-memory-bank/nas24501-codec/manifest.json`
+服务端 canonical bank id 是 **`nas24501-codec`**（与 `memory-bank/nas24501-codec/manifest.json`
 及全部 profile 配置一致）。
 
 `3gpp-codec` 作为 **alias** 保留在服务端（`bank_aliases` 表），指向 `nas24501-codec`：
@@ -63,11 +63,14 @@ Hermes 插件的 Bank 选取顺序（`~/.hermes/plugins/hindsight/__init__.py`�
 
 ## 服务端 Bank 集合
 
-服务端实际存在的 Bank 由 `03-memory-bank/*/manifest.json` 声明，并由
+服务端实际存在的 Bank 由 `memory-bank/*/manifest.json` 声明，并由
 `hindsight-deploy provision` 创建。二者的差集由 `hindsight-deploy provision` 的
 报告暴露——本地声明不等于服务端存在，这是本架构被反复验证过的事实。
 
-当前 manifest 声明 5 个 bank，与服务端实际存在的 5 个一一对应：
+当前 manifest 声明 6 个 bank：5 个**正式** bank 与服务端一一对应，另加 1 个
+**验证专用**的可销毁 bank（不属于任何 Agent 的读写路径）。
+
+正式 bank（5 个）：
 
 | bank_id | purpose |
 |---|---|
@@ -76,6 +79,16 @@ Hermes 插件的 Bank 选取顺序（`~/.hermes/plugins/hindsight/__init__.py`�
 | `nas24501-codec` | `3gpp_protocol_codec` |
 | `wifi-codec` | `wifi_protocol_codec` |
 | `protocol-knowledge` | `protocol_knowledge_engineering` |
+
+验证专用 bank（1 个，可销毁）：
+
+| bank_id | 用途 | 路由 |
+|---|---|---|
+| `memassure-e2e-test` | `memassure agent validate` 的合成探针 | 无 Agent 写入；仅 E2E 验证使用 |
+
+`memassure-e2e-test` 在 `memory-bank/memassure-e2e-test/manifest.json` 中以
+`isolation.disposable = true` 显式声明（服务端不存 purpose/tags，隔离边界由本地
+manifest 声明 + 服务端存在性共同成立，见 ADR-032）。它不启用 seed。
 
 已移除的 bank（无服务端数据、无 profile 引用）：`personal-core`、`personal-learning`、
 `personal-workspace`、`3gpp-codec`（后者的能力由 alias 承接）。

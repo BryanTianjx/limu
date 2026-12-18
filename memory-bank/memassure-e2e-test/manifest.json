@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "version": 1,
+  "bank_id": "memassure-e2e-test",
+  "name": "MemAssure E2E Test",
+  "purpose": "synthetic_e2e_validation",
+  "description": "Disposable bank for MemAssure's own end-to-end write/read/cleanup validation. Synthetic content only.",
+  "mission": "MemAssure E2E validation bank: synthetic probes written by `memassure agent validate` and removed by its cleanup stage.",
+  "isolation": {
+    "disposable": true,
+    "reason": "Dedicated synthetic-validation bank. It carries only MemAssure's own probe markers and is emptied by the E2E cleanup stage; no real memory is routed here.",
+    "boundary": "dedicated_test_bank"
+  },
+  "ownership": {
+    "type": "project",
+    "project_id": "memassure"
+  },
+  "scope": [
+    "Synthetic probe markers written by `memassure agent validate`"
+  ],
+  "exclusions": [
+    "Personal memory and production bank content",
+    "Anything an agent profile routes to a production bank"
+  ],
+  "template": null,
+  "tags": [
+    "e2e",
+    "test",
+    "disposable"
+  ],
+  "provisioning": {
+    "bank_policy": "ensure_present",
+    "seed": {
+      "enabled": false,
+      "source": null,
+      "mode": "disabled"
+    }
+  },
+  "recording_policy": {
+    "require_source_and_date": false,
+    "require_verification_status": false,
+    "separate_facts_from_hypotheses": false,
+    "prefer_updates_over_duplicate_entries": true
+  }
+}
