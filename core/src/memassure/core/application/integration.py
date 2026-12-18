@@ -271,6 +271,7 @@ def run_memory_e2e_test(
     timeout: float = 120.0,
     grant_id: Optional[str] = None,
     operation_id: Optional[str] = None,
+    mode: str = "basic",
 ) -> UseCaseResult:
     """Run a controlled end-to-end memory write/read/cleanup cycle.
 
@@ -290,6 +291,9 @@ def run_memory_e2e_test(
         operation_id: the operation id to run under. It must be the id
             the authorization request used, because the grant is bound
             to it (ADR-025). It is generated when it is not given.
+        mode: ``"basic"`` (development) or ``"production"``. In
+            production mode an isolation proof key is mandatory and
+            unsigned proofs are refused (REV-008-F03).
 
     Returns:
         The result of the run. A refusal is a result, not an exception.
@@ -391,6 +395,7 @@ def run_memory_e2e_test(
         operation_id=operation_id,
         scope=list(E2E_SCOPE),
         plan_digest=plan_digest(e2e_plan),
+        mode=mode,
     )
     isolation_proven = isolation_decision.allowed
 

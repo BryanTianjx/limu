@@ -121,6 +121,17 @@ LOCAL_GOVERNANCE_FIELDS = ("ownership", "scope", "exclusions", "recording_policy
 #: traffic is routed to.
 ROUTING_FILE = MANIFEST_ROOT / "ROUTING.md"
 
+
+class RoutingError(RuntimeError):
+    """The routing table cannot be read or parsed.
+
+    A missing, unreadable or malformed routing table is not the same as
+    "no banks are routed": it means we cannot determine which banks
+    carry real traffic, so no bank may be treated as disposable on the
+    basis of the routing table (REV-008-F04).
+    """
+
+
 def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
     """The banks the routing table sends real traffic to.
 
@@ -134,33 +145,52 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
     either, so it is excluded.
 
     Returns:
-        The routed bank ids. An unreadable table yields an empty set,
-        and the caller then proves no bank to be routed -- a missing
-        rule is not a permit.
-    """
-    try: text=path.read_text(encoding="utf-8")
-    except OSError: return set()
+        The routed bank ids.
 
-    routed: set[str] = set(); in_routing_table = False
+    Raises:
+        RoutingError: the routing file does not exist, is unreadable, or
+            cannot be parsed as a routing table. This is distinct from
+            an empty set: an empty set means the table was read and no
+            bank was declared as routed; an error means we do not know.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RoutingError(
+            f"the routing table at {path} is unreadable: {exc}. "
+            f"Without a readable routing table no bank can be proven to "
+            f"be (or not to be) under real-traffic routing, so isolation "
+            f"judgements that depend on it are refused."
+        ) from exc
+
+    routed: set[str] = set()
+    in_routing_table = False
+    found_routing_table = False
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
             heading = stripped.lstrip("#").strip()
             # The heading may carry a suffix ("## 路由表"), so it is
             # matched by containment, not equality.
-            in_routing_table = any(marker in heading for marker in ("路由表","Routing table"))
+            if any(marker in heading for marker in ("路由表", "Routing table")):
+                in_routing_table = True
+                found_routing_table = True
             continue
         if not stripped.startswith("|"):
             # A paragraph may sit between the heading and the table, so a
             # blank line does not end the section; the next heading does.
             continue
-        if not in_routing_table: continue
+        if not in_routing_table:
+            continue
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        if len(cells) < 3: continue
-        if set(cells[0]) <= set("-: "): continue  # the separator row
+        if len(cells) < 3:
+            continue
+        if set(cells[0]) <= set("-: "):
+            continue  # the separator row
         # The row is a routing rule unless it says no agent writes to the
         # bank (``无 Agent 写入``).
-        if "无 Agent 写入" in stripped: continue
+        if "无 Agent 写入" in stripped:
+            continue
         # Only the two bank columns carry bank ids, and only a
         # backtick-quoted token is a bank id -- a plain description cell
         # is prose.
@@ -169,7 +199,15 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
                 token = token.strip()
                 if token.startswith("`") and token.endswith("`"):
                     token = token.strip("`").strip()
-                    if token: routed.add(token)
+                    if token:
+                        routed.add(token)
+
+    if not found_routing_table:
+        raise RoutingError(
+            f"the routing table at {path} contains no routing table "
+            f"section; cannot determine which banks carry real traffic"
+        )
+
     return routed
 
 def _migrate_state(data: dict) -> dict:

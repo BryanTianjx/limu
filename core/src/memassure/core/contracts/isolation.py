@@ -410,8 +410,11 @@ def canonical_proof_payload(proof: "IsolationProof") -> bytes:
 
     Every field that affects the decision is bound: provider, resource,
     kind, boundary, state, production flag, validity, detail and the
-    hash of the provider metadata. Changing any of them after signing
-    invalidates the MAC.
+    hash of the provider metadata, plus the issuer and the unique proof
+    id (JTI). Changing any of them after signing invalidates the MAC.
+    The issuer and JTI are bound so that a proof cannot be re-issued
+    under a different identity or replayed under a new id
+    (REV-008-F07).
     """
     payload = {
         "provider_id": proof.provider_id,
@@ -424,6 +427,9 @@ def canonical_proof_payload(proof: "IsolationProof") -> bytes:
         "expires_at": proof.expires_at,
         "detail": proof.detail,
         "metadata_sha256": _metadata_digest(proof.metadata),
+        # ── F07: bind issuer and JTI into the MAC ─────────────────────
+        "proof_issuer": proof.proof_issuer,
+        "proof_jti": proof.proof_jti,
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -433,17 +439,32 @@ def compute_proof_mac(key: bytes, proof: "IsolationProof") -> str:
     return hmac.new(key, canonical_proof_payload(proof), hashlib.sha256).hexdigest()
 
 
+#: Issuer names that are trusted to sign isolation proofs. A proof
+#: signed by any other issuer is refused even if its MAC is valid
+#: (REV-008-F03).
+TRUSTED_PROOF_ISSUERS = frozenset({PROOF_ISSUER_DEFAULT})
+
+
 def verify_proof_mac(proof: "IsolationProof", key: bytes) -> Tuple[bool, str]:
     """Whether *proof* carries a valid MAC under *key*.
 
+    Also checks that the proof's issuer is a trusted signer and that
+    the JTI is present. An unsigned proof, a proof from another key, a
+    proof from an untrusted issuer, or a proof modified after signing
+    is refused.
+
     Returns:
-        (ok, reason). An unsigned proof, a proof from another key, or a
-        proof modified after signing is refused.
+        (ok, reason).
     """
     if not proof.proof_mac or not proof.proof_issuer:
         return False, "the isolation proof is unsigned"
     if not proof.proof_jti:
         return False, "the signed isolation proof has no unique id"
+    if proof.proof_issuer not in TRUSTED_PROOF_ISSUERS:
+        return False, (
+            f"the isolation proof issuer {proof.proof_issuer!r} is not "
+            f"trusted; trusted issuers: {sorted(TRUSTED_PROOF_ISSUERS)}"
+        )
     expected = compute_proof_mac(key, proof)
     if not hmac.compare_digest(expected, proof.proof_mac):
         return False, "the isolation proof was modified or signed by another key"
@@ -475,12 +496,18 @@ class IsolationProofIssuer:
 
         IsolationProof is frozen, so the signed proof is a new object;
         callers must use the return value.
+
+        The issuer and JTI are set *before* the MAC is computed so that
+        the MAC covers them as well (REV-008-F07).
         """
-        return replace(
+        proof_with_ids = replace(
             proof,
             proof_issuer=self.issuer,
             proof_jti=uuid.uuid4().hex,
-            proof_mac=compute_proof_mac(self._key, proof),
+        )
+        return replace(
+            proof_with_ids,
+            proof_mac=compute_proof_mac(self._key, proof_with_ids),
         )
 
 
@@ -662,6 +689,7 @@ def verify_isolation_proof(
     operation_id: Optional[str] = None,
     scope: Optional[Any] = None,
     plan_digest: Optional[str] = None,
+    mode: str = "basic",
 ) -> IsolationProofVerifier:
     """Verify an isolation proof against the provider and resource.
 
@@ -673,11 +701,14 @@ def verify_isolation_proof(
     The checks, in order:
 
     1. There must be a proof. No proof means no write.
-    2. The proof must be about this provider.
-    3. The proof must be about this resource.
-    4. The proof must not have expired.
-    5. The proof must say the resource is isolated.
-    6. A production resource needs a
+    2. In *production* mode a proof key must be configured and the proof
+       must carry a valid MAC under it; an unsigned or foreign-key proof
+       is refused before its fields are read (REV-008-F03).
+    3. The proof must be about this provider.
+    4. The proof must be about this resource.
+    5. The proof must not have expired.
+    6. The proof must say the resource is isolated.
+    7. A production resource needs a
        :class:`ProductionApproval` that references a grant, and the
        approval must be backed by a valid grant in the authorization
        store -- unexpired, unspent, bound to this target/operation/
@@ -697,10 +728,27 @@ def verify_isolation_proof(
             closed.
         operation_id/scope/plan_digest: the operation the write is for;
             the grant must be bound to them.
+        mode: ``"basic"`` (development) or ``"production"``. In
+            production mode a proof key is mandatory and unsigned proofs
+            are refused.
 
     Returns:
         The verdict. It is a refusal unless the proof holds.
     """
+    if mode == "production" and proof_key is None:
+        return IsolationProofVerifier(
+            allowed=False,
+            state=IsolationProofState.NOT_VERIFIABLE,
+            reason=(
+                "production mode requires a configured isolation proof key "
+                "(MEMASSURE_ISOLATION_PROOF_KEY or "
+                "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
+                "an unkeyed proof"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
+
     if proof is None:
         return IsolationProofVerifier(
             allowed=False,
@@ -726,6 +774,19 @@ def verify_isolation_proof(
                 provider_id=provider_id,
                 resource_id=resource_id,
             )
+    elif mode == "production":
+        # Production mode with a key configured but the proof unsigned:
+        # the adapter should not have issued it, so refuse.
+        return IsolationProofVerifier(
+            allowed=False,
+            state=IsolationProofState.NOT_VERIFIABLE,
+            reason=(
+                "production mode requires a signed isolation proof; the "
+                "proof produced by the provider is unsigned"
+            ),
+            provider_id=provider_id,
+            resource_id=resource_id,
+        )
 
     if proof.provider_id != provider_id:
         return IsolationProofVerifier(
@@ -854,18 +915,19 @@ def decide_isolation(
     operation_id: Optional[str] = None,
     scope: Optional[Any] = None,
     plan_digest: Optional[str] = None,
+    mode: str = "basic",
 ) -> IsolationDecision:
     """Decide whether a write to *resource_id* may proceed.
 
     The rules, in order:
 
     1. There must be a proof. No proof means no write.
-    2. When a key is configured (proof_key is not None), the proof must
-       carry a valid MAC for it: an unsigned, modified or foreign-key
-       proof is refused before its fields are read (F03). The integration
-       passes the configured key so the E2E gate cannot accept an
-       unsigned proof; callers that pass no key get the semantic rules
-       only (development/unit use).
+    2. In *production* mode a proof key must be configured and the proof
+       must carry a valid MAC under it; an unsigned or foreign-key proof
+       is refused before its fields are read (REV-008-F03). The
+       integration passes the configured key so the E2E gate cannot
+       accept an unsigned proof; callers that pass no key get the
+       semantic rules only (development/unit use).
     3. The proof must be about this provider and this resource.
     4. The proof must not have expired.
     5. The proof must say the resource is isolated.
@@ -889,10 +951,25 @@ def decide_isolation(
             to verify a production approval (fail closed when omitted).
         operation_id/scope/plan_digest: the operation the write is for;
             the grant must be bound to them.
+        mode: ``"basic"`` (development) or ``"production"``. In
+            production mode a proof key is mandatory and unsigned proofs
+            are refused.
 
     Returns:
         The decision. It is a refusal unless the proof holds.
     """
+    if mode == "production" and proof_key is None:
+        return IsolationDecision(
+            allowed=False,
+            state=IsolationProofState.NOT_VERIFIABLE,
+            reason=(
+                "production mode requires a configured isolation proof key "
+                "(MEMASSURE_ISOLATION_PROOF_KEY or "
+                "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
+                "an unkeyed proof"
+            ),
+        )
+
     if proof is None:
         return IsolationDecision(
             allowed=False,
@@ -912,6 +989,16 @@ def decide_isolation(
                 reason=f"the isolation proof is rejected: {mac_reason}",
                 proof=proof,
             )
+    elif mode == "production":
+        return IsolationDecision(
+            allowed=False,
+            state=IsolationProofState.NOT_VERIFIABLE,
+            reason=(
+                "production mode requires a signed isolation proof; the "
+                "proof produced by the provider is unsigned"
+            ),
+            proof=proof,
+        )
 
     if proof.provider_id != provider_id:
         return IsolationDecision(

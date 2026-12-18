@@ -39,6 +39,8 @@ from __future__ import annotations
 
 import os
 import sys
+import tty
+import termios
 from typing import Any, List, Optional
 
 import click
@@ -338,6 +340,7 @@ def agent_validate(
         cleanup=cleanup,
         grant_id=grant_id,
         operation_id=operation_id,
+        mode=mode,
     )
     _run(result, output, redaction)
 
@@ -695,14 +698,47 @@ def auth_confirm(
     operator's own trust root. It is valid for *this* request and no
     other, and it is what ``memassure auth approve`` verifies.
 
-    The confirmation is safe to display: it is the public form of the
-    approval, not the key.
+    REV-008-F02: this command now requires interactive human
+    confirmation. It prints the request's challenge and waits for the
+    operator to type ``CONFIRM`` on the controlling terminal
+    (``/dev/tty``). A piped or redirected stdin, or a non-interactive
+    agent process, cannot satisfy this step -- the confirmation is not
+    auto-computed and cannot be produced by code that shares the
+    operator's OS user account.
     """
     service = _authorization_service()
     request = _find_request(request_id)
     if request is None:
         print(
             f"error: unknown authorization request: {request_id}",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=int(ExitCode.REFUSED))
+
+    print(f"request id: {request_id}")
+    print(f"challenge: {request.challenge}")
+    print()
+
+    # Read the operator's acknowledgment from the controlling terminal,
+    # not from stdin. Stdin can be piped by an agent; /dev/tty is the
+    # actual terminal device and cannot be substituted by a child
+    # process sharing the same OS user (REV-008-F02).
+    try:
+        with open("/dev/tty", "r") as tty_in:
+            line = tty_in.readline()
+    except OSError as exc:
+        print(
+            f"error: cannot read the controlling terminal: {exc}\n"
+            f"  `auth confirm` requires an interactive terminal with a human "
+            f"at the keyboard.",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=int(ExitCode.REFUSED))
+
+    if line.strip().upper() != "CONFIRM":
+        print(
+            "error: confirmation rejected. Expected 'CONFIRM' on the "
+            "controlling terminal.",
             file=sys.stderr,
         )
         raise typer.Exit(code=int(ExitCode.REFUSED))
@@ -732,7 +768,7 @@ def auth_confirm(
     if fmt is OutputFormat.JSON:
         import json
 
-        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         print(f"request id: {request_id}")
         print(f"challenge: {request.challenge}")

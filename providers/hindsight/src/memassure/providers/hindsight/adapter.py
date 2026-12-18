@@ -31,6 +31,7 @@ from memassure.core.contracts.isolation import (
     IsolationBoundary,
     IsolationProof,
     IsolationProofIssuer,
+    IsolationProofState,
     ResourceKind,
 )
 
@@ -54,6 +55,7 @@ from memassure.core.contracts.provider import (
 )
 from memassure.core.domain.check import CheckResult
 
+from .banks import RoutingError
 from .client import HindsightAPIError, HindsightClient
 from .settings import settings
 
@@ -319,8 +321,22 @@ class HindsightProvider(ProviderPort):
         # A bank that the routing rules send real traffic to is never
         # disposable, whatever the manifest says. The routing table is
         # the declared fact source (ADR-032), so the check reads it
-        # instead of duplicating the rule.
-        routed = self._routed_bank_ids()
+        # instead of duplicating the rule. If the routing table cannot
+        # be read, we cannot know whether the bank carries real traffic,
+        # so we must not treat it as disposable (REV-008-F04).
+        try:
+            routed = self._routed_bank_ids()
+        except RoutingError as exc:
+            return IsolationProof.not_verifiable(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    f"the routing table could not be read ({exc}), so the "
+                    f"provider cannot determine whether bank {resource_id!r} "
+                    f"carries real traffic; it is not treated as disposable"
+                ),
+                metadata=metadata,
+            )
         metadata["routed"] = sorted(routed)
         if resource_id in routed:
             return IsolationProof.not_verifiable(
@@ -349,19 +365,17 @@ class HindsightProvider(ProviderPort):
     def _routed_bank_ids(self) -> set:
         """The banks the routing table sends real traffic to.
 
-        An unreadable routing table yields an empty set. That is not a
-        permit: a bank that is *not* in the set is simply not proven to
-        be routed, and the manifest declaration still has to stand on
-        its own.
+        A missing or unreadable routing table raises :class:`RoutingError`
+        -- it is not the same as "no banks routed". The caller
+        (:meth:`isolation_proof_unkeyed`) converts that into a
+        NOT_VERIFIABLE proof so that no bank is treated as disposable
+        when routing cannot be determined (REV-008-F04).
         """
-        try:
-            from importlib import import_module
+        from importlib import import_module
 
-            return set(
-                import_module("memassure.providers.hindsight.banks").routed_bank_ids()
-            )
-        except Exception:  # noqa: BLE001 - no routing table, no routing claim
-            return set()
+        return set(
+            import_module("memassure.providers.hindsight.banks").routed_bank_ids()
+        )
 
     def _isolation_declaration(self, resource_id: str) -> Optional[Dict[str, Any]]:
         """The manifest declaration for *resource_id*, or ``None``.
@@ -398,8 +412,31 @@ class HindsightProvider(ProviderPort):
         The adapter signs with the configured key; the verifier is the
         only component that trusts it, and the key is not exposed to
         callers.
+
+        In production mode an unsigned proof must not be presented as
+        PROVEN: without a configured key the bank's isolation cannot be
+        cryptographically proven, so the proof is downgraded to
+        NOT_VERIFIABLE and the write is refused (REV-008-F03).
         """
-        return _sign_proof(self._isolation_proof_unkeyed(resource_id))
+        proof = _sign_proof(self._isolation_proof_unkeyed(resource_id))
+        if (
+            self.mode == "production"
+            and not proof.proof_mac
+            and proof.state is IsolationProofState.PROVEN
+        ):
+            return IsolationProof.not_verifiable(
+                provider_id=self.provider_id,
+                resource_id=resource_id,
+                detail=(
+                    "production mode requires a configured isolation proof key "
+                    "(MEMASSURE_ISOLATION_PROOF_KEY or "
+                    "MEMASSURE_ISOLATION_PROOF_KEY_FILE); no key is "
+                    "configured, so this bank's isolation cannot be "
+                    "cryptographically proven"
+                ),
+                metadata=dict(proof.metadata),
+            )
+        return proof
 
     def diagnose(self) -> ProviderHealth:
         """Explain why the deployment is unhealthy."""

@@ -628,6 +628,7 @@ def isolation_guard(
             operation_id=context.operation_id,
             scope=context.scope,
             plan_digest=plan_digest(context.plan),
+            mode=context.mode,
         )
         # The verified verdict is what the audit records. The caller
         # cannot set it: it is overwritten here with the verdict the

@@ -235,6 +235,14 @@ class AuthorizationGrant:
     grant is still in doubt.
     """
 
+    version: int = 0
+    """On-disk version of this grant, incremented on every save.
+
+    Used for compare-and-swap in :meth:`AuthorizationStore.save_grant`
+    so that a stale in-memory grant cannot overwrite a newer state
+    written by another process (REV-008-F01).
+    """
+
     # ── state predicates ────────────────────────────────────────────────
     @property
     def is_expired(self) -> bool:
@@ -284,6 +292,7 @@ class AuthorizationGrant:
             "indeterminate_at": self.indeterminate_at,
             "indeterminate_reason": self.indeterminate_reason,
             "resolution": dict(self.resolution) if self.resolution else None,
+            "version": self.version,
         }
 
 

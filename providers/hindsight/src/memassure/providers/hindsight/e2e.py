@@ -35,6 +35,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -84,6 +85,29 @@ class VersionTuple:
         return bool(self.hindsight_api_version and self.client and self.bank_id)
 
 
+class LoopStatus(str, Enum):
+    """The overall status of an E2E memory loop run.
+
+    ``ok`` alone cannot distinguish "everything ran and passed" from
+    "the stages that ran happened to pass but the write was never
+    attempted". This status makes the distinction explicit
+    (REV-008-F06).
+    """
+
+    PASS = "pass"
+    """Every stage ran and passed; the full loop was verified."""
+
+    PARTIAL = "partial"
+    """Some stages were not executed (read-only run, cleanup not
+    requested); the result is evidence only for the stages that ran."""
+
+    FAIL = "fail"
+    """At least one executed stage failed."""
+
+    NOT_CHECKED = "not_checked"
+    """No stage was executed at all."""
+
+
 @dataclass
 class LoopStage:
     """One step of the memory loop.
@@ -124,8 +148,34 @@ class MemoryLoopResult:
 
     @property
     def ok(self) -> bool:
-        """True when every stage that ran succeeded."""
-        return bool(self.stages) and all(stage.ok for stage in self.stages)
+        """True only when every stage ran *and* passed.
+
+        A stage marked ``not_checked`` (read-only run, cleanup not
+        requested) did not execute, so it cannot count as a pass.
+        ``ok`` therefore represents complete verification, not merely
+        "the stages that ran did not fail" (REV-008-F06).
+        """
+        if not self.stages:
+            return False
+        return all(stage.ok and not stage.not_checked for stage in self.stages)
+
+    @property
+    def status(self) -> LoopStatus:
+        """The overall status of the loop run.
+
+        * ``PASS`` -- every stage ran and passed.
+        * ``PARTIAL`` -- some stages were not executed (read-only run,
+          cleanup not requested).
+        * ``FAIL`` -- at least one executed stage failed.
+        * ``NOT_CHECKED`` -- no stage was executed at all.
+        """
+        if not self.stages:
+            return LoopStatus.NOT_CHECKED
+        if any(not stage.ok for stage in self.stages):
+            return LoopStatus.FAIL
+        if any(stage.not_checked for stage in self.stages):
+            return LoopStatus.PARTIAL
+        return LoopStatus.PASS
 
     @property
     def failed_stage(self) -> Optional[str]:
@@ -153,6 +203,7 @@ class MemoryLoopResult:
             "client": self.client,
             "bank_id": self.bank_id,
             "ok": self.ok,
+            "status": self.status.value,
             "failed_stage": self.failed_stage,
             "wrote": self.wrote,
             "recalled": self.recalled,
@@ -627,6 +678,7 @@ __all__ = [
     "PROBE_TAG",
     "VersionTuple",
     "LoopStage",
+    "LoopStatus",
     "MemoryLoopResult",
     "run_memory_loop",
     "render_report",
