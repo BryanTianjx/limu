@@ -21,6 +21,7 @@ The tests are reverse-verifiable: removing the confirmation check from
 :meth:`AuthorizationService.approve` makes
 :func:`test_an_approval_without_a_confirmation_is_refused` fail.
 """
+
 from __future__ import annotations
 
 import os
@@ -91,6 +92,7 @@ def provider(tmp_path) -> FileApprovalProvider:
 def _service(provider, *, approver=None):
     return AuthorizationService(
         approver_resolver=approver or (lambda: _approver()),
+        identity_resolver=lambda: _requester(),
         approval_provider=provider,
     )
 
@@ -102,7 +104,6 @@ def _request(service):
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan=_PLAN,
-        requester=_requester(),
     )
 
 
@@ -152,7 +153,6 @@ def test_a_confirmation_for_another_request_is_refused(provider) -> None:
         target_id=_TARGET,
         allowed_scope=list(_SCOPE),
         plan={**_PLAN, "probe": "a different operation"},
-        requester=_requester(),
     )
     other_confirmation = _confirmation(provider, other)
 

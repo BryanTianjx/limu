@@ -27,6 +27,7 @@ executor must be three distinct principals.
 Nothing here records a secret. The authentication context is summarised
 by a digest, never by its content (F01 requirement 5).
 """
+
 from __future__ import annotations
 
 import getpass
@@ -37,6 +38,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+
 #: The role a principal plays in an authorization.
 class PrincipalRole(str, Enum):
     """The role a principal plays in the authorization lifecycle."""
@@ -45,6 +47,7 @@ class PrincipalRole(str, Enum):
     APPROVER = "approver"
     EXECUTOR = "executor"
     OBSERVER = "observer"
+    RESOLVER = "resolver"
 
 
 class TrustLevel(str, Enum):
@@ -199,6 +202,29 @@ def _utc_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def resolve_resolver_principal(
+    *, require_interactive: bool = True
+) -> PrincipalIdentity:
+    """Resolve the trusted local principal allowed to resolve doubts.
+
+    Resolving an indeterminate grant is a high-trust act: the principal
+    must come from an interactive session with an asserted human presence
+    (``TRUSTED_SESSION``) and hold the resolver role. A non-interactive
+    session (cron, CI, agent harness) is identified at most as
+    ``TRUSTED_LOCAL`` and is refused here, so a background process
+    cannot clear its own duplicate-side-effect doubt.
+    """
+    principal = resolve_local_principal(
+        roles=[PrincipalRole.RESOLVER],
+        require_interactive=require_interactive,
+    )
+    if principal.trust_level is not TrustLevel.TRUSTED_SESSION:
+        raise IdentityError("the resolver must be a trusted interactive principal")
+    if PrincipalRole.RESOLVER not in principal.roles:
+        raise IdentityError("the principal does not hold the resolver role")
+    return principal
+
+
 def _digest(value: str) -> str:
     """A digest of a secret, so it can be compared but not recovered."""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -249,8 +275,9 @@ def resolve_local_principal(
         return PrincipalIdentity(
             principal_id=principal_id,
             display_name=display_name,
-            roles=tuple(roles) if roles else (PrincipalRole.REQUESTER,
-                                             PrincipalRole.EXECUTOR),
+            roles=tuple(roles)
+            if roles
+            else (PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR),
             trust_level=TrustLevel.UNTRUSTED,
             verification=VerificationContext(
                 mechanism="os-user",
@@ -282,7 +309,9 @@ def resolve_local_principal(
     return PrincipalIdentity(
         principal_id=principal_id,
         display_name=display_name,
-        roles=tuple(roles) if roles else (
+        roles=tuple(roles)
+        if roles
+        else (
             PrincipalRole.REQUESTER,
             PrincipalRole.APPROVER,
             PrincipalRole.EXECUTOR,

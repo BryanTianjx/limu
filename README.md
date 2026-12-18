@@ -103,7 +103,9 @@ not exit 0.
 ```
 memassure provider deploy --plan --output json     # read the plan_digest
 memassure auth request ... --output json            # request
-memassure auth approve --request-id <id> --approved-by local-admin
+export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
+memassure auth confirm --request-id <id>             # operator: MAC confirmation
+memassure auth approve --request-id <id> --confirmation <confirmation>
 memassure provider deploy --apply --grant <id>      # apply the approved plan
 ```
 

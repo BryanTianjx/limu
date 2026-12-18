@@ -40,7 +40,9 @@ from memassure.core.execution.guards import (
     GuardContext,
     GuardPipeline,
     GuardResult,
+    build_default_pipeline,
 )
+from memassure.core.execution.operations import default_operation_registry
 
 #: A use-case body: receives the operation context, returns a result dict.
 OperationBody = Callable[[OperationContext], Dict[str, Any]]
@@ -128,7 +130,58 @@ class Executor:
         self.evidence = evidence
         self.policy = policy or ExecutionPolicy()
         self.events = events
-        self.guards = guards or GuardPipeline(guards=_default_guards(authorization))
+        # F01: only the canonical pipeline built for this authorization
+        # may execute. An injected pipeline with the same guard names
+        # but different implementations, or a reordered one, is refused.
+        if guards is None:
+            # Same option set as the historical default: the isolation
+            # guard is present but conditional (require_isolated=False),
+            # so ordinary operations without a proof still run.
+            self.guards = build_default_pipeline(
+                authorization=authorization,
+                require_isolated=False,
+            )
+        else:
+            self.guards = self._trusted_pipeline(guards, authorization=authorization)
+        # F02: the grant requirement comes from the trusted operation
+        # registry and the mode, never from the injectable policy.
+        self._operations = default_operation_registry()
+
+    def _trusted_pipeline(
+        self, candidate: GuardPipeline, authorization
+    ) -> GuardPipeline:
+        """Return *candidate* only if it is a canonical pipeline.
+
+        The check is membership in the per-authorization canonical set
+        built by :func:`build_default_pipeline`, not guard names: a
+        look-alike that returns ALLOW under the same names is a different
+        object, and a pipeline built for a different authorization is
+        refused. Build options (allowed targets, isolation requirement,
+        provider) do not make a pipeline untrusted -- they configure the
+        canonical guards rather than replace them.
+        """
+        from memassure.core.execution.guards import is_canonical_pipeline
+
+        if not is_canonical_pipeline(authorization, candidate):
+            raise ValueError(
+                "refusing an untrusted GuardPipeline: build it with "
+                "build_default_pipeline(authorization)"
+            )
+        return candidate
+
+    def _requires_grant(self, mode: ExecutionMode, operation_type: str) -> bool:
+        """Whether *operation_type* in *mode* needs a grant.
+
+        F02: APPLY/ISOLATED_TEST always need a grant; PLAN never does;
+        READ_ONLY needs a grant unless the trusted registry proves the
+        operation cannot change state. The injectable policy is never
+        consulted for this decision.
+        """
+        if mode is ExecutionMode.PLAN:
+            return False
+        if mode.has_side_effects:
+            return True
+        return not self._operations.is_read_only(operation_type)
 
     def run(
         self,
@@ -228,7 +281,7 @@ class Executor:
         # refuses the side effect: there is no permissive default
         # (MEMASSURE-AUD-002 F05).
         claim_id = None
-        if self.policy.requires_grant(mode):
+        if self._requires_grant(mode, operation_type):
             guard_context = GuardContext(
                 operation_id=context.operation_id,
                 operation_type=operation_type,
@@ -419,9 +472,41 @@ class Executor:
         # ── 4. execute ────────────────────────────────────────────────
         context.mark_running()
         self._record_event(context, "started", {})
+        executing = False
+        if claim_id:
+            # F04: the claim must be EXECUTING before the side effect.
+            # Only then is a body failure treated as an unknown outcome;
+            # a pre-execution failure can still release the claim.
+            executing = self._begin_execution(claim_id)
+            if not executing:
+                context.mark_failed(result_ref="claim-state")
+                self._record_event(
+                    context,
+                    "execution_refused",
+                    {"reason": "claim is not in a state that may start execution"},
+                )
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error="the claim is not in a state that may start execution",
+                    checks=[
+                        {
+                            "name": "execution",
+                            "result": CheckResult.FAIL.value,
+                            "detail": "claim is not EXECUTING",
+                        }
+                    ],
+                )
         try:
             result = body(context) or {}
         except AuthorizationDenied as exc:
+            if claim_id:
+                if executing:
+                    # The side effect may have happened before the
+                    # denial: the outcome is unknown, not "not executed".
+                    self._indeterminate(claim_id, str(exc))
+                else:
+                    self.authorization.release_claim(claim_id, reason=str(exc))
             context.mark_failed(result_ref="authorization")
             self._record_event(context, "authorization_denied", {"reason": str(exc)})
             return ExecutionOutcome(
@@ -437,11 +522,15 @@ class Executor:
                 ],
             )
         except Exception as exc:  # noqa: BLE001 - the boundary must not leak
-            # The side effect did not happen, so the claim is released
-            # rather than consumed: the grant may be used again under a
-            # new claim. A released claim is still audited.
+            # F04: after begin_execution the outcome is unknown, so the
+            # grant becomes INDETERMINATE rather than being released.
+            # Releasing would re-activate a grant whose side effect may
+            # have happened and allow a duplicate side effect.
             if claim_id:
-                self.authorization.release_claim(claim_id, reason=str(exc))
+                if executing:
+                    self._indeterminate(claim_id, str(exc))
+                else:
+                    self.authorization.release_claim(claim_id, reason=str(exc))
             context.mark_failed(result_ref="exception")
             self._record_event(context, "failed", {"error": str(exc)})
             ev = self.evidence.build(
@@ -699,6 +788,25 @@ class Executor:
             ],
             evidence_ids=list(context.evidence_refs),
         )
+
+    def _begin_execution(self, claim_id: str) -> bool:
+        """Mark a claim EXECUTING before the side effect.
+
+        Fails closed when the authorization port does not expose the
+        execution-state transition: a grant that may not be tracked
+        must not be executed.
+        """
+        begin = getattr(self.authorization, "begin_execution", None)
+        if begin is None:
+            return False
+        return bool(begin(claim_id, reason="operation body"))
+
+    def _indeterminate(self, claim_id: str, reason: str) -> bool:
+        """Record that an executing claim's outcome is unknown."""
+        mark = getattr(self.authorization, "indeterminate_claim", None)
+        if mark is None:
+            return False
+        return bool(mark(claim_id, reason=reason))
 
     def _record_event(
         self, context: OperationContext, event: str, payload: Dict[str, Any]

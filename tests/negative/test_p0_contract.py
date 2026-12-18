@@ -19,6 +19,7 @@ Groups:
 * NEG-018..021  multi-entry consistency
 * NEG-044..047  CLI output, redaction, errors
 """
+
 from __future__ import annotations
 
 import json
@@ -59,8 +60,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def test_neg_001_plan_and_apply_are_mutually_exclusive() -> None:
     """NEG-001: ``--plan --apply`` must be rejected with no side effect."""
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "provider", "deploy",
-         "--plan", "--apply"],
+        [
+            sys.executable,
+            "-m",
+            "memassure.apps.cli",
+            "provider",
+            "deploy",
+            "--plan",
+            "--apply",
+        ],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
@@ -109,9 +117,7 @@ def test_neg_003_apply_through_a_non_cli_path_is_also_refused() -> None:
     confirms the refusal.
     """
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(
-        authorization=AuthorizationService(), evidence=store
-    )
+    executor = Executor(authorization=AuthorizationService(), evidence=store)
 
     outcome = executor.run(
         operation_type="test.apply",
@@ -177,13 +183,13 @@ def _approver() -> PrincipalIdentity:
 
 def _request(service: AuthorizationService, **overrides):
     """Create an authorization request with sensible defaults."""
+    service._identity_resolver = lambda: _requester()
     params = {
         "operation_id": "op_test",
         "operation_type": "test.apply",
         "target_id": "target",
         "allowed_scope": ["deployment.apply"],
         "plan": {"steps": ["one"]},
-        "requester": _requester(),
     }
     params.update(overrides)
     return service.request(**params)
@@ -198,18 +204,23 @@ def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
 
     # The requester tries to approve its own request.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
     # A principal that is not trusted to approve is refused too.
     service = AuthorizationService(
         approver_resolver=lambda: _principal(
-            "random-bot", roles=(PrincipalRole.APPROVER,),
+            "random-bot",
+            roles=(PrincipalRole.APPROVER,),
             trust_level=TrustLevel.UNTRUSTED,
         ),
     )
     request2 = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(request2.request_id, confirmation=service.confirmation_for(request2))
+        service.approve(
+            request2.request_id, confirmation=service.confirmation_for(request2)
+        )
 
 
 def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
@@ -266,7 +277,9 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         approver_resolver=lambda: _approver(),
     )
     request = _request(service)
-    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    grant = service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
     # Consume it.
     service.consume(grant.grant_id)
@@ -288,7 +301,9 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         approver_resolver=lambda: _approver(),
     )
     request2 = _request(service2)
-    grant2 = service2.approve(request2.request_id, confirmation=service2.confirmation_for(request2))
+    grant2 = service2.approve(
+        request2.request_id, confirmation=service2.confirmation_for(request2)
+    )
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
     revoked = service2.claim(
         operation_id="op_test",
@@ -375,8 +390,7 @@ def test_neg_012_fail_and_refusal_both_keep_their_evidence() -> None:
     assert outcome.refused is True
     assert outcome.evidence_ids
     types = [
-        store.read(e)["evidence_type"] for e in outcome.evidence_ids
-        if store.read(e)
+        store.read(e)["evidence_type"] for e in outcome.evidence_ids if store.read(e)
     ]
     assert "authorization" in types
 
@@ -432,9 +446,7 @@ def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
     # whatever the bank is called.
     for bank_id in ("personal-bryan", "memassure-e2e-test", "test-sandbox"):
         result = run_memory_e2e_test(context, bank_id=bank_id)
-        assert result.refused is True, (
-            f"the write to {bank_id!r} was not refused"
-        )
+        assert result.refused is True, f"the write to {bank_id!r} was not refused"
         assert any(c["result"] == "FAIL" for c in result.checks)
 
 
@@ -444,9 +456,7 @@ def test_neg_015_a_production_target_needs_a_dedicated_approval() -> None:
     with pytest.raises(PolicyError):
         policy.assert_production_target("personal-bryan", specially_approved=False)
     # An explicit approval is honoured.
-    policy.assert_production_target(
-        "personal-bryan", specially_approved=True
-    )
+    policy.assert_production_target("personal-bryan", specially_approved=True)
 
 
 def test_neg_016_a_cleanup_failure_is_not_a_clean_pass() -> None:
@@ -494,8 +504,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     the application layer reaches the provider through the executor.
     """
     executor_source = (
-        REPO_ROOT
-        / "core" / "src" / "memassure" / "core" / "execution" / "__init__.py"
+        REPO_ROOT / "core" / "src" / "memassure" / "core" / "execution" / "__init__.py"
     ).read_text(encoding="utf-8")
     # The gate lives in the Guard Pipeline, which the executor runs
     # before the body. The claim happens *inside* the pipeline, so the
@@ -505,13 +514,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     assert "denied = [r for r in guard_results if not r.allowed]" in executor_source
     # And the claim itself is in the pipeline, not in the executor.
     guards_source = (
-        REPO_ROOT
-        / "core"
-        / "src"
-        / "memassure"
-        / "core"
-        / "execution"
-        / "guards.py"
+        REPO_ROOT / "core" / "src" / "memassure" / "core" / "execution" / "guards.py"
     ).read_text(encoding="utf-8")
     assert "authorization.claim(" in guards_source
     # The body runs only after the guards.

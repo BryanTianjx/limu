@@ -892,7 +892,8 @@ def _approver_principal_enum():
 def _granted_executor(tmp_path, tamper=None, monkeypatch=None, suffix=""):
     """Build an Executor with a REAL grant bound to the gate operation."""
     authorization = AuthorizationService(
-        approver_resolver=lambda: _approver_principal_enum()
+        approver_resolver=lambda: _approver_principal_enum(),
+        identity_resolver=lambda: _requester_principal(),
     )
     operation_id = "op_guard_integrity_baseline" + suffix
     request = authorization.request(
@@ -901,9 +902,10 @@ def _granted_executor(tmp_path, tamper=None, monkeypatch=None, suffix=""):
         target_id=_GATE_TARGET,
         allowed_scope=list(_GATE_SCOPE),
         plan=_GATE_PLAN,
-        requester=_requester_principal(),
     )
-    grant = authorization.approve(request.request_id, confirmation=authorization.confirmation_for(request))
+    grant = authorization.approve(
+        request.request_id, confirmation=authorization.confirmation_for(request)
+    )
     pipeline = build_default_pipeline(authorization=authorization)
     if tamper is not None:
         if monkeypatch is not None:

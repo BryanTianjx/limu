@@ -23,17 +23,20 @@ so a reader never sees a partial record.
 Evidence is written to the *user* scope, never to the scratch directory:
 a scratch cleanup must not delete the proof (NEG-036).
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from memassure.core.contracts.store import atomic_write_text
 from memassure.core.domain.check import CheckResult
 from memassure.core.evidence.redaction import (
     RedactionLevel,
@@ -41,6 +44,17 @@ from memassure.core.evidence.redaction import (
 )
 
 EVIDENCE_VERSION = "2.0"
+
+#: Evidence ids are single path-safe tokens: no separators, no leading
+#: dot, bounded length. This is what keeps a caller-supplied id from
+#: turning ``write``/``read`` into a path traversal (REV-007-F07).
+_SAFE_EVIDENCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _is_safe_evidence_id(evidence_id: str) -> bool:
+    """Whether *evidence_id* can be used as a single filename component."""
+    return bool(_SAFE_EVIDENCE_ID.fullmatch(evidence_id))
+
 
 #: The evidence types of SAD-001 §9.1.
 EVIDENCE_TYPES = (
@@ -120,8 +134,10 @@ class EvidenceStore:
             redaction_level: how hard to scrub payloads. Strict by default.
             integrity: whether to stamp and verify a content hash.
         """
-        self.directory = Path(directory) if directory else (
-            Path.home() / ".config" / "memassure" / "evidence"
+        self.directory = (
+            Path(directory)
+            if directory
+            else (Path.home() / ".config" / "memassure" / "evidence")
         )
         self.redaction_level = redaction_level
         self.integrity = integrity
@@ -144,6 +160,9 @@ class EvidenceStore:
                 + ", ".join(EVIDENCE_TYPES)
             )
         sanitized = redact_mapping(payload or {}, level=self.redaction_level)
+        # The source is part of the record that leaves the process: it is
+        # redacted here too, not only in the payload (REV-007-F07).
+        safe_source = redact_mapping(dict(source or {}), level=self.redaction_level)
         return EvidenceRecord(
             evidence_id=f"ev_{uuid.uuid4().hex}",
             operation_id=operation_id,
@@ -151,16 +170,15 @@ class EvidenceStore:
             subject=subject,
             status=status,
             payload=sanitized,
-            source=dict(source or {}),
+            source=safe_source,
         )
 
     # ── writing ──────────────────────────────────────────────────────────
     @staticmethod
     def _chmod(path: Path, mode: int) -> None:
-        try:
-            os.chmod(path, mode)
-        except OSError:
-            pass
+        # Fail closed: a directory/file that could not be tightened must
+        # not be used (REV-007-F07).
+        os.chmod(path, mode)
 
     def ensure_directory(self) -> Path:
         """Create the evidence directory with 0700.
@@ -185,36 +203,55 @@ class EvidenceStore:
         record.payload = redact_mapping(
             record.payload or {}, level=self.redaction_level
         )
+        # Redact the source again on the write path: a record built
+        # directly by a caller must not carry a credential to disk
+        # (REV-007-F07).
+        record.source = redact_mapping(
+            dict(record.source or {}), level=self.redaction_level
+        )
+        if not _is_safe_evidence_id(record.evidence_id):
+            raise ValueError(f"unsafe evidence id: {record.evidence_id!r}")
         data = record.to_dict()
         if self.integrity:
             data.pop("record_hash", None)
             data["record_hash"] = record_hash(data)
             record.record_hash = data["record_hash"]
 
-        name = f"{record.evidence_id}.json"
-        path = self.directory / name
+        path = self.directory / f"{record.evidence_id}.json"
         payload = json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n"
 
-        # Atomic write: a reader never observes a partial record.
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        try:
-            tmp.write_text(payload, encoding="utf-8")
-            self._chmod(tmp, 0o600)
-            os.replace(tmp, path)
-        finally:
-            if tmp.exists():
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
-        self._chmod(path, 0o600)
+        # Atomic write with fsync (file and, where supported, directory)
+        # so a crash cannot leave a record that is neither old nor new
+        # (REV-007-F07).
+        atomic_write_text(path, payload, mode=0o600)
         return path
 
     # ── reading ──────────────────────────────────────────────────────────
-    def read(self, evidence_id: str) -> Optional[Dict[str, Any]]:
-        """Load one evidence record by id."""
+    def path_for(self, evidence_id: str) -> Optional[Path]:
+        """Return the path for *evidence_id*, or None if unsafe/outside.
+
+        The single id-to-path boundary: every caller (including CLI
+        verification) gets the same traversal guard (REV-007-F07).
+        """
+        if not _is_safe_evidence_id(evidence_id):
+            return None
         path = self.directory / f"{evidence_id}.json"
-        if not path.exists():
+        try:
+            if path.resolve().parent != self.directory.resolve():
+                return None
+        except OSError:
+            return None
+        return path
+
+    def read(self, evidence_id: str) -> Optional[Dict[str, Any]]:
+        """Load one evidence record by id.
+
+        An id that is not a single safe filename component, or that
+        resolves outside the evidence directory, is refused (returns
+        None) instead of reading another path (REV-007-F07).
+        """
+        path = self.path_for(evidence_id)
+        if path is None or not path.exists():
             return None
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -261,7 +298,9 @@ class EvidenceStore:
             "path": str(path),
             "recorded_hash": stored,
             "expected_hash": expected,
-            "reason": "" if stored == expected else "record_hash mismatch (record was modified)",
+            "reason": ""
+            if stored == expected
+            else "record_hash mismatch (record was modified)",
         }
 
     def verify_all(self) -> List[Dict[str, Any]]:

@@ -43,10 +43,12 @@ against, and what proves which work is in doubt.
 * `side_effect_happened=False` → the grant returns to `ISSUED` and the
   work is legitimately retryable. The use count stays at zero.
 
-The resolution requires a **named verifier** (`verified_by`); an
-unattributed resolution is refused, because it would be a second
-silent path to the same duplicate side effect. The resolution is
-recorded as an audit event.
+The resolution requires a trusted resolver principal (a
+``PrincipalIdentity`` with ``TRUSTED_SESSION`` trust and the
+resolver role, not the requester or approver); a free-text
+label is not accepted. An unattributed resolution is refused,
+because it would be a second silent path to the same duplicate
+side effect. The resolution is recorded as an audit event.
 
 An expired *grant* (its own validity window) stays terminal. The two
 are different things, and the previous commit conflated them.

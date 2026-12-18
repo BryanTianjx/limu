@@ -27,6 +27,7 @@ The semantics are now explicit:
   ``released`` -- so the audit trail distinguishes a recovery after a
   crash from a clean retry.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -68,12 +69,13 @@ def _approver() -> PrincipalIdentity:
 
 def _service(store_path: Path | None = None) -> AuthorizationService:
     """A service whose approver is resolved from a fixed resolver."""
-    kwargs = {"approver_resolver": lambda: _approver()}
+    kwargs = {
+        "approver_resolver": lambda: _approver(),
+        "identity_resolver": lambda: _requester(),
+    }
     if store_path is None:
         return AuthorizationService(**kwargs)
-    return AuthorizationService(
-        store=AuthorizationStore(store_path), **kwargs
-    )
+    return AuthorizationService(store=AuthorizationStore(store_path), **kwargs)
 
 
 def _issued_grant(service: AuthorizationService):
@@ -84,9 +86,10 @@ def _issued_grant(service: AuthorizationService):
         target_id="target",
         allowed_scope=["deployment.apply"],
         plan={"steps": ["one"]},
-        requester=_requester(),
     )
-    return service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    return service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
 
 def _claim(service: AuthorizationService, grant):
@@ -176,9 +179,7 @@ def test_neg_grant_retry_002_a_released_claim_can_be_retried_after_restart() -> 
     # A new process: a new service over the same store.
     restarted = _service(store_path)
     retry = _claim(restarted, grant)
-    assert retry.allowed is True, (
-        "the released claim blocked the retry after a restart"
-    )
+    assert retry.allowed is True, "the released claim blocked the retry after a restart"
 
 
 # ── NEG-GRANT-RETRY-003: a completed claim cannot be replayed ───────────
@@ -196,6 +197,10 @@ def test_neg_grant_retry_003_a_completed_claim_cannot_be_replayed() -> None:
 
     decision = _claim(service, grant)
     assert decision.allowed is True
+    assert (
+        service.begin_execution(decision.details["claim_id"], reason="test completion")
+        is True
+    )
     completed = service.complete_claim(
         decision.details["claim_id"], outcome="succeeded"
     )
@@ -229,6 +234,7 @@ def test_neg_grant_retry_003_uses_counts_only_completed_side_effects() -> None:
 
     decision = _claim(service, grant)
     assert decision.allowed is True
+    service.begin_execution(decision.details["claim_id"], reason="test completion")
     service.complete_claim(decision.details["claim_id"], outcome="succeeded")
 
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
@@ -236,9 +242,7 @@ def test_neg_grant_retry_003_uses_counts_only_completed_side_effects() -> None:
     assert stored.uses == 1, (
         f"uses must count completed side effects only, got {stored.uses}"
     )
-    assert stored.attempts == 3, (
-        f"attempts must count claims, got {stored.attempts}"
-    )
+    assert stored.attempts == 3, f"attempts must count claims, got {stored.attempts}"
 
 
 # ── NEG-GRANT-RETRY-004: lease expiry recovery ──────────────────────────
@@ -376,9 +380,7 @@ def test_neg_grant_retry_006_a_held_claim_blocks_a_second_claim() -> None:
     assert first.allowed is True
 
     second = _claim(service, grant)
-    assert second.allowed is False, (
-        "a live claim did not block a second claim"
-    )
+    assert second.allowed is False, "a live claim did not block a second claim"
 
 
 def test_neg_grant_retry_006_a_failed_completion_spends_the_grant() -> None:
@@ -396,9 +398,7 @@ def test_neg_grant_retry_006_a_failed_completion_spends_the_grant() -> None:
     service.complete_claim(decision.details["claim_id"], outcome="failed")
 
     retry = _claim(service, grant)
-    assert retry.allowed is False, (
-        "a failed completion left the grant retryable"
-    )
+    assert retry.allowed is False, "a failed completion left the grant retryable"
 
     stored = AuthorizationStore(store_path).load_grant(grant.grant_id)
     assert stored is not None

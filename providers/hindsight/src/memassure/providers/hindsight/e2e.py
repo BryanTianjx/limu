@@ -29,6 +29,7 @@ The version tuple
 A tuple is only recorded when the loop actually succeeded — an untested
 combination is reported as such.
 """
+
 from __future__ import annotations
 
 import time
@@ -38,8 +39,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .client import HindsightAPIError, HindsightClient
-from .mcp_client import (PROTOCOL_VERSION, mcp_call, mcp_handshake,
-                                 mcp_json, mcp_text, mcp_tools)
+from .mcp_client import (
+    PROTOCOL_VERSION,
+    mcp_call,
+    mcp_handshake,
+    mcp_json,
+    mcp_text,
+    mcp_tools,
+)
 
 #: The marker prefix of a probe memory. It carries a unique token so a
 #: recall can be matched to *this* write and not to an older memory.
@@ -79,12 +86,18 @@ class VersionTuple:
 
 @dataclass
 class LoopStage:
-    """One step of the memory loop."""
+    """One step of the memory loop.
+
+    ``not_checked`` marks a step that did not run (read-only run,
+    cleanup not requested): it is never a PASS and must not be counted
+    as one (REV-007-F11).
+    """
 
     name: str
     ok: bool
     detail: str = ""
     evidence: Dict[str, Any] = field(default_factory=dict)
+    not_checked: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -92,6 +105,7 @@ class LoopStage:
             "ok": self.ok,
             "detail": self.detail,
             "evidence": dict(self.evidence),
+            "not_checked": self.not_checked,
         }
 
 
@@ -120,8 +134,17 @@ class MemoryLoopResult:
                 return stage.name
         return None
 
-    def add(self, name: str, ok: bool, detail: str = "", **evidence: Any) -> LoopStage:
-        stage = LoopStage(name=name, ok=ok, detail=detail, evidence=evidence)
+    def add(
+        self,
+        name: str,
+        ok: bool,
+        detail: str = "",
+        not_checked: bool = False,
+        **evidence: Any,
+    ) -> LoopStage:
+        stage = LoopStage(
+            name=name, ok=ok, detail=detail, evidence=evidence, not_checked=not_checked
+        )
         self.stages.append(stage)
         return stage
 
@@ -163,8 +186,9 @@ def _deployment_llm_settings(env_file: Optional[str]) -> Dict[str, str]:
     }
 
 
-def _mcp_call_text(base_url: str, session_id: str, tool: str,
-                   arguments: Dict[str, Any], call_id: int) -> str:
+def _mcp_call_text(
+    base_url: str, session_id: str, tool: str, arguments: Dict[str, Any], call_id: int
+) -> str:
     """Call an MCP tool and return its text payload."""
     result = mcp_call(base_url, session_id, tool, arguments, call_id=call_id)
     return mcp_text(result)
@@ -200,16 +224,25 @@ def run_memory_loop(
     try:
         health = api_client.health()
         healthy = isinstance(health, dict) and health.get("status") == "healthy"
-        result.add("api_health", healthy,
-                   f"status={(health or {}).get('status') if isinstance(health, dict) else 'unknown'}",
-                   database=(health or {}).get("database") if isinstance(health, dict) else None)
+        result.add(
+            "api_health",
+            healthy,
+            f"status={(health or {}).get('status') if isinstance(health, dict) else 'unknown'}",
+            database=(health or {}).get("database")
+            if isinstance(health, dict)
+            else None,
+        )
     except HindsightAPIError as exc:
         result.add("api_health", False, str(exc)[:200])
         return result
 
     try:
         version_doc = api_client.version()
-        api_version = str(version_doc.get("api_version", "")) if isinstance(version_doc, dict) else ""
+        api_version = (
+            str(version_doc.get("api_version", ""))
+            if isinstance(version_doc, dict)
+            else ""
+        )
     except HindsightAPIError:
         api_version = ""
     result.version.hindsight_api_version = api_version
@@ -230,8 +263,12 @@ def run_memory_loop(
     # ── 2. MCP handshake ──────────────────────────────────────────────
     try:
         session_id = mcp_handshake(base_url)
-        result.add("mcp_handshake", True, f"session {session_id[:12]}…",
-                   protocol_version=PROTOCOL_VERSION)
+        result.add(
+            "mcp_handshake",
+            True,
+            f"session {session_id[:12]}…",
+            protocol_version=PROTOCOL_VERSION,
+        )
     except Exception as exc:  # noqa: BLE001 - report verbatim
         result.add("mcp_handshake", False, str(exc)[:200])
         return result
@@ -241,9 +278,14 @@ def run_memory_loop(
         tools = mcp_tools(base_url, session_id)
         needed = {"retain", "recall"}
         missing = sorted(needed - set(tools))
-        result.add("tool_discovery", not missing,
-                   f"{len(tools)} tools" + (f" (missing: {', '.join(missing)})" if missing else ""),
-                   tools=tools[:40], missing=missing)
+        result.add(
+            "tool_discovery",
+            not missing,
+            f"{len(tools)} tools"
+            + (f" (missing: {', '.join(missing)})" if missing else ""),
+            tools=tools[:40],
+            missing=missing,
+        )
         if missing:
             return result
     except Exception as exc:  # noqa: BLE001 - report verbatim
@@ -254,10 +296,14 @@ def run_memory_loop(
     try:
         banks = api_client.bank_ids()
         accessible = bank_id in banks
-        result.add("bank_access", accessible,
-                   f"{bank_id} {'is' if accessible else 'is NOT'} among "
-                   f"{len(banks)} accessible bank(s)",
-                   bank_id=bank_id, banks=banks)
+        result.add(
+            "bank_access",
+            accessible,
+            f"{bank_id} {'is' if accessible else 'is NOT'} among "
+            f"{len(banks)} accessible bank(s)",
+            bank_id=bank_id,
+            banks=banks,
+        )
         if not accessible:
             return result
     except HindsightAPIError as exc:
@@ -268,10 +314,21 @@ def run_memory_loop(
     marker = f"{PROBE_MARKER_PREFIX} {uuid.uuid4().hex[:12]}"
     result.marker = marker
     if not write_probe:
-        result.add("retain", True, "not checked (read-only: nothing was written)",
-                   wrote=False, note="write probe requires explicit approval")
-        result.add("recall", True, "not checked (no probe was written)",
-                   recalled=False)
+        result.add(
+            "retain",
+            True,
+            "not checked (read-only: nothing was written)",
+            wrote=False,
+            note="write probe requires explicit approval",
+            not_checked=True,
+        )
+        result.add(
+            "recall",
+            True,
+            "not checked (no probe was written)",
+            recalled=False,
+            not_checked=True,
+        )
         return result
 
     try:
@@ -295,10 +352,16 @@ def run_memory_loop(
         status = str(payload.get("status", "")).lower()
         landed = status == "completed"
         result.wrote = landed
-        result.add("retain", landed,
-                   f"probe marker written to {bank_id}" if landed
-                   else f"write did not complete (status={status or 'unknown'})",
-                   wrote=landed, marker=marker, response=text[:200])
+        result.add(
+            "retain",
+            landed,
+            f"probe marker written to {bank_id}"
+            if landed
+            else f"write did not complete (status={status or 'unknown'})",
+            wrote=landed,
+            marker=marker,
+            response=text[:200],
+        )
         if not landed:
             return result
     except Exception as exc:  # noqa: BLE001 - report verbatim
@@ -318,18 +381,24 @@ def run_memory_loop(
             except TypeError:
                 doc = api_client.list_memories(bank_id)
             items = doc.get("items") or [] if isinstance(doc, dict) else []
-            if any(marker.lower() in str(
-                    item.get("text") or item.get("content") or "").lower()
-                    for item in items if isinstance(item, dict)):
+            if any(
+                marker.lower()
+                in str(item.get("text") or item.get("content") or "").lower()
+                for item in items
+                if isinstance(item, dict)
+            ):
                 visible = True
                 break
             time.sleep(poll_seconds)
-        result.add("write_visible", visible,
-                   "the written marker is listable" if visible
-                   else f"the marker did not become listable within "
-                        f"{max_wait_seconds}s",
-                   visible=visible, waited_seconds=round(
-                       max_wait_seconds - (deadline - time.monotonic()), 2))
+        result.add(
+            "write_visible",
+            visible,
+            "the written marker is listable"
+            if visible
+            else f"the marker did not become listable within {max_wait_seconds}s",
+            visible=visible,
+            waited_seconds=round(max_wait_seconds - (deadline - time.monotonic()), 2),
+        )
         if not visible:
             return result
     except HindsightAPIError as exc:
@@ -342,64 +411,200 @@ def run_memory_loop(
         text = _mcp_call_text(base_url, session_id, "recall", arguments, 4)
         found = marker.lower() in text.lower()
         result.recalled = found
-        result.add("recall", found,
-                   f"marker {'found' if found else 'NOT found'} in the recall result",
-                   recalled=found, marker=marker,
-                   response_excerpt=text[:400])
+        result.add(
+            "recall",
+            found,
+            f"marker {'found' if found else 'NOT found'} in the recall result",
+            recalled=found,
+            marker=marker,
+            response_excerpt=text[:400],
+        )
     except Exception as exc:  # noqa: BLE001 - report verbatim
         result.add("recall", False, str(exc)[:200], recalled=False)
 
     # ── 7. Cleanup (opt-in) ───────────────────────────────────────────
     if cleanup:
-        try:
-            removed = _cleanup_markers(api_client, bank_id, marker)
-            result.cleaned = True
-            result.add("cleanup", True,
-                       f"{removed} probe memory/memories retired",
-                   invalidated=removed)
-        except HindsightAPIError as exc:
-            result.add("cleanup", False, str(exc)[:200])
+        _perform_cleanup(result, api_client, bank_id, marker)
     else:
-        result.add("cleanup", True, "not checked (cleanup was not requested)",
-                   performed=False)
+        result.add(
+            "cleanup",
+            True,
+            "not checked (cleanup was not requested)",
+            performed=False,
+            not_checked=True,
+        )
 
     return result
 
 
-def _cleanup_markers(api: HindsightClient, bank_id: str, marker: str) -> int:
-    """Retire the memories carrying *marker*.
+@dataclass
+class CleanupResult:
+    """Outcome of retiring the probe memories (REV-007-F10)."""
+
+    removed: int = 0
+    failed: List[Dict[str, str]] = field(default_factory=list)
+    leftovers: List[Dict[str, str]] = field(default_factory=list)
+    verified: bool = False
+
+    def summary(self) -> str:
+        parts: List[str] = []
+        if self.removed == 0:
+            parts.append("no probe memory retired")
+        if self.failed:
+            parts.append(f"{len(self.failed)} failure(s)")
+        if self.leftovers:
+            parts.append(f"{len(self.leftovers)} leftover marker memory/memories")
+        return "; ".join(parts) or "cleanup not verified"
+
+
+def _list_page(
+    api: HindsightClient, bank_id: str, offset: int, limit: int
+) -> List[Dict[str, Any]]:
+    try:
+        doc = api.list_memories(bank_id, limit=limit, offset=offset)
+    except TypeError:
+        doc = api.list_memories(bank_id)
+    if isinstance(doc, dict):
+        return doc.get("items") or []
+    return []
+
+
+def _marker_matches(item: Dict[str, Any], marker: str) -> bool:
+    text = str(item.get("text") or item.get("content") or "")
+    return marker.lower() in text.lower()
+
+
+def _cleanup_markers(api: HindsightClient, bank_id: str, marker: str) -> CleanupResult:
+    """Retire the memories carrying *marker* and verify the result.
 
     Only memories whose text contains the exact marker are touched: a
     cleanup must never remove a customer's memory that happens to be
-    recent.
+    recent. Per-item failures are recorded, not swallowed, and a
+    post-cleanup listing must show no unaccounted marker memory.
+    ``verified`` is False unless every target was retired, nothing
+    failed, and at least one probe memory was actually retired
+    (REV-007-F10).
     """
     removed = 0
+    failed: List[Dict[str, str]] = []
+    succeeded_ids: set[str] = set()
+    failed_ids: set[str] = set()
     page_size = 200
-    for page in range(10):
-        try:
-            doc = api.list_memories(bank_id, limit=page_size, offset=page * page_size)
-        except TypeError:
-            doc = api.list_memories(bank_id)
-        items = doc.get("items") or [] if isinstance(doc, dict) else []
+
+    def list_pages() -> Any:
+        for page in range(10):
+            try:
+                items = _list_page(api, bank_id, page * page_size, page_size)
+            except HindsightAPIError as exc:
+                failed.append({"phase": "list", "id": "", "reason": str(exc)[:200]})
+                return
+            yield items
+            if len(items) < page_size:
+                return
+
+    for items in list_pages():
         for item in items:
-            if not isinstance(item, dict):
-                continue
-            text = str(item.get("text") or item.get("content") or "")
-            if marker.lower() not in text.lower():
+            if not isinstance(item, dict) or not _marker_matches(item, marker):
                 continue
             memory_id = item.get("id") or item.get("memory_id")
             if not memory_id:
+                failed.append(
+                    {"phase": "list", "id": "", "reason": "marker memory without id"}
+                )
                 continue
+            memory_id = str(memory_id)
             try:
-                api.update_memory(bank_id, str(memory_id),
-                                  {"state": "invalidated",
-                                   "reason": "hindsight-deploy agent-loop probe cleanup"})
+                api.update_memory(
+                    bank_id,
+                    memory_id,
+                    {
+                        "state": "invalidated",
+                        "reason": "hindsight-deploy agent-loop probe cleanup",
+                    },
+                )
                 removed += 1
-            except HindsightAPIError:
+                succeeded_ids.add(memory_id)
+            except HindsightAPIError as exc:
+                failed.append(
+                    {"phase": "update", "id": memory_id, "reason": str(exc)[:200]}
+                )
+                failed_ids.add(memory_id)
+
+    # Post-check: every remaining marker memory must be one this run
+    # already retired or already failed. Anything else (a concurrent
+    # write, a memory the API reintroduced) is an unaccounted leftover.
+    leftovers: List[Dict[str, str]] = []
+    for items in list_pages():
+        for item in items:
+            if not isinstance(item, dict) or not _marker_matches(item, marker):
                 continue
-        if len(items) < page_size:
-            break
-    return removed
+            memory_id = item.get("id") or item.get("memory_id")
+            if not memory_id:
+                leftovers.append(
+                    {"phase": "verify", "id": "", "reason": "marker memory without id"}
+                )
+                continue
+            memory_id = str(memory_id)
+            if memory_id in succeeded_ids or memory_id in failed_ids:
+                continue
+            leftovers.append(
+                {
+                    "phase": "verify",
+                    "id": memory_id,
+                    "reason": "marker memory remains after cleanup",
+                }
+            )
+
+    verified = not failed and not leftovers and removed > 0
+    return CleanupResult(
+        removed=removed, failed=failed, leftovers=leftovers, verified=verified
+    )
+
+
+def _perform_cleanup(
+    result: MemoryLoopResult,
+    api: HindsightClient,
+    bank_id: str,
+    marker: str,
+) -> None:
+    """Retire the probe and report the verified outcome.
+
+    ``result.cleaned`` is True only when the cleanup was attempted and
+    verified (every target retired, no failure, no leftover); a partial
+    cleanup is a FAIL stage and leaves cleaned False (REV-007-F10).
+    """
+    try:
+        cleanup = _cleanup_markers(api, bank_id, marker)
+    except HindsightAPIError as exc:
+        result.cleaned = False
+        result.add("cleanup", False, f"cleanup failed: {str(exc)[:200]}")
+        return
+    if cleanup.verified:
+        result.cleaned = True
+        result.add(
+            "cleanup",
+            True,
+            f"{cleanup.removed} probe memory/memories retired and verified",
+            invalidated=cleanup.removed,
+            removed=cleanup.removed,
+            verified=True,
+        )
+    else:
+        result.cleaned = False
+        result.add(
+            "cleanup",
+            False,
+            cleanup.summary(),
+            failed=cleanup.failed[:10],
+            leftovers=cleanup.leftovers[:10],
+            removed=cleanup.removed,
+            verified=False,
+        )
+
+
+def _is_fully_verified(result: MemoryLoopResult) -> bool:
+    """True when every stage ran and passed (nothing was skipped)."""
+    return result.ok and not any(stage.not_checked for stage in result.stages)
 
 
 def render_report(result: MemoryLoopResult) -> Dict[str, Any]:
@@ -407,8 +612,9 @@ def render_report(result: MemoryLoopResult) -> Dict[str, Any]:
     return {
         "client": result.client,
         "bank_id": result.bank_id,
-        "ok": result.ok,
+        "ok": _is_fully_verified(result),
         "failed_stage": result.failed_stage,
+        "not_checked": [stage.name for stage in result.stages if stage.not_checked],
         "wrote": result.wrote,
         "recalled": result.recalled,
         "version": result.version.to_dict(),

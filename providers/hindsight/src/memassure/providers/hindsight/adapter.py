@@ -22,6 +22,7 @@ https://github.com/BryanTianjx/HindsightDeploy and is not an official
 Hindsight project. This adapter carries that boundary forward: it does
 not claim Hindsight upstream support for any behaviour.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -29,8 +30,22 @@ from typing import Any, Dict, List, Optional
 from memassure.core.contracts.isolation import (
     IsolationBoundary,
     IsolationProof,
+    IsolationProofIssuer,
     ResourceKind,
 )
+
+
+def _sign_proof(proof: IsolationProof) -> IsolationProof:
+    """Sign *proof* when a key is configured; otherwise return it as is.
+
+    The issuer lives with the provider adapter (composition root), not
+    with the caller: the key is never passed to the executor or to
+    code that constructs isolation proofs (F03).
+    """
+    issuer = IsolationProofIssuer.load()
+    return issuer.issue(proof) if issuer is not None else proof
+
+
 from memassure.core.contracts.provider import (
     MemoryBank,
     ProviderCapabilities,
@@ -41,6 +56,21 @@ from memassure.core.domain.check import CheckResult
 
 from .client import HindsightAPIError, HindsightClient
 from .settings import settings
+
+
+#: The manifest's isolation boundary names, mapped onto the core's
+#: boundary vocabulary. An unknown name falls back to the dedicated
+#: test bank, which is the narrowest claim that is still meaningful.
+_BOUNDARIES = {
+    "dedicated_test_bank": IsolationBoundary.DEDICATED_TEST_BANK,
+    "sandbox_namespace": IsolationBoundary.SANDBOX_NAMESPACE,
+    "temporary_resource": IsolationBoundary.TEMPORARY_RESOURCE,
+}
+
+
+def _boundary(name: str) -> IsolationBoundary:
+    """Map a manifest boundary name onto the core's vocabulary."""
+    return _BOUNDARIES.get(name.strip().lower(), IsolationBoundary.DEDICATED_TEST_BANK)
 
 
 def _result_from_ok(ok: bool) -> CheckResult:
@@ -149,16 +179,19 @@ class HindsightProvider(ProviderPort):
         for check in report.checks:
             result = _result_from_ok(check.ok)
             if check.detail and any(
-                token in check.detail.lower() for token in ("fail", "error", "unhealthy")
+                token in check.detail.lower()
+                for token in ("fail", "error", "unhealthy")
             ):
                 result = CheckResult.FAIL
             worst = max(worst, result, key=lambda r: r.severity)
-            checks.append({
-                "name": check.name,
-                "result": result.value,
-                "detail": check.detail,
-                "evidence": check.evidence,
-            })
+            checks.append(
+                {
+                    "name": check.name,
+                    "result": result.value,
+                    "detail": check.detail,
+                    "evidence": check.evidence,
+                }
+            )
 
         # The version lives on the individual "version" check's evidence,
         # not at the top level of the report.
@@ -178,21 +211,30 @@ class HindsightProvider(ProviderPort):
             version=version,
         )
 
-    def isolation_proof(self, resource_id: str) -> IsolationProof:
+    def _isolation_proof_unkeyed(self, resource_id: str) -> IsolationProof:
         """Prove, or refuse to prove, that a bank is isolated.
 
-        The proof comes from the **server's own metadata** about the
-        bank -- its tags and its declared purpose -- not from its name.
-        A production bank named ``prod-sandbox`` is still production,
-        because the name is not consulted at all.
+        The proof is built from two sources, and it needs both:
+
+        * the **live server**: the bank must exist, and the server must
+          be reachable;
+        * the **provider's own manifest** (the desired-state source of
+          record): the bank must be *declared* disposable there.
+
+        Why the manifest and not the server's metadata: Hindsight
+        1.3.0's REST bank object carries no ``purpose`` and no ``tags``
+        (``CreateBankRequest`` / ``BankListItem`` have neither, and
+        ``PATCH /banks/{id}/config`` rejects them). The bank's name is
+        never consulted -- a production bank called ``prod-sandbox`` is
+        still production -- and a *missing* declaration is a refusal, not
+        a permit (ADR-032).
 
         The rules:
 
         * the bank must exist and the server must be reachable;
-        * a bank tagged ``production`` is production, whatever it is
-          called;
-        * a bank tagged ``test`` (or ``sandbox`` / ``e2e``) *and*
-          declared disposable by the server is isolated;
+        * the manifest must declare the bank disposable, with a reason;
+        * a bank that the routing rules send real traffic to is never
+          disposable;
         * anything else is NOT_VERIFIABLE, which refuses the write.
 
         Hindsight offers banks as the unit of isolation, so a bank is
@@ -229,17 +271,14 @@ class HindsightProvider(ProviderPort):
                 ),
             )
 
+        # The trusted metadata: what the server says about the bank, plus
+        # the declaration the provider holds for it.
         tags = {str(t).strip().lower() for t in (target.get("tags") or [])}
-        purpose = str(target.get("purpose") or "")
-        purpose_lower = purpose.lower()
-
-        # The trusted metadata: the tags and the declared purpose.
         metadata = {
             "name": str(target.get("name") or ""),
-            "purpose": purpose,
             "mission": str(target.get("mission") or ""),
-            "tags": sorted(tags),
-            "memory_units": int(target.get("memory_units", 0) or 0),
+            "server_tags": sorted(tags),
+            "memory_units": int(target.get("fact_count", 0) or 0),
         }
 
         # Production is decided by the server's metadata, never by the
@@ -248,40 +287,119 @@ class HindsightProvider(ProviderPort):
             return IsolationProof.production_resource(
                 provider_id=provider_id,
                 resource_id=resource_id,
-                detail=(
-                    f"the provider reports bank {resource_id!r} is production"
-                ),
+                detail=(f"the provider reports bank {resource_id!r} is production"),
                 metadata=metadata,
             )
 
-        disposable_tags = {"test", "sandbox", "e2e", "scratch", "tmp"}
-        disposable_purposes = ("test", "sandbox", "e2e", "scratch", "temporary")
-
-        tagged_disposable = bool(tags & disposable_tags)
-        purpose_disposable = any(word in purpose_lower for word in disposable_purposes)
-
-        if tagged_disposable and purpose_disposable:
-            return IsolationProof.proven(
+        declaration = self._isolation_declaration(resource_id)
+        metadata["declaration"] = declaration
+        if declaration is None:
+            return IsolationProof.not_verifiable(
                 provider_id=provider_id,
                 resource_id=resource_id,
-                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
-                resource_kind=ResourceKind.BANK,
                 detail=(
-                    f"the provider reports bank {resource_id!r} is a "
-                    "dedicated test bank"
+                    f"the provider holds no manifest declaration for bank "
+                    f"{resource_id!r}, so it cannot prove that it is a "
+                    "disposable test resource"
                 ),
                 metadata=metadata,
             )
 
-        return IsolationProof.not_verifiable(
+        if not declaration.get("disposable"):
+            return IsolationProof.not_verifiable(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    f"the provider's manifest does not declare bank "
+                    f"{resource_id!r} disposable"
+                ),
+                metadata=metadata,
+            )
+
+        # A bank that the routing rules send real traffic to is never
+        # disposable, whatever the manifest says. The routing table is
+        # the declared fact source (ADR-032), so the check reads it
+        # instead of duplicating the rule.
+        routed = self._routed_bank_ids()
+        metadata["routed"] = sorted(routed)
+        if resource_id in routed:
+            return IsolationProof.not_verifiable(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    f"bank {resource_id!r} is routed to real traffic, so it "
+                    "is never a disposable test resource"
+                ),
+                metadata=metadata,
+            )
+
+        boundary = _boundary(declaration.get("boundary") or "")
+        return IsolationProof.proven(
             provider_id=provider_id,
             resource_id=resource_id,
+            boundary=boundary,
+            resource_kind=ResourceKind.BANK,
             detail=(
-                f"the provider's metadata for bank {resource_id!r} does not "
-                "establish that it is a disposable test resource"
+                f"the provider's manifest declares bank {resource_id!r} a "
+                f"disposable test bank: {declaration.get('reason', '')}"
             ),
             metadata=metadata,
         )
+
+    def _routed_bank_ids(self) -> set:
+        """The banks the routing table sends real traffic to.
+
+        An unreadable routing table yields an empty set. That is not a
+        permit: a bank that is *not* in the set is simply not proven to
+        be routed, and the manifest declaration still has to stand on
+        its own.
+        """
+        try:
+            from importlib import import_module
+
+            return set(
+                import_module("memassure.providers.hindsight.banks").routed_bank_ids()
+            )
+        except Exception:  # noqa: BLE001 - no routing table, no routing claim
+            return set()
+
+    def _isolation_declaration(self, resource_id: str) -> Optional[Dict[str, Any]]:
+        """The manifest declaration for *resource_id*, or ``None``.
+
+        The manifest tree is the desired-state source of record. A bank
+        that is not declared there is not a bank this provider manages,
+        so no isolation claim can be made for it.
+        """
+        # The manifest module is loaded lazily: the manifest tree is an
+        # optional part of an installed distribution, and a provider
+        # without it must still answer (with a refusal).
+        try:
+            from importlib import import_module
+
+            load_manifests = import_module(
+                "memassure.providers.hindsight.banks"
+            ).load_manifests
+            manifests = load_manifests()
+        except Exception:  # noqa: BLE001 - a missing/broken manifest proves nothing
+            return None
+        for bank in manifests:
+            if bank.bank_id == resource_id:
+                return {
+                    "disposable": bool(bank.isolation_disposable),
+                    "reason": bank.isolation_reason,
+                    "boundary": bank.isolation_boundary,
+                    "manifest_version": bank.version,
+                }
+        return None
+
+    def isolation_proof(self, resource_id: str) -> IsolationProof:
+        """Return the signed isolation proof (F03).
+
+        The adapter signs with the configured key; the verifier is the
+        only component that trusts it, and the key is not exposed to
+        callers.
+        """
+        return _sign_proof(self._isolation_proof_unkeyed(resource_id))
 
     def diagnose(self) -> ProviderHealth:
         """Explain why the deployment is unhealthy."""
@@ -307,8 +425,9 @@ class HindsightProvider(ProviderPort):
         ]
         worst = CheckResult.PASS
         for check in checks:
-            worst = max(worst, CheckResult.coerce(check["result"]),
-                        key=lambda r: r.severity)
+            worst = max(
+                worst, CheckResult.coerce(check["result"]), key=lambda r: r.severity
+            )
         return ProviderHealth(
             result=worst, detail="provider diagnostics", checks=checks
         )
@@ -316,7 +435,7 @@ class HindsightProvider(ProviderPort):
     # ── configuration ───────────────────────────────────────────────────
     def configuration(self) -> Dict[str, Any]:
         """The deployment configuration, already redacted."""
-        from memassure.core.evidence.redaction import redact_mapping
+        from memassure.core.domain.redaction import redact_mapping
 
         from .settings import llm_settings
 
