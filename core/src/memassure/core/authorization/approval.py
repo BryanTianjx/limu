@@ -26,6 +26,7 @@ operator can read the operator's files. What this module removes is
 the *ambient* authority -- the ability of an unrelated process to
 approve by setting a variable.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -151,9 +152,7 @@ class FileApprovalProvider:
             self._secret_path = Path(secret_path)
         else:
             override = os.environ.get(SECRET_PATH_ENV, "")
-            self._secret_path = (
-                Path(override) if override else DEFAULT_SECRET_PATH
-            )
+            self._secret_path = Path(override) if override else DEFAULT_SECRET_PATH
         self._explicit_secret = secret
 
     # ── the secret ──────────────────────────────────────────────────────
@@ -287,21 +286,26 @@ def resolve_approver_principal(
 
     This is the *request-aware* approver resolver: it produces the
     identity only when the operator's confirmation matches this
-    request's challenge. Without a matching confirmation the principal
+    request's challenge. Without a matching confirmation the result
     comes back :attr:`TrustLevel.TRUSTED_LOCAL`, which cannot approve.
 
-    The environment marker on its own is never enough. It contributes
-    the *interactive* part of the identity; the confirmation is what
-    binds the approval to the request.
+    The approver must be a ``TRUSTED_SESSION`` principal: an interactive
+    TTY with the operator's human-presence marker
+    (``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``). A
+    non-interactive/agent session is not allowed to approve
+    (REV-003-P0-001, ADR-019). The environment marker on its own is
+    never enough; the confirmation is the MAC produced by
+    ``auth confirm`` and binds the approval to this request.
 
     Args:
         request: the request being approved.
         provider: the approval provider. Defaults to the file-backed
             one.
-        confirmation: the operator's confirmation. When it is ``None``,
-            the environment is consulted.
+        confirmation: the operator's confirmation (the MAC, not the
+            challenge). When it is ``None``, the environment is
+            consulted.
         principal: the identity to base the result on. Defaults to the
-            local operating-system identity.
+            local operating-system identity, resolved interactively.
 
     Returns:
         The approver. Its trust level says whether the approval is
@@ -315,7 +319,7 @@ def resolve_approver_principal(
         )
 
         principal = resolve_local_principal(
-            roles=[PrincipalRole.APPROVER], require_interactive=False
+            roles=[PrincipalRole.APPROVER], require_interactive=True
         )
 
     if confirmation is None:
@@ -336,9 +340,7 @@ def resolve_approver_principal(
             trusted = True
             reason = "the operator confirmed this request's challenge"
         else:
-            reason = (
-                "the confirmation does not match this request's challenge"
-            )
+            reason = "the confirmation does not match this request's challenge"
 
     uid = 0
     if principal.verification is not None:
@@ -361,9 +363,7 @@ def resolve_approver_principal(
             verified_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             # The digest of the authentication context: the confirmation
             # is bound to the request, so the context digest is too.
-            context_digest=hashlib.sha256(
-                challenge.encode("utf-8")
-            ).hexdigest(),
+            context_digest=hashlib.sha256(challenge.encode("utf-8")).hexdigest(),
             details=details,
         ),
     )

@@ -14,6 +14,26 @@
     "purpose": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 500 },
     "mission": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "isolation": {
+      "type": "object", "additionalProperties": false,
+      "description": "Isolation boundary declaration. Hindsight's REST bank object carries no purpose/tags, so the disposable boundary is declared here and enforced against the live server (existence + routing + production exclusion).",
+      "required": ["disposable", "reason"],
+      "properties": {
+        "disposable": {
+          "type": "boolean",
+          "description": "True only for a bank created for synthetic/test traffic whose contents may be destroyed. False or absent means the bank is not disposable."
+        },
+        "reason": {
+          "type": "string", "minLength": 1, "maxLength": 500,
+          "description": "Why this bank is disposable. Audited in the isolation proof metadata."
+        },
+        "boundary": {
+          "type": "string",
+          "enum": ["dedicated_test_bank", "sandbox_namespace", "temporary_resource"],
+          "description": "What makes the bank isolated. Defaults to dedicated_test_bank."
+        }
+      }
+    },
     "ownership": {
       "type": "object", "additionalProperties": false,
       "required": ["type", "project_id"],

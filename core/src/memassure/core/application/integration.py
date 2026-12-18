@@ -231,7 +231,7 @@ def validate_agent_connection(
     return _to_result(outcome)
 
 
-def _e2e_plan(
+def build_e2e_plan(
     bank_id: str, host: str, write_probe: bool, cleanup: bool
 ) -> Dict[str, Any]:
     """The deterministic plan bound to an E2E grant.
@@ -239,6 +239,11 @@ def _e2e_plan(
     It describes the requested work only: no synthetic marker (which
     would change every digest) and no isolation verdict (which is a
     guard result, not a request).
+
+    It is public because the *authorization request* must describe the
+    same work: the grant's ``plan_digest`` is compared against the plan
+    of the run that claims it (ADR-025). A request that built a
+    different plan could never be claimed by the run it authorises.
     """
     return {
         "operation": "memory.e2e",
@@ -247,6 +252,11 @@ def _e2e_plan(
         "write_probe": write_probe,
         "cleanup": cleanup,
     }
+
+
+#: The historical private name, kept so the existing call sites and
+#: tests keep working. Both names describe the same plan.
+_e2e_plan = build_e2e_plan
 
 
 def run_memory_e2e_test(
@@ -336,7 +346,7 @@ def run_memory_e2e_test(
             requested_by=context.requested_by,
             principal=context.trusted_principal(),
             operation_id=operation_id,
-            plan=_e2e_plan(bank_id, host, write_probe, cleanup),
+            plan=build_e2e_plan(bank_id, host, write_probe, cleanup),
             scope=list(E2E_SCOPE),
             grant_id=grant_id,
             preconditions=[
@@ -364,7 +374,7 @@ def run_memory_e2e_test(
         proof_key = load_isolation_proof_key()
     except ValueError:
         proof_key = None
-    e2e_plan = _e2e_plan(bank_id, host, write_probe, cleanup)
+    e2e_plan = build_e2e_plan(bank_id, host, write_probe, cleanup)
     executor_authorization = getattr(context.executor, "authorization", None)
     authorization_store = (
         getattr(executor_authorization, "_store", None)
@@ -401,7 +411,7 @@ def run_memory_e2e_test(
     #
     # The isolation decision travels in the operation metadata, where
     # the isolation guard reads it.
-    plan = _e2e_plan(bank_id, host, write_probe, cleanup)
+    plan = build_e2e_plan(bank_id, host, write_probe, cleanup)
 
     def body(_op: Any) -> Dict[str, Any]:
         # First statement in the body: the write happens later, so this

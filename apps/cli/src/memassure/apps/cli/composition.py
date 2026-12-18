@@ -83,6 +83,12 @@ def build_authorization_service(
         the confirmation can be checked against *this* request's
         challenge. A confirmation the caller supplied directly is
         used; otherwise the environment is consulted.
+
+        The approver must be TRUSTED_SESSION: an interactive TTY with
+        the operator's human-presence marker
+        (``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``).
+        A non-interactive/agent session is not allowed to approve
+        (REV-003-P0-001, ADR-019).
         """
         if request is None:
             request = _pending_request()
@@ -91,7 +97,7 @@ def build_authorization_service(
             provider=provider,
             confirmation=confirmation,
             principal=resolve_local_principal(
-                roles=[PrincipalRole.APPROVER], require_interactive=False
+                roles=[PrincipalRole.APPROVER], require_interactive=True
             ),
         )
 

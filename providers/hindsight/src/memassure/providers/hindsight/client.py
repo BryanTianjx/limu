@@ -166,16 +166,40 @@ class HindsightClient:
             raise
 
     def create_bank(self, bank_id: str, mission: str = "",
-                    disposition: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+                    disposition: Optional[Dict[str, int]] = None,
+                    purpose: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Create (or update) a bank.
+
+        ``purpose`` and ``tags`` are the manifest's declaration of what the
+        bank is for. Hindsight 1.3.0's ``CreateBankRequest`` has no such
+        fields, so the server ignores them; they are still sent so the
+        contract is explicit and a future server that accepts them keeps
+        working (see ADR-032).
+        """
         payload: Dict[str, Any] = {"bank_id": bank_id}
         if mission:
             payload["mission"] = mission
         if disposition:
             payload["disposition"] = disposition
+        if purpose:
+            payload["purpose"] = purpose
+        if tags:
+            payload["tags"] = list(tags)
         return self._request("PUT", self._bank_path(bank_id), payload)
 
-    def update_bank(self, bank_id: str, mission: str = "") -> Dict[str, Any]:
-        payload = {"mission": mission} if mission else {}
+    def update_bank(self, bank_id: str, mission: str = "",
+                    purpose: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Reconcile a bank's server-managed fields.
+
+        Only ``mission`` is a server-managed field in Hindsight 1.3.0;
+        ``purpose`` and ``tags`` are accepted for contract symmetry with
+        :meth:`create_bank` and are ignored by the server (ADR-032).
+        """
+        payload: Dict[str, Any] = {"mission": mission} if mission else {}
+        if purpose:
+            payload["purpose"] = purpose
+        if tags:
+            payload["tags"] = list(tags)
         return self._request("PATCH", self._bank_path(bank_id), payload)
 
     def count_memories(self, bank_id: str) -> int:

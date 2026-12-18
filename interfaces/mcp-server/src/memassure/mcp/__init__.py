@@ -307,6 +307,11 @@ class MemAssureMCPServer:
                         "write_probe": boolean,
                         "cleanup": boolean,
                         "grant_id": string,
+                        # A grant is bound to the operation that requested
+                        # it (ADR-025), so the caller must be able to pass
+                        # that operation id -- without it the grant can
+                        # never be claimed.
+                        "operation_id": string,
                     },
                     "required": ["bank_id"],
                 },
@@ -316,6 +321,7 @@ class MemAssureMCPServer:
                     write_probe=bool(args.get("write_probe", True)),
                     cleanup=bool(args.get("cleanup", True)),
                     grant_id=args.get("grant_id"),
+                    operation_id=args.get("operation_id"),
                 ),
                 side_effecting=True,
                 requires_grant=True,
