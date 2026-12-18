@@ -34,6 +34,7 @@ The rules the CLI obeys, and why:
 * **The exit code comes from the result**, derived by
   :mod:`memassure.core.domain.exit_code`.
 """
+
 from __future__ import annotations
 
 import os
@@ -90,7 +91,7 @@ _redaction_option = typer.Option(
     "strict",
     "--redaction",
     help="Redaction level: strict | standard | off. Credential fields "
-         "are never shown, at any level.",
+    "are never shown, at any level.",
 )
 
 
@@ -114,13 +115,6 @@ def _authorization_service() -> "AuthorizationService":
     from .composition import build_authorization_service
 
     return build_authorization_service()
-
-
-def _save_authorization_request(request: Any) -> None:
-    """Persist an authorization request."""
-    from .composition import build_authorization_service
-
-    build_authorization_service()._store.save_request(request)
 
 
 def _run(
@@ -195,8 +189,9 @@ app.add_typer(env_app, name="env")
 @env_app.command("audit")
 def env_audit(
     mode: str = typer.Option("basic", "--mode", help="basic | production"),
-    check_llm: bool = typer.Option(False, "--check-llm",
-                                   help="Also run a real LLM inference probe."),
+    check_llm: bool = typer.Option(
+        False, "--check-llm", help="Also run a real LLM inference probe."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -207,8 +202,9 @@ def env_audit(
 
 
 # ── provider ────────────────────────────────────────────────────────────
-provider_app = typer.Typer(help="Provider inspection and diagnosis.",
-                            no_args_is_help=True)
+provider_app = typer.Typer(
+    help="Provider inspection and diagnosis.", no_args_is_help=True
+)
 app.add_typer(provider_app, name="provider")
 
 
@@ -228,8 +224,9 @@ def provider_inspect(
 @provider_app.command("diagnose")
 def provider_diagnose(
     mode: str = typer.Option("basic", "--mode", help="basic | production"),
-    status_code: Optional[int] = typer.Option(None, "--status-code",
-                                               help="The HTTP status observed."),
+    status_code: Optional[int] = typer.Option(
+        None, "--status-code", help="The HTTP status observed."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -254,9 +251,13 @@ def provider_banks(
 @provider_app.command("deploy")
 def provider_deploy(
     mode: str = typer.Option("basic", "--mode", help="basic | production"),
-    plan: bool = typer.Option(False, "--plan", help="Compute the plan; change nothing."),
+    plan: bool = typer.Option(
+        False, "--plan", help="Compute the plan; change nothing."
+    ),
     apply: bool = typer.Option(False, "--apply", help="Execute the approved plan."),
-    grant_id: Optional[str] = typer.Option(None, "--grant", help="Authorization grant id."),
+    grant_id: Optional[str] = typer.Option(
+        None, "--grant", help="Authorization grant id."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -281,8 +282,9 @@ def provider_deploy(
     context = _build_context(mode=mode)
     from memassure.core.application.deployment import plan_deployment
 
-    result = plan_deployment(context, mode=mode, plan_only=plan,
-                             grant_id=grant_id if apply else None)
+    result = plan_deployment(
+        context, mode=mode, plan_only=plan, grant_id=grant_id if apply else None
+    )
     _run(result, output, redaction)
 
 
@@ -311,8 +313,18 @@ def agent_validate(
     mode: str = typer.Option("basic", "--mode"),
     write_probe: bool = typer.Option(True, "--write-probe/--no-write-probe"),
     cleanup: bool = typer.Option(True, "--cleanup/--no-cleanup"),
-    grant_id: Optional[str] = typer.Option(None, "--grant",
-                                            help="Authorization grant id."),
+    grant_id: Optional[str] = typer.Option(
+        None, "--grant", help="Authorization grant id."
+    ),
+    operation_id: Optional[str] = typer.Option(
+        None,
+        "--operation-id",
+        help=(
+            "The operation id the grant is bound to. A grant is bound to "
+            "the operation that requested it (ADR-025), so pass the "
+            "operation id printed by `memassure auth request`."
+        ),
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -325,6 +337,7 @@ def agent_validate(
         write_probe=write_probe,
         cleanup=cleanup,
         grant_id=grant_id,
+        operation_id=operation_id,
     )
     _run(result, output, redaction)
 
@@ -376,15 +389,18 @@ def restore_test(
 ) -> None:
     """Prove a backup can be restored, in an isolated target."""
     context = _build_context(mode=mode)
-    result = test_restore(context, target=target, mode=mode,
-                           container_name=container, grant_id=grant_id)
+    result = test_restore(
+        context, target=target, mode=mode, container_name=container, grant_id=grant_id
+    )
     _run(result, output, redaction)
 
 
 # ── workflow ────────────────────────────────────────────────────────────
-workflow_app = typer.Typer(help="Delivery workflows. Each one composes use "
-                            "cases; none of them contains business rules.",
-                            no_args_is_help=True)
+workflow_app = typer.Typer(
+    help="Delivery workflows. Each one composes use "
+    "cases; none of them contains business rules.",
+    no_args_is_help=True,
+)
 app.add_typer(workflow_app, name="workflow")
 
 
@@ -450,18 +466,26 @@ def workflow_list(
     if fmt is OutputFormat.JSON:
         import json
 
-        print(json.dumps({"schema_version": "1.0", "workflows": catalogue},
-                         indent=2, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"schema_version": "1.0", "workflows": catalogue},
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
     else:
         for item in catalogue:
-            print(f"{item['name']:14} mode={item['mode']:10} "
-                  f"steps={', '.join(item['steps'])}")
+            print(
+                f"{item['name']:14} mode={item['mode']:10} "
+                f"steps={', '.join(item['steps'])}"
+            )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 
 # ── operation ───────────────────────────────────────────────────────────
-operation_app = typer.Typer(help="Operation and evidence inspection.",
-                            no_args_is_help=True)
+operation_app = typer.Typer(
+    help="Operation and evidence inspection.", no_args_is_help=True
+)
 app.add_typer(operation_app, name="operation")
 
 
@@ -498,8 +522,10 @@ def operation_list(
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
     else:
         for record in records:
-            print(f"{record.get('evidence_id')}  {record.get('status'):12} "
-                  f"{record.get('subject', '')}")
+            print(
+                f"{record.get('evidence_id')}  {record.get('status'):12} "
+                f"{record.get('subject', '')}"
+            )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 
@@ -518,7 +544,11 @@ def operation_inspect(
         print(f"error: no evidence record {evidence_id!r}", file=sys.stderr)
         raise typer.Exit(code=int(ExitCode.FAILURE))
 
-    verification = store.verify(store.directory / f"{evidence_id}.json")
+    evidence_path = store.path_for(evidence_id)
+    if evidence_path is None:
+        print(f"error: unsafe or unknown evidence id {evidence_id!r}", file=sys.stderr)
+        raise typer.Exit(code=int(ExitCode.FAILURE))
+    verification = store.verify(evidence_path)
     payload = {
         "schema_version": "1.0",
         "operation_id": evidence_id,
@@ -560,8 +590,20 @@ def auth_request(
     scope: List[str] = typer.Option([], "--scope", help="Repeatable."),
     justification: str = typer.Option("", "--justification"),
     plan_file: Optional[str] = typer.Option(
-        None, "--plan-file",
+        None,
+        "--plan-file",
         help="A JSON file holding the plan to authorize.",
+    ),
+    e2e_host: str = typer.Option(
+        "hermes", "--e2e-host", help="The E2E host to authorize (memory.e2e)."
+    ),
+    e2e_write_probe: bool = typer.Option(
+        True,
+        "--e2e-write-probe/--no-e2e-write-probe",
+        help="Authorize the write stage.",
+    ),
+    e2e_cleanup: bool = typer.Option(
+        True, "--e2e-cleanup/--no-e2e-cleanup", help="Authorize the cleanup stage."
     ),
     output: str = _output_option,
     redaction: str = _redaction_option,
@@ -589,9 +631,24 @@ def auth_request(
 
         context = _build_context(mode=target)
         plan = build_deployment_plan(target, context.operations)
+    elif operation_type == "memory.e2e":
+        # The E2E run compares the grant's plan digest against the plan
+        # of the run that claims it (ADR-025), so the request must
+        # describe the same work: the same bank, host and stages.
+        from memassure.core.application.integration import build_e2e_plan
+
+        plan = build_e2e_plan(
+            target,
+            e2e_host,
+            write_probe=e2e_write_probe,
+            cleanup=e2e_cleanup,
+        )
     else:
-        plan = {"operation_type": operation_type, "target": target,
-                "scope": sorted(scope)}
+        plan = {
+            "operation_type": operation_type,
+            "target": target,
+            "scope": sorted(scope),
+        }
 
     service = _authorization_service()
     request = service.request(
@@ -602,7 +659,9 @@ def auth_request(
         plan=plan,
         justification=justification,
     )
-    _save_authorization_request(request)
+    # service.request already persisted the request (and recorded
+    # authorization_requested); a second store write would be a duplicate
+    # writer (REV-007-F05/F08).
     payload = request.to_dict()
     try:
         fmt = parse_output_format(output)
@@ -619,10 +678,7 @@ def auth_request(
         # able to confirm it. The confirmation binds the approval to
         # this exact request.
         print(f"challenge: {request.challenge}")
-        print(
-            "confirm with: "
-            f"memassure auth confirm --request-id {request.request_id}"
-        )
+        print(f"confirm with: memassure auth confirm --request-id {request.request_id}")
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 
@@ -691,7 +747,7 @@ def auth_confirm(
 
 def _find_request(request_id: str) -> Any:
     """The request with this id, from the persistent store."""
-    from memassure.core.authorization.store import AuthorizationStore
+    from memassure.core.authorization import AuthorizationStore
 
     for request in AuthorizationStore().list_requests():
         if request.request_id == request_id:
@@ -718,8 +774,13 @@ def auth_approve(
 ) -> None:
     """Approve a request and issue a grant.
 
-    The approver is the local operating-system user. There is no
-    ``--approved-by`` option: a caller-supplied name is not a trust root
+    The approver is the local operating-system user, but only as a
+    ``TRUSTED_SESSION`` principal: an interactive TTY with the
+    operator's human-presence marker
+    ``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``.
+    A non-interactive/agent session (no TTY or no marker) cannot
+    approve (REV-003-P0-001, ADR-019). There is no ``--approved-by``
+    option: a caller-supplied name is not a trust root
     (MEMASSURE-AUD-002 F01). A requester may not approve their own
     request (ADR-019, NEG-005).
 
@@ -791,8 +852,10 @@ def auth_inspect(
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
     else:
         for grant in grants:
-            print(f"{grant['grant_id']}  {grant['state']:10} "
-                  f"{grant['operation_type']} -> {grant['target_id']}")
+            print(
+                f"{grant['grant_id']}  {grant['state']:10} "
+                f"{grant['operation_type']} -> {grant['target_id']}"
+            )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 

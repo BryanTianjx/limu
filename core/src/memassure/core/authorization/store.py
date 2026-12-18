@@ -11,12 +11,13 @@ approval source and the approver's identity are recorded, but no key.
 The grant's *use count* is stored too, which is what makes replay
 detectable across processes (NEG-008).
 """
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from . import (
     AuthorizationGrant,
@@ -31,6 +32,64 @@ DEFAULT_STORE_PATH = Path.home() / ".config" / "memassure" / "authorization.json
 
 #: The on-disk schema version.
 STORE_VERSION = "1.0"
+
+#: The persisted grant state machine. Stricter than
+#: memassure.core.authorization.claims.GRANT_TRANSITIONS on purpose:
+#: EXECUTING -> RESERVED (lease reclaim without verification) is refused,
+#: and RESERVED -> CONSUMED/FAILED is only reachable through complete_claim
+#: after EXECUTING. Terminal states have no outgoing edges, so a
+#: consumed/failed/revoked/expired grant can never be reactivated by a
+#: release or a retry (REV-007-F04).
+GRANT_TRANSITIONS: Dict[str, FrozenSet[str]] = {
+    GrantState.ISSUED.value: frozenset(
+        {
+            GrantState.RESERVED.value,
+            GrantState.REVOKED.value,
+            GrantState.EXPIRED.value,
+        }
+    ),
+    GrantState.RESERVED.value: frozenset(
+        {
+            GrantState.EXECUTING.value,
+            # A release is legal only while the claim has provably not
+            # reached the side effect: the grant is still RESERVED and no
+            # execution marker exists. Once EXECUTING, only an explicit
+            # resolution may leave the grant.
+            GrantState.ISSUED.value,
+        }
+    ),
+    GrantState.EXECUTING.value: frozenset(
+        {
+            GrantState.CONSUMED.value,
+            GrantState.FAILED.value,
+            GrantState.INDETERMINATE.value,
+        }
+    ),
+    GrantState.INDETERMINATE.value: frozenset(
+        {
+            GrantState.CONSUMED.value,
+            GrantState.ISSUED.value,
+        }
+    ),
+    GrantState.CONSUMED.value: frozenset(),
+    GrantState.FAILED.value: frozenset(),
+    GrantState.REVOKED.value: frozenset(),
+    GrantState.EXPIRED.value: frozenset(),
+}
+
+
+def _transition(entry: Dict[str, Any], new_state: GrantState) -> bool:
+    """Move one stored grant to *new_state* if the transition is legal.
+
+    Returns False (without touching the entry) when the grant is in a
+    terminal state or the move is not in :data:`GRANT_TRANSITIONS`.
+    """
+    current = entry.get("state", GrantState.ISSUED.value)
+    allowed = GRANT_TRANSITIONS.get(current, frozenset())
+    if new_state.value not in allowed:
+        return False
+    entry["state"] = new_state.value
+    return True
 
 
 class AuthorizationStore:
@@ -54,11 +113,19 @@ class AuthorizationStore:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            return {"version": STORE_VERSION, "requests": [], "grants": [],
-                    "claims": []}
+            return {
+                "version": STORE_VERSION,
+                "requests": [],
+                "grants": [],
+                "claims": [],
+            }
         if not isinstance(data, dict):
-            return {"version": STORE_VERSION, "requests": [], "grants": [],
-                    "claims": []}
+            return {
+                "version": STORE_VERSION,
+                "requests": [],
+                "grants": [],
+                "claims": [],
+            }
         data.setdefault("version", STORE_VERSION)
         data.setdefault("requests", [])
         data.setdefault("grants", [])
@@ -91,9 +158,7 @@ class AuthorizationStore:
 
     def list_requests(self) -> List[AuthorizationRequest]:
         """Every stored request."""
-        return [
-            _request_from_dict(entry) for entry in self._load()["requests"]
-        ]
+        return [_request_from_dict(entry) for entry in self._load()["requests"]]
 
     # ── grants ───────────────────────────────────────────────────────────
     def save_grant(self, grant: AuthorizationGrant) -> None:
@@ -119,6 +184,60 @@ class AuthorizationStore:
     def update_grant(self, grant: AuthorizationGrant) -> None:
         """Write a grant's current state back (use count, consumed, ...)."""
         self.save_grant(grant)
+
+    def approve_request(
+        self, request_id: str, grant: AuthorizationGrant
+    ) -> Tuple[AuthorizationGrant, bool]:
+        """Atomically approve a request and persist its grant.
+
+        The request state check, the grant write and the request write
+        happen under one lock and one atomic replace, so two approvers
+        cannot both mint a grant for one request (REV-007-F05). A repeat
+        approval of an already-approved request returns the stored grant
+        and False -- idempotent, not a second authorization.
+
+        Returns:
+            ``(grant, created)``. ``created`` is False when the request
+            was already approved (the stored grant is returned) or is
+            not in a state that can be approved; the caller must then
+            deny or return the existing grant.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            request = next(
+                (
+                    entry
+                    for entry in data.get("requests", [])
+                    if entry.get("request_id") == request_id
+                ),
+                None,
+            )
+            if request is None:
+                raise KeyError(f"unknown authorization request: {request_id}")
+            if request.get("state") == GrantState.APPROVED.value:
+                existing = next(
+                    (
+                        entry
+                        for entry in data.get("grants", [])
+                        if entry.get("request_id") == request_id
+                    ),
+                    None,
+                )
+                if existing is None:
+                    return grant, False
+                return _grant_from_dict(existing), False
+            if request.get("state") != GrantState.REQUESTED.value:
+                return grant, False
+
+            request["state"] = GrantState.APPROVED.value
+            data["grants"] = [
+                entry
+                for entry in data.get("grants", [])
+                if entry.get("grant_id") != grant.grant_id
+            ]
+            data["grants"].append(grant.to_dict())
+            self._save(data)
+            return grant, True
 
     # ── claims ──────────────────────────────────────────────────────────
     def claim(
@@ -197,9 +316,7 @@ class AuthorizationStore:
                     operation_id=operation_id,
                     idempotency_key=idempotency_key,
                     claimed_by=claimed_by,
-                    claimed_at=_time.strftime(
-                        "%Y-%m-%dT%H:%M:%SZ", _time.gmtime()
-                    ),
+                    claimed_at=_time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
                     lease_expires_at=_time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ",
                         _time.gmtime(_time.time() + lease_seconds),
@@ -229,66 +346,114 @@ class AuthorizationStore:
     ) -> bool:
         """Finish a claim, moving the grant to its terminal state.
 
+        The grant must be ``EXECUTING``: the claim was started and the
+        side effect either completed or is known not to have produced a
+        repeatable result. A grant in ``RESERVED`` (never started),
+        ``INDETERMINATE`` or any terminal state cannot be completed here;
+        those have their own explicit paths. Anything else is a replay
+        or a foreign completion and is refused.
+
         A successful completion increments the grant's ``uses`` -- the
-        count of *completed side effects*. A claim that was released
-        (the side effect did not happen) does not, and neither does a
-        failed completion, because neither produced a side effect that
-        must not be repeated (REV-003-P1-001).
+        count of *completed side effects*. A failed completion does not:
+        the side effect either did not happen or its outcome is unknown
+        and must go through :meth:`mark_indeterminate`, not here.
         """
+        target = (
+            GrantState.CONSUMED
+            if grant_state == GrantState.CONSUMED.value
+            else GrantState.FAILED
+        )
+        if target not in (GrantState.CONSUMED, GrantState.FAILED):
+            raise ValueError(f"unsupported completion state {grant_state!r}")
         with file_lock(self.lock_path):
             data = self._load()
-            found = False
-            side_effect_completed = outcome == "succeeded"
-            for claim in data.get("claims", []):
-                if claim.get("claim_id") == claim_id:
-                    claim["completed"] = True
-                    claim["outcome"] = outcome
-                    found = True
+            claim_exists = any(
+                claim.get("claim_id") == claim_id for claim in data.get("claims", [])
+            )
+            if not claim_exists:
+                return False
+            changed = False
             for entry in data.get("grants", []):
-                if entry.get("claim_id") == claim_id:
-                    entry["state"] = grant_state
-                    entry["completed_at"] = _now_iso()
-                    if side_effect_completed:
-                        entry["uses"] = int(entry.get("uses", 0) or 0) + 1
-                    found = True
-            if found:
-                self._save(data)
-            return found
+                if entry.get("claim_id") != claim_id:
+                    continue
+                if not _transition(entry, target):
+                    # Terminal or not-executing: refuse, do not rewrite.
+                    continue
+                entry["completed_at"] = _now_iso()
+                if target is GrantState.CONSUMED:
+                    entry["uses"] = int(entry.get("uses", 0) or 0) + 1
+                # The terminal grant no longer points at the claim; the
+                # claim record remains the audit anchor.
+                entry.pop("claim_id", None)
+                entry.pop("idempotency_key", None)
+                changed = True
+            if not changed:
+                return False
+            self._save(data)
+            return True
 
     def release_claim(self, claim_id: str, *, reason: str = "") -> bool:
         """Release a claim without consuming the grant.
 
-        This is the failure path: the side effect did not happen, so the
-        grant goes back to ``ISSUED`` and may be claimed again -- under
-        a new claim, and with the same idempotency key, because the work
-        it describes was never performed.
+        This is the *pre-execution* failure path: the claim is still
+        ``RESERVED`` and has not reached the side effect, so returning
+        the grant to ``ISSUED`` is safe and the work may be retried
+        under the same idempotency key.
 
-        The released claim is marked ``released`` so that it does not
-        block the retry (REV-003-P1-001). The grant's ``uses`` count is
-        **not** touched: ``uses`` counts completed side effects, and
-        there was none.
+        Once the grant is ``EXECUTING`` (the side effect may have
+        happened) or in any terminal state, a release is refused and
+        returns False: re-activating a consumed, failed or indeterminate
+        grant would allow a duplicate side effect (REV-007-F04). Those
+        states leave only through :meth:`mark_indeterminate` (outcome
+        unknown) or :meth:`resolve_indeterminate` (an explicit,
+        attested outcome).
         """
         with file_lock(self.lock_path):
             data = self._load()
-            found = False
-            for claim in data.get("claims", []):
-                if claim.get("claim_id") == claim_id:
-                    claim["completed"] = True
-                    claim["outcome"] = "released"
-                    claim["released"] = True
-                    claim["release_reason"] = reason
-                    found = True
+            claim = None
+            for candidate in data.get("claims", []):
+                if candidate.get("claim_id") == claim_id:
+                    claim = candidate
+                    break
+            if claim is None:
+                return False
+            # A completed or expired claim is not releasable: its outcome
+            # is not a clean "did not happen".
+            if claim.get("completed") and claim.get("outcome") not in (
+                None,
+                "released",
+            ):
+                return False
+            if claim.get("released") or claim.get("expired"):
+                return False
+
+            grant = None
             for entry in data.get("grants", []):
                 if entry.get("claim_id") == claim_id:
-                    entry["state"] = GrantState.ISSUED.value
-                    entry.pop("claim_id", None)
-                    # The claim is no longer held, so the grant is not
-                    # bound to it.
-                    entry.pop("idempotency_key", None)
-                    found = True
-            if found:
-                self._save(data)
-            return found
+                    grant = entry
+                    break
+            if grant is None:
+                return False
+            # Only a claim that never reached execution may be released.
+            # The transition table allows INDETERMINATE -> ISSUED for an
+            # explicit resolution, so the state check here is what keeps
+            # release from being used as a resolution shortcut
+            # (REV-007-F04).
+            if grant.get("state") != GrantState.RESERVED.value:
+                return False
+            if not _transition(grant, GrantState.ISSUED):
+                return False
+
+            grant["completed_at"] = _now_iso()
+            grant.pop("claim_id", None)
+            # The claim is no longer held, so the grant is not bound to it.
+            grant.pop("idempotency_key", None)
+            claim["completed"] = True
+            claim["outcome"] = "released"
+            claim["released"] = True
+            claim["release_reason"] = reason
+            self._save(data)
+            return True
 
     def recover_expired_lease(self, grant_id: str) -> bool:
         """Recover a grant whose claim lease has expired.
@@ -345,19 +510,100 @@ class AuthorizationStore:
                 return True
             return False
 
+    def revoke_grant(self, grant_id: str, *, by: str = "", reason: str = "") -> bool:
+        """Revoke a grant that has not started executing.
+
+        Revocation is a transition from ISSUED or RESERVED to REVOKED.
+        An executing, indeterminate, consumed, failed or expired grant
+        cannot be revoked through this path: revoking one would hide a
+        side effect that may already have happened (REV-007-F04). Those
+        states have their own resolution/terminal handling.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            for entry in data.get("grants", []):
+                if entry.get("grant_id") != grant_id:
+                    continue
+                if entry.get("state") not in (
+                    GrantState.ISSUED.value,
+                    GrantState.RESERVED.value,
+                ):
+                    return False
+                if not _transition(entry, GrantState.REVOKED):
+                    return False
+                entry["revoked_at"] = _now_iso()
+                entry["revoked_by"] = by
+                entry["revoke_reason"] = reason
+                self._save(data)
+                return True
+            return False
+
+    def begin_execution(self, claim_id: str, *, reason: str = "") -> bool:
+        """Mark a reserved claim as executing.
+
+        Called by the executor immediately before the side effect runs.
+        The transition ``RESERVED -> EXECUTING`` is the point after which
+        a release is no longer legal: the outcome may be unknown. It is
+        idempotent when the claim is already executing, and refused for
+        any other state (terminal, indeterminate, or an unknown claim).
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            for entry in data.get("grants", []):
+                if entry.get("claim_id") != claim_id:
+                    continue
+                if entry.get("state") == GrantState.EXECUTING.value:
+                    return True
+                if not _transition(entry, GrantState.EXECUTING):
+                    return False
+                entry["executing_at"] = _now_iso()
+                if reason:
+                    entry["execution_reason"] = reason
+                self._save(data)
+                return True
+            return False
+
+    def mark_indeterminate(self, claim_id: str, *, reason: str) -> bool:
+        """Record that a claim's outcome is unknown.
+
+        The grant leaves ``EXECUTING`` for ``INDETERMINATE`` and keeps
+        its claim binding so the resolution can be made against the exact
+        work in doubt. Only an explicit resolution (:meth:`resolve_indeterminate`
+        with a trusted verifier) may leave that state.
+        """
+        with file_lock(self.lock_path):
+            data = self._load()
+            for entry in data.get("grants", []):
+                if entry.get("claim_id") != claim_id:
+                    continue
+                if entry.get("state") == GrantState.INDETERMINATE.value:
+                    return True
+                if not _transition(entry, GrantState.INDETERMINATE):
+                    return False
+                entry["indeterminate_at"] = _now_iso()
+                entry["indeterminate_reason"] = reason
+                self._save(data)
+                return True
+            return False
+
     def resolve_indeterminate(
         self,
         grant_id: str,
         *,
         side_effect_happened: bool,
-        verified_by: str,
+        verifier: PrincipalIdentity,
         reason: str = "",
     ) -> bool:
         """Resolve a grant that is in :attr:`GrantState.INDETERMINATE`.
 
         This is the *only* way out of the indeterminate state, and it
-        is an explicit, recorded act: somebody verified out of band
-        what actually happened.
+        is an explicit, recorded act: a trusted principal verified out
+        of band what actually happened. The verifier is a
+        :class:`~memassure.core.authorization.identity.PrincipalIdentity`,
+        not a free-text label: the service enforces that it is trusted,
+        holds the resolver role, and is not the requester or approver.
+        The store records the full principal in the resolution so the
+        audit trail can be replayed after a restart.
 
         * ``side_effect_happened=True`` -- the side effect **did**
           happen. The grant is ``CONSUMED`` and its use count is
@@ -370,15 +616,14 @@ class AuthorizationStore:
         Args:
             grant_id: the grant to resolve.
             side_effect_happened: what the verification concluded.
-            verified_by: who verified it. Never empty: an
-                unattributed resolution is not a resolution.
+            verifier: the trusted principal that verified it.
             reason: the audit detail.
 
         Returns:
             True when the grant was resolved, False when it was not in
-            the indeterminate state or the verification was unattributed.
+            the indeterminate state or the verifier was unattributed.
         """
-        if not verified_by:
+        if verifier is None or not verifier.principal_id:
             return False
         with file_lock(self.lock_path):
             data = self._load()
@@ -397,22 +642,35 @@ class AuthorizationStore:
                     entry["uses"] = int(entry.get("uses", 0) or 0) + 1
                 else:
                     entry["state"] = GrantState.ISSUED.value
-                    entry.pop("claim_id", None)
-                    entry.pop("idempotency_key", None)
+                entry.pop("claim_id", None)
+                entry.pop("idempotency_key", None)
                 entry["completed_at"] = _now_iso()
                 entry["resolution"] = {
                     "side_effect_happened": bool(side_effect_happened),
-                    "verified_by": verified_by,
+                    "verified_by": verifier.principal_id,
+                    "verifier_principal": verifier.audit_record(),
                     "reason": reason,
                     "resolved_at": _now_iso(),
                 }
                 # The claim's own record carries the resolution too, so
-                # the audit trail of the claim and the grant agree.
+                # the audit trail of the claim and the grant agree. A
+                # resolution to "not executed" must also release the
+                # stale claim, otherwise the retry would be refused as
+                # "claimed by another execution" (REV-007-F04/F06).
                 for claim in data.get("claims", []):
                     if resolved_claim_id and (
                         claim.get("claim_id") == resolved_claim_id
                     ):
                         claim["resolution"] = entry["resolution"]
+                        claim["completed"] = True
+                        if side_effect_happened:
+                            claim["outcome"] = "resolved_consumed"
+                        else:
+                            claim["outcome"] = "resolved_not_executed"
+                            claim["released"] = True
+                            claim["release_reason"] = (
+                                "resolved: side effect did not happen"
+                            )
                 self._save(data)
                 return True
             return False
@@ -545,6 +803,9 @@ def _resolution_from_dict(value: Any) -> Optional[Dict[str, Any]]:
         "verified_by": str(value.get("verified_by", "") or ""),
         "reason": str(value.get("reason", "") or ""),
         "resolved_at": str(value.get("resolved_at", "") or ""),
+        # Keep the full verifier principal: the audit trail must survive
+        # a store reload (REV-007-F06).
+        "verifier_principal": value.get("verifier_principal"),
     }
 
 
@@ -567,10 +828,7 @@ def _parse_iso(value: Optional[str]) -> Optional[float]:
     import time
 
     try:
-        return (
-            time.mktime(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ"))
-            - time.timezone
-        )
+        return time.mktime(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
     except (ValueError, TypeError):
         return None
 

@@ -33,6 +33,7 @@ The three properties that make it a gate rather than a formality:
 And the refusal itself is evidence: a denied operation is recorded as
 denied, never as a success (NEG-009).
 """
+
 from __future__ import annotations
 
 import inspect
@@ -163,9 +164,7 @@ class AuthorizationRequest:
             "requested_by": (
                 self.requester.principal_id if self.requester else "unknown"
             ),
-            "requester": (
-                self.requester.audit_record() if self.requester else None
-            ),
+            "requester": (self.requester.audit_record() if self.requester else None),
             "justification": self.justification,
             "created_at": self.created_at,
             "state": self.state.value,
@@ -268,12 +267,8 @@ class AuthorizationGrant:
             "target_id": self.target_id,
             "allowed_scope": list(self.allowed_scope),
             "plan_digest": self.plan_digest,
-            "approved_by": (
-                self.approver.principal_id if self.approver else "unknown"
-            ),
-            "approver": (
-                self.approver.audit_record() if self.approver else None
-            ),
+            "approved_by": (self.approver.principal_id if self.approver else "unknown"),
+            "approver": (self.approver.audit_record() if self.approver else None),
             "approval_source": self.approval_source,
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
@@ -551,13 +546,14 @@ class AuthorizationService:
         target_id: str,
         allowed_scope: List[str],
         plan: Any,
-        requester: Optional[PrincipalIdentity] = None,
         justification: str = "",
     ) -> AuthorizationRequest:
         """Record an authorization request.
 
-        The requester's identity is resolved from the environment when it
-        is not supplied. A caller cannot assert a different requester.
+        The requester is always resolved from the environment through the
+        trusted identity resolver. There is deliberately **no** ``requester``
+        parameter: a caller-supplied identity is not a trust root
+        (MEMASSURE-AUD-002 F01, REV-003-P0-001).
         """
         req = AuthorizationRequest(
             operation_id=operation_id,
@@ -565,7 +561,7 @@ class AuthorizationService:
             target_id=target_id,
             allowed_scope=list(allowed_scope),
             plan=plan,
-            requester=requester or self._identity_resolver(),
+            requester=self._identity_resolver(),
             justification=justification,
         )
         self._requests[req.request_id] = req
@@ -642,9 +638,7 @@ class AuthorizationService:
                 {
                     "request_id": request_id,
                     "approver": approver.audit_record(),
-                    "reason": (
-                        "the approver is not verified and trusted to approve"
-                    ),
+                    "reason": ("the approver is not verified and trusted to approve"),
                 },
             )
             raise AuthorizationDenied(
@@ -690,12 +684,34 @@ class AuthorizationService:
             expires_at=expires_at,
             max_uses=max_uses,
         )
+        if self._store is not None:
+            # F05: the request state, the grant and the request write
+            # happen under one lock and one atomic replace, so a second
+            # approver cannot mint a second grant. A repeat returns the
+            # stored grant instead of issuing a new one.
+            stored, created = self._store.approve_request(req.request_id, grant)
+            if not created:
+                current = self._store.load_request(req.request_id)
+                if current is None or current.state is not GrantState.APPROVED:
+                    raise AuthorizationDenied(
+                        f"authorization request {request_id} is not approved"
+                    )
+                grant = stored
+                req = current
+            else:
+                req.state = GrantState.APPROVED
+            self._grants[grant.grant_id] = grant
+            self._record("authorization_granted", grant.to_dict())
+            return grant
+
+        # No persistent store: single-process transition.
+        if req.state is not GrantState.REQUESTED:
+            raise AuthorizationDenied(
+                f"authorization request {request_id} is already {req.state.value}"
+            )
         req.state = GrantState.APPROVED
         self._grants[grant.grant_id] = grant
         self._record("authorization_granted", grant.to_dict())
-        if self._store is not None:
-            self._store.save_request(req)
-            self._store.save_grant(grant)
         return grant
 
     def reject(self, request_id: str, *, by: str, reason: str) -> AuthorizationDecision:
@@ -713,11 +729,30 @@ class AuthorizationService:
         return decision
 
     def revoke(self, grant_id: str, *, by: str, reason: str) -> AuthorizationDecision:
-        """Revoke an issued grant."""
+        """Revoke an issued or reserved grant.
+
+        F04: revocation goes through the same persisted transition rules
+        as every other write. A grant that is executing, indeterminate,
+        consumed, failed or expired cannot be revoked here; revoking it
+        would hide a side effect that may already have happened.
+        """
         grant = self._grants.get(grant_id)
         if grant is None:
             raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
-        grant.state = GrantState.REVOKED
+        if self._store is not None:
+            if not self._store.revoke_grant(grant_id, by=by, reason=reason):
+                raise IllegalGrantTransition(
+                    f"a grant in state {grant.state.value} cannot be revoked"
+                )
+            stored = self._store.load_grant(grant_id)
+            if stored is not None:
+                grant = stored
+        else:
+            if grant.state not in (GrantState.ISSUED, GrantState.RESERVED):
+                raise IllegalGrantTransition(
+                    f"a grant in state {grant.state.value} cannot be revoked"
+                )
+            grant.state = GrantState.REVOKED
         decision = AuthorizationDecision(
             allowed=False,
             reason=reason,
@@ -725,8 +760,6 @@ class AuthorizationService:
             operation_id=grant.operation_id,
         )
         self._record("authorization_revoked", {**decision.to_dict(), "by": by})
-        if self._store is not None:
-            self._store.save_grant(grant)
         return decision
 
     # ── the gate ────────────────────────────────────────────────────────
@@ -790,8 +823,7 @@ class AuthorizationService:
         # only an explicit resolution can release it.
         if (
             self._store is not None
-            and grant.state
-            in (GrantState.RESERVED, GrantState.EXECUTING)
+            and grant.state in (GrantState.RESERVED, GrantState.EXECUTING)
             and self._store.recover_expired_lease(grant.grant_id)
         ):
             # The store is the authority on the grant's state. Re-read
@@ -823,13 +855,15 @@ class AuthorizationService:
             )
         if grant.state is GrantState.REVOKED:
             return self._deny(
-                operation_id, "the authorization grant was revoked",
+                operation_id,
+                "the authorization grant was revoked",
                 grant_id=grant.grant_id,
             )
         if grant.is_expired:
             grant.state = GrantState.EXPIRED
             return self._deny(
-                operation_id, "the authorization grant has expired",
+                operation_id,
+                "the authorization grant has expired",
                 grant_id=grant.grant_id,
             )
         if grant.is_spent:
@@ -869,8 +903,7 @@ class AuthorizationService:
         if grant.bind_operation_id and grant.operation_id != operation_id:
             return self._deny(
                 operation_id,
-                f"grant is bound to operation {grant.operation_id}, "
-                f"not {operation_id}",
+                f"grant is bound to operation {grant.operation_id}, not {operation_id}",
                 grant_id=grant.grant_id,
             )
 
@@ -964,6 +997,60 @@ class AuthorizationService:
         grant.attempts += 1
         return claim
 
+    def begin_execution(self, claim_id: str, *, reason: str = "") -> bool:
+        """Move a reserved claim to ``EXECUTING`` before the side effect.
+
+        After this point a release is refused; only an explicit
+        indeterminate recording or a trusted resolution may move the
+        grant. Returns False when the claim is unknown or not in a
+        state that may start execution.
+        """
+        if self._store is not None:
+            if not self._store.begin_execution(claim_id, reason=reason):
+                return False
+            for stored in self._store.list_grants():
+                if stored.claim_id == claim_id:
+                    self._grants[stored.grant_id] = stored
+                    return True
+            return False
+        for grant in self._grants.values():
+            if grant.claim_id != claim_id:
+                continue
+            if grant.state is GrantState.EXECUTING:
+                return True
+            if grant.state is not GrantState.RESERVED:
+                return False
+            grant.state = GrantState.EXECUTING
+            return True
+        return False
+
+    def indeterminate_claim(self, claim_id: str, *, reason: str) -> bool:
+        """Record that a executing claim's outcome is unknown.
+
+        The grant becomes ``INDETERMINATE`` and stays bound to its
+        claim. Only :meth:`resolve_indeterminate` with a trusted verifier
+        may leave that state.
+        """
+        if self._store is not None:
+            if not self._store.mark_indeterminate(claim_id, reason=reason):
+                return False
+            for stored in self._store.list_grants():
+                if stored.claim_id == claim_id:
+                    self._grants[stored.grant_id] = stored
+                    return True
+            return False
+        for grant in self._grants.values():
+            if grant.claim_id != claim_id:
+                continue
+            if grant.state is GrantState.INDETERMINATE:
+                return True
+            if grant.state is not GrantState.EXECUTING:
+                return False
+            grant.state = GrantState.INDETERMINATE
+            grant.indeterminate_reason = reason
+            return True
+        return False
+
     def complete_claim(self, claim_id: str, *, outcome: str = "succeeded") -> bool:
         """Finish a claim and move the grant to its terminal state.
 
@@ -972,7 +1059,8 @@ class AuthorizationService:
         """
         if self._store is not None:
             completed = self._store.complete_claim(
-                claim_id, outcome=outcome,
+                claim_id,
+                outcome=outcome,
                 grant_state=(
                     GrantState.CONSUMED.value
                     if outcome == "succeeded"
@@ -995,10 +1083,12 @@ class AuthorizationService:
 
         for grant in self._grants.values():
             if grant.claim_id == claim_id:
+                if grant.state is not GrantState.EXECUTING:
+                    # Not started, indeterminate or terminal: no
+                    # completion is legal (REV-007-F04).
+                    return False
                 grant.state = (
-                    GrantState.CONSUMED
-                    if outcome == "succeeded"
-                    else GrantState.FAILED
+                    GrantState.CONSUMED if outcome == "succeeded" else GrantState.FAILED
                 )
                 grant.claim_id = None
                 if outcome == "succeeded":
@@ -1029,6 +1119,9 @@ class AuthorizationService:
 
         for grant in self._grants.values():
             if grant.claim_id == claim_id:
+                # Only a pre-execution claim may be released.
+                if grant.state is not GrantState.RESERVED:
+                    return False
                 grant.state = GrantState.ISSUED
                 grant.claim_id = None
                 # ``uses`` is not rolled back -- see above.
@@ -1080,7 +1173,7 @@ class AuthorizationService:
         grant_id: str,
         *,
         side_effect_happened: bool,
-        verified_by: str,
+        verifier: PrincipalIdentity,
         reason: str = "",
     ) -> AuthorizationDecision:
         """Resolve a grant whose side effect outcome is unknown.
@@ -1101,15 +1194,16 @@ class AuthorizationService:
           **not** happen. The grant returns to ``ISSUED`` and the work
           is legitimately retryable.
 
-        The verifier is a parameter, not an approver identity: it
-        records *who checked*, and the decision itself is the
-        verification. An empty verifier is refused -- an unattributed
-        resolution is not a resolution.
+        The verifier is a trusted principal, not an approver identity:
+        it must be a trusted interactive principal holding the resolver
+        role and must not be the requester or the approver
+        (REV-007-F06). A free-text label is not an identity; an empty
+        or unattributed resolution is refused.
 
         Args:
             grant_id: the grant to resolve.
             side_effect_happened: what the verification concluded.
-            verified_by: who verified it.
+            verifier: the trusted principal that verified it.
             reason: the audit detail.
 
         Returns:
@@ -1121,11 +1215,6 @@ class AuthorizationService:
                 the indeterminate state, or the verification is
                 unattributed.
         """
-        if not verified_by:
-            raise AuthorizationDenied(
-                "an indeterminate grant must be resolved by a named "
-                "verifier; an unattributed resolution is not a resolution"
-            )
         grant = self._grants.get(grant_id)
         if grant is None:
             raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
@@ -1134,6 +1223,10 @@ class AuthorizationService:
                 f"authorization grant {grant_id} is {grant.state.value}; "
                 "only an indeterminate grant can be resolved"
             )
+        # F06: a free-text verifier label is not an identity. The
+        # resolver must be a trusted interactive principal holding the
+        # resolver role, and must not be the requester or the approver.
+        self._assert_resolver(verifier, grant)
         if self._store is None:
             raise AuthorizationDenied(
                 "resolving an indeterminate grant requires a persistent "
@@ -1142,7 +1235,7 @@ class AuthorizationService:
         resolved = self._store.resolve_indeterminate(
             grant_id,
             side_effect_happened=side_effect_happened,
-            verified_by=verified_by,
+            verifier=verifier,
             reason=reason,
         )
         if not resolved:
@@ -1157,14 +1250,15 @@ class AuthorizationService:
             allowed=True,
             reason=(
                 f"the side effect {'had' if side_effect_happened else 'had not'} "
-                f"happened, verified by {verified_by}; the grant is now "
-                f"{updated.state.value if updated is not None else 'resolved'}"
+                f"happened, verified by {verifier.principal_id}; the grant is "
+                f"now {updated.state.value if updated is not None else 'resolved'}"
             ),
             grant_id=grant_id,
             operation_id=grant.operation_id,
             details={
                 "side_effect_happened": bool(side_effect_happened),
-                "verified_by": verified_by,
+                "verified_by": verifier.principal_id,
+                "verifier_principal": verifier.audit_record(),
                 "reason": reason,
             },
         )
@@ -1173,12 +1267,48 @@ class AuthorizationService:
             {
                 **decision.to_dict(),
                 "grant_id": grant_id,
-                "verified_by": verified_by,
+                "verified_by": verifier.principal_id,
+                "verifier_principal": verifier.audit_record(),
                 "side_effect_happened": bool(side_effect_happened),
                 "reason": reason,
             },
         )
         return decision
+
+    def _assert_resolver(
+        self, verifier: PrincipalIdentity, grant: AuthorizationGrant
+    ) -> None:
+        """Enforce that *verifier* may resolve an indeterminate grant.
+
+        A string label is not accepted here; the caller must pass a
+        :class:`PrincipalIdentity`. The resolver must be a trusted
+        interactive principal holding :attr:`PrincipalRole.RESOLVER`,
+        and must not be the requester or the approver of the grant
+        (no self-resolution, no approver self-approval of the doubt).
+        """
+        if verifier is None or not verifier.principal_id:
+            raise AuthorizationDenied(
+                "an indeterminate grant must be resolved by a trusted "
+                "principal, not a free-text label"
+            )
+        if verifier.trust_level is not TrustLevel.TRUSTED_SESSION:
+            raise AuthorizationDenied(
+                "the resolver must be a trusted interactive principal"
+            )
+        if PrincipalRole.RESOLVER not in verifier.roles:
+            raise AuthorizationDenied("the principal does not hold the resolver role")
+        approver = grant.approver
+        if approver is not None and verifier.principal_id == approver.principal_id:
+            raise AuthorizationDenied("the approver cannot resolve their own grant")
+        requester = None
+        if self._store is not None:
+            request = self._store.load_request(grant.request_id)
+            requester = request.requester if request is not None else None
+        else:
+            request = self._requests.get(grant.request_id)
+            requester = request.requester if request is not None else None
+        if requester is not None and verifier.principal_id == requester.principal_id:
+            raise AuthorizationDenied("the requester cannot resolve their own grant")
 
     # ── inspection ──────────────────────────────────────────────────────
     def get_request(self, request_id: str) -> Optional[AuthorizationRequest]:
@@ -1219,6 +1349,16 @@ class AuthorizationService:
         self._events.append({"event": event, "at": _iso(self._clock()), **payload})
 
 
+# Public construction collaborators (REV-007-F16): the CLI/SDK compose the
+# service from these public names. They are part of the public package, not
+# private submodules, so callers never reach into core internals.
+from memassure.core.authorization.approval import (  # noqa: E402
+    resolve_approver_principal,
+)
+from memassure.core.authorization.identity import VerificationContext  # noqa: E402
+from memassure.core.authorization.provider import TrustedIdentityProvider  # noqa: E402
+from memassure.core.authorization.store import AuthorizationStore  # noqa: E402
+
 __all__ = [
     "AuthorizationService",
     "PrincipalIdentity",
@@ -1236,5 +1376,9 @@ __all__ = [
     "AuthorizationDenied",
     "GrantState",
     "plan_digest",
-
+    "AuthorizationStore",
+    "FileApprovalProvider",
+    "TrustedIdentityProvider",
+    "VerificationContext",
+    "resolve_approver_principal",
 ]

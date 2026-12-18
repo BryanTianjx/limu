@@ -17,6 +17,7 @@ These tests assert the four negative cases the audit requires:
 And the positive case, because a trust boundary that refuses everything
 is not a trust boundary.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -59,15 +60,49 @@ def _verified(
 
 
 def _request(service: AuthorizationService, *, requester=None):
-    """Create a request with a distinct requester."""
+    """Create a request with a distinct requester.
+
+    The requester is configured through the service's trusted identity
+    resolver, never as a per-call parameter (REV-007-F13).
+    """
+    principal = requester or _verified("local:requester")
+    service._identity_resolver = lambda: principal
     return service.request(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
         allowed_scope=["deployment.apply"],
         plan={"steps": ["one"]},
-        requester=requester or _verified("local:requester"),
     )
+
+
+def test_request_does_not_accept_a_caller_supplied_requester() -> None:
+    """REV-007-F13: request() resolves the requester from the trusted resolver."""
+    import inspect
+
+    parameters = inspect.signature(AuthorizationService.request).parameters
+    assert "requester" not in parameters
+
+    principal = _verified("local:requester")
+    service = AuthorizationService(identity_resolver=lambda: principal)
+    request = service.request(
+        operation_id="op_f13",
+        operation_type="test.apply",
+        target_id="target",
+        allowed_scope=["deployment.apply"],
+        plan={"steps": ["one"]},
+    )
+    assert request.requester.principal_id == "local:requester"
+
+    with pytest.raises(TypeError):
+        service.request(
+            operation_id="op_f13_forged",
+            operation_type="test.apply",
+            target_id="target",
+            allowed_scope=["deployment.apply"],
+            plan={"steps": ["one"]},
+            requester=_verified("local:forged"),
+        )
 
 
 # ── NEG-AUTH-001 ─────────────────────────────────────────────────────────
@@ -89,7 +124,9 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         approver_resolver=lambda: claiming_agent,
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
     # The same is true when it carries a verification of an untrusted
     # mechanism.
@@ -104,7 +141,9 @@ def test_neg_auth_001_an_agent_claiming_to_be_the_operator_is_refused() -> None:
         approver_resolver=lambda: forged,
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
 
 # ── NEG-AUTH-002 ─────────────────────────────────────────────────────────
@@ -123,7 +162,9 @@ def test_neg_auth_002_a_forged_approved_by_parameter_elevates_nothing() -> None:
         approver_resolver=lambda: _verified("local:requester"),
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
 
 def test_neg_auth_002_the_cli_has_no_approved_by_option() -> None:
@@ -148,7 +189,9 @@ def test_neg_auth_003_the_requester_and_the_approver_must_differ() -> None:
     request = _request(service, requester=same)
     # The same principal is both requester and approver.
     with pytest.raises(AuthorizationDenied) as excinfo:
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
     assert "separation of duties" in str(excinfo.value)
 
 
@@ -174,7 +217,9 @@ def test_neg_auth_004_an_approval_without_a_trusted_identity_is_refused() -> Non
         approver_resolver=lambda: untrusted_principal("no identity"),
     )
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
 
 def test_neg_auth_004_the_untrusted_principal_cannot_approve() -> None:
@@ -192,7 +237,9 @@ def test_a_verified_local_principal_can_approve() -> None:
         approver_resolver=lambda: _verified("local:approver"),
     )
     request = _request(service)
-    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    grant = service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
     assert grant.approver is not None
     assert grant.approver.principal_id == "local:approver"
@@ -205,7 +252,9 @@ def test_the_approval_records_the_verification_context_but_no_secret() -> None:
         approver_resolver=lambda: _verified("local:approver"),
     )
     request = _request(service)
-    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
+    grant = service.approve(
+        request.request_id, confirmation=service.confirmation_for(request)
+    )
 
     record = grant.to_dict()
     assert record["approver"]["principal_id"] == "local:approver"
@@ -269,15 +318,16 @@ def test_the_client_channel_cannot_be_chosen_by_the_agent() -> None:
 
 def test_separation_of_duties_is_enforced_by_the_service() -> None:
     """The service refuses an approval by the requester."""
-    service = AuthorizationService()
     client = resolve_client_principal("cli")
+    service = AuthorizationService(
+        identity_resolver=lambda: client,
+    )
     request = service.request(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
         allowed_scope=["deployment.apply"],
         plan={"steps": ["one"]},
-        requester=client,
     )
 
     # The client cannot approve its own request.
@@ -286,14 +336,18 @@ def test_separation_of_duties_is_enforced_by_the_service() -> None:
     )
     client_service._requests[request.request_id] = request
     with pytest.raises(AuthorizationDenied):
-        client_service.approve(request.request_id, confirmation=client_service.confirmation_for(request))
+        client_service.approve(
+            request.request_id, confirmation=client_service.confirmation_for(request)
+        )
 
     # A verified local operator can.
     operator_service = AuthorizationService(
         approver_resolver=lambda: _verified("local:operator"),
     )
     operator_service._requests[request.request_id] = request
-    grant = operator_service.approve(request.request_id, confirmation=operator_service.confirmation_for(request))
+    grant = operator_service.approve(
+        request.request_id, confirmation=operator_service.confirmation_for(request)
+    )
     assert grant.approver is not None
     assert grant.approver.principal_id != client.principal_id
 
@@ -316,16 +370,12 @@ def test_a_pseudo_terminal_automation_cannot_approve(
     # both stdin and stderr.
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     # No human-presence assertion: this is the automation case.
-    monkeypatch.delenv(
-        identity_module.HUMAN_PRESENCE_ENV, raising=False
-    )
+    monkeypatch.delenv(identity_module.HUMAN_PRESENCE_ENV, raising=False)
     monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
 
     principal = identity_module.resolve_local_principal()
 
-    assert principal.is_verified is True, (
-        "the session should still be identified"
-    )
+    assert principal.is_verified is True, "the session should still be identified"
     assert principal.trust_level is identity_module.TrustLevel.TRUSTED_LOCAL, (
         f"a PTY-only session must not be trusted to approve, got "
         f"{principal.trust_level}"
@@ -384,16 +434,16 @@ def test_the_default_service_refuses_approval_without_human_presence(
     import memassure.core.authorization.identity as identity_module
 
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
-    monkeypatch.delenv(
-        identity_module.HUMAN_PRESENCE_ENV, raising=False
-    )
+    monkeypatch.delenv(identity_module.HUMAN_PRESENCE_ENV, raising=False)
     monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
 
     service = AuthorizationService()
     request = _request(service)
 
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )
 
 
 def test_a_forged_trusted_session_object_cannot_approve(
@@ -435,4 +485,6 @@ def test_a_forged_trusted_session_object_cannot_approve(
     service = AuthorizationService()
     request = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, confirmation=service.confirmation_for(request))
+        service.approve(
+            request.request_id, confirmation=service.confirmation_for(request)
+        )

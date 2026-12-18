@@ -15,11 +15,11 @@ calls and degrade honestly when the provider cannot do it (ADR-020:
 The provider adapter implements these methods. The application layer
 calls them through the Port and never names a concrete adapter.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
-
 
 
 @dataclass
@@ -99,8 +99,14 @@ class E2EResult:
 
     @property
     def ok(self) -> bool:
-        """True when every stage that ran succeeded."""
-        return all(stage.get("ok") for stage in self.stages) if self.stages else False
+        """True when every stage ran and succeeded.
+
+        A stage that did not run (``not_checked``) is not a PASS and
+        makes the overall result not fully verified (REV-007-F11).
+        """
+        return bool(self.stages) and all(
+            stage.get("ok") and not stage.get("not_checked") for stage in self.stages
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """JSON-friendly representation."""

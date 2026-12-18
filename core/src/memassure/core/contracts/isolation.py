@@ -27,13 +27,31 @@ isolated -- it only decides whether the proof it was given holds.
 There is no ``bool`` override. ADR-020's production exception is a
 :class:`ProductionApproval`, which must reference a trusted approval
 credential; a caller cannot pass ``True`` and be believed.
+
+F03: the proof is also cryptographically bound to its issuer. A
+trusted :class:`IsolationProofIssuer` signs the canonical binding
+(provider, resource, kind, boundary, state, production, validity,
+detail and metadata hash) with HMAC-SHA256 under a 0600 key file or
+environment key. When a key is configured, the verifier refuses any
+proof that is unsigned, was signed by a different key, or was modified
+after signing; without a key the proof is treated as unkeyed evidence
+(development) and the refusal is limited to the semantic checks.
 """
+
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
+import os
 import time
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Dict, Optional
+from functools import lru_cache
+from typing import Any, Dict, Optional, Tuple
+
 
 #: The kinds of isolation boundary a provider can assert.
 class IsolationBoundary(str, Enum):
@@ -134,6 +152,14 @@ class IsolationProof:
     exclusion is based on it, not on the resource's name.
     """
 
+    # ── F03: issuer and MAC ────────────────────────────────────────────
+    proof_mac: str = ""
+    """HMAC-SHA256 over the canonical binding, or empty if unsigned."""
+    proof_issuer: str = ""
+    """The issuer that signed the proof (empty if unsigned)."""
+    proof_jti: str = ""
+    """Unique proof id, so a proof cannot be replayed under a new id."""
+
     # ── validity ────────────────────────────────────────────────────────
     def is_expired(self, *, now: Optional[float] = None) -> bool:
         """Whether the proof has expired."""
@@ -171,6 +197,9 @@ class IsolationProof:
             "expires_at": self.expires_at,
             "detail": self.detail,
             "metadata": dict(self.metadata),
+            "proof_mac": self.proof_mac,
+            "proof_issuer": self.proof_issuer,
+            "proof_jti": self.proof_jti,
         }
 
     # ── constructors ────────────────────────────────────────────────────
@@ -317,6 +346,143 @@ ISOLATION_PROOF_KEY = "isolation_proof"
 #: The key under which the verified decision travels, for the audit.
 ISOLATION_DECISION_KEY = "isolation_decision"
 
+# ── F03: proof key, canonical binding, MAC and issuer ───────────────────
+#: Environment variable holding the raw/base64/hex proof key.
+PROOF_KEY_ENV = "MEMASSURE_ISOLATION_PROOF_KEY"
+#: Path to a 0600 file holding the proof key (preferred over env).
+PROOF_KEY_FILE_ENV = "MEMASSURE_ISOLATION_PROOF_KEY_FILE"
+#: Issuer name recorded on every signed proof.
+PROOF_ISSUER_DEFAULT = "memassure-local"
+
+
+def _decode_proof_key(raw: str) -> bytes:
+    """Decode a 32-byte key from base64 or hex.
+
+    Raises:
+        ValueError: the value is not valid base64/hex or is not 32 bytes.
+    """
+    text = raw.strip()
+    try:
+        key = base64.b64decode(text, validate=True)
+    except Exception:
+        try:
+            key = bytes.fromhex(text)
+        except ValueError as exc:
+            raise ValueError("isolation proof key must be base64 or hex") from exc
+    if len(key) != 32:
+        raise ValueError("isolation proof key must be 32 bytes")
+    return key
+
+
+@lru_cache(maxsize=1)
+def load_isolation_proof_key() -> Optional[bytes]:
+    """Load the proof key from the 0600 file or the environment.
+
+    Returns:
+        The 32-byte key, or None when no key is configured (development:
+        proofs are unkeyed evidence and only semantic checks apply).
+
+    Raises:
+        ValueError: a key is configured but malformed/filenot readable.
+    """
+    path = os.environ.get(PROOF_KEY_FILE_ENV)
+    if path:
+        st = os.stat(path)
+        if st.st_mode & 0o077:
+            raise ValueError(
+                "the isolation proof key file must not be group/world accessible"
+            )
+        with open(path, "r", encoding="utf-8") as handle:
+            return _decode_proof_key(handle.read())
+    raw = os.environ.get(PROOF_KEY_ENV)
+    if raw:
+        return _decode_proof_key(raw)
+    return None
+
+
+def _metadata_digest(metadata: Dict[str, Any]) -> str:
+    canonical = json.dumps(metadata, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def canonical_proof_payload(proof: "IsolationProof") -> bytes:
+    """The exact bytes the MAC covers.
+
+    Every field that affects the decision is bound: provider, resource,
+    kind, boundary, state, production flag, validity, detail and the
+    hash of the provider metadata. Changing any of them after signing
+    invalidates the MAC.
+    """
+    payload = {
+        "provider_id": proof.provider_id,
+        "resource_id": proof.resource_id,
+        "resource_kind": proof.resource_kind.value,
+        "boundary": proof.boundary.value,
+        "state": proof.state.value,
+        "production": bool(proof.production),
+        "issued_at": proof.issued_at,
+        "expires_at": proof.expires_at,
+        "detail": proof.detail,
+        "metadata_sha256": _metadata_digest(proof.metadata),
+    }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def compute_proof_mac(key: bytes, proof: "IsolationProof") -> str:
+    """HMAC-SHA256 over :func:`canonical_proof_payload`."""
+    return hmac.new(key, canonical_proof_payload(proof), hashlib.sha256).hexdigest()
+
+
+def verify_proof_mac(proof: "IsolationProof", key: bytes) -> Tuple[bool, str]:
+    """Whether *proof* carries a valid MAC under *key*.
+
+    Returns:
+        (ok, reason). An unsigned proof, a proof from another key, or a
+        proof modified after signing is refused.
+    """
+    if not proof.proof_mac or not proof.proof_issuer:
+        return False, "the isolation proof is unsigned"
+    if not proof.proof_jti:
+        return False, "the signed isolation proof has no unique id"
+    expected = compute_proof_mac(key, proof)
+    if not hmac.compare_digest(expected, proof.proof_mac):
+        return False, "the isolation proof was modified or signed by another key"
+    return True, ""
+
+
+class IsolationProofIssuer:
+    """Signs isolation proofs with the configured key.
+
+    The issuer lives in the composition root / provider adapter, not in
+    the Executor or in caller code: the key is not passed to the
+    operation, so a caller that can construct a proof cannot mint one.
+    """
+
+    def __init__(self, key: bytes, issuer: str = PROOF_ISSUER_DEFAULT) -> None:
+        if len(key) != 32:
+            raise ValueError("the isolation proof key must be 32 bytes")
+        self._key = key
+        self.issuer = issuer
+
+    @classmethod
+    def load(cls) -> Optional["IsolationProofIssuer"]:
+        """Build an issuer from the configured key, or None if unconfigured."""
+        key = load_isolation_proof_key()
+        return cls(key) if key is not None else None
+
+    def issue(self, proof: "IsolationProof") -> "IsolationProof":
+        """Return a copy of *proof* with the issuer id, jti and MAC.
+
+        IsolationProof is frozen, so the signed proof is a new object;
+        callers must use the return value.
+        """
+        return replace(
+            proof,
+            proof_issuer=self.issuer,
+            proof_jti=uuid.uuid4().hex,
+            proof_mac=compute_proof_mac(self._key, proof),
+        )
+
 
 @dataclass(frozen=True)
 class IsolationProofVerifier:
@@ -351,6 +517,139 @@ class IsolationProofVerifier:
         }
 
 
+def verify_production_approval(
+    *,
+    approval: Optional[ProductionApproval],
+    resource_id: str,
+    operation_id: Optional[str] = None,
+    scope: Optional[Any] = None,
+    plan_digest: Optional[str] = None,
+    authorization_store: Any = None,
+) -> Tuple[bool, str]:
+    """Verify a ProductionApproval against a real authorization grant.
+
+    A ProductionApproval is only a reference; the grant is the
+    authority. This checks that the grant exists in the store, is still
+    valid (not revoked/indeterminate/expired/spent), is bound to this
+    target, operation, scope and plan, and was approved by someone other
+    than the requester. A caller-constructed approval with a random
+    grant id, a grant for another target/operation/scope/plan, or a
+    grant without the authorization store is refused (REV-007-F14).
+    """
+    if approval is None:
+        return False, "a production write requires a production approval (ADR-020)"
+    if not approval.grant_id:
+        return (
+            False,
+            "the production approval does not reference an authorization grant",
+        )
+    if authorization_store is None:
+        return False, (
+            f"the production approval references grant {approval.grant_id!r}, "
+            "but no authorization store is available to verify it; refusing"
+        )
+
+    loader = getattr(authorization_store, "load_grant", None)
+    if loader is None:
+        inner = getattr(authorization_store, "_store", None)
+        loader = getattr(inner, "load_grant", None) or getattr(
+            authorization_store, "get_grant", None
+        )
+    if loader is None:
+        return False, "the authorization store does not expose grant lookup; refusing"
+    try:
+        grant = loader(approval.grant_id)
+    except Exception as exc:
+        return False, (
+            f"the authorization store could not load grant {approval.grant_id!r}: {exc}"
+        )
+    if grant is None:
+        return (
+            False,
+            f"no authorization grant {approval.grant_id!r} exists in the store",
+        )
+
+    state = str(
+        getattr(getattr(grant, "state", None), "value", getattr(grant, "state", None))
+    ).lower()
+    if state not in ("issued", "executing", "reserved"):
+        return False, (
+            f"grant {approval.grant_id!r} is in state {state!r}, "
+            "not valid for this write"
+        )
+
+    target_id = getattr(grant, "target_id", None)
+    if target_id != resource_id:
+        return False, (
+            f"grant {approval.grant_id!r} is about target {target_id!r}, "
+            f"not {resource_id!r}"
+        )
+    if (
+        operation_id is not None
+        and getattr(grant, "operation_id", None) != operation_id
+    ):
+        return False, f"grant {approval.grant_id!r} is bound to another operation"
+    allowed_scope = list(getattr(grant, "allowed_scope", None) or [])
+    if scope is not None:
+        missing = [s for s in scope if s not in allowed_scope]
+        if missing:
+            return (
+                False,
+                f"grant {approval.grant_id!r} does not cover scope {missing!r}",
+            )
+    if plan_digest is not None and getattr(grant, "plan_digest", None) != plan_digest:
+        return False, f"grant {approval.grant_id!r} is bound to a different plan"
+
+    approver = getattr(grant, "approver", None)
+    if approver is None:
+        return False, f"grant {approval.grant_id!r} has no approver"
+    approver_id = getattr(approver, "principal_id", str(approver))
+    if approval.approved_by and approval.approved_by != approver_id:
+        return False, (
+            f"production approval approved_by {approval.approved_by!r} "
+            f"does not match the grant approver {approver_id!r}"
+        )
+
+    request_id = getattr(grant, "request_id", None)
+    if request_id is not None:
+        request_loader = getattr(authorization_store, "load_request", None)
+        if request_loader is None:
+            inner = getattr(authorization_store, "_store", None)
+            request_loader = getattr(inner, "load_request", None) or getattr(
+                authorization_store, "get_request", None
+            )
+        if request_loader is not None:
+            try:
+                request = request_loader(request_id)
+            except Exception:
+                request = None
+            if request is None:
+                return False, (
+                    f"grant {approval.grant_id!r} has no authorization request "
+                    "in the store; refusing"
+                )
+            requester = getattr(request, "requester", None)
+            requester_id = (
+                getattr(requester, "principal_id", None)
+                if requester is not None
+                else None
+            )
+            if requester_id is not None and requester_id == approver_id:
+                return False, (
+                    f"grant {approval.grant_id!r} was approved by its own requester"
+                )
+
+    if getattr(grant, "is_expired", False):
+        return False, f"grant {approval.grant_id!r} is expired"
+    if getattr(grant, "is_spent", False):
+        return False, f"grant {approval.grant_id!r} is spent"
+
+    return True, (
+        f"grant {approval.grant_id!r} is valid for resource {resource_id!r} "
+        f"(approved by {approver_id})"
+    )
+
+
 def verify_isolation_proof(
     *,
     proof: Optional[IsolationProof],
@@ -358,6 +657,11 @@ def verify_isolation_proof(
     resource_id: str,
     production_approval: Optional[ProductionApproval] = None,
     now: Optional[float] = None,
+    proof_key: Optional[bytes] = None,
+    authorization_store: Any = None,
+    operation_id: Optional[str] = None,
+    scope: Optional[Any] = None,
+    plan_digest: Optional[str] = None,
 ) -> IsolationProofVerifier:
     """Verify an isolation proof against the provider and resource.
 
@@ -375,7 +679,11 @@ def verify_isolation_proof(
     5. The proof must say the resource is isolated.
     6. A production resource needs a
        :class:`ProductionApproval` that references a grant, and the
-       approval's resource id must match.
+       approval must be backed by a valid grant in the authorization
+       store -- unexpired, unspent, bound to this target/operation/
+       scope/plan, and approved by someone other than the requester.
+       Without the store or with a mismatched grant it is refused
+       (REV-007-F14).
 
     Args:
         proof: the proof the provider returned.
@@ -383,6 +691,12 @@ def verify_isolation_proof(
         resource_id: the resource the write is about.
         production_approval: the production exception, if any.
         now: the current time, for the expiry check.
+        proof_key: the issuer key to verify the MAC with, when configured.
+        authorization_store: the store holding the grant/requests. It is
+            required to verify a production approval; omitting it fails
+            closed.
+        operation_id/scope/plan_digest: the operation the write is for;
+            the grant must be bound to them.
 
     Returns:
         The verdict. It is a refusal unless the proof holds.
@@ -398,6 +712,20 @@ def verify_isolation_proof(
             provider_id=provider_id,
             resource_id=resource_id,
         )
+
+    # F03: when a key is configured, the MAC is checked before any
+    # semantic check. An unsigned, modified or foreign-key proof is
+    # refused here, before the guard can read its fields.
+    if proof_key is not None:
+        mac_ok, mac_reason = verify_proof_mac(proof, proof_key)
+        if not mac_ok:
+            return IsolationProofVerifier(
+                allowed=False,
+                state=IsolationProofState.NOT_VERIFIABLE,
+                reason=f"the isolation proof is rejected: {mac_reason}",
+                provider_id=provider_id,
+                resource_id=resource_id,
+            )
 
     if proof.provider_id != provider_id:
         return IsolationProofVerifier(
@@ -427,9 +755,7 @@ def verify_isolation_proof(
         return IsolationProofVerifier(
             allowed=False,
             state=IsolationProofState.EXPIRED,
-            reason=(
-                f"the isolation proof for resource {resource_id!r} expired"
-            ),
+            reason=(f"the isolation proof for resource {resource_id!r} expired"),
             provider_id=provider_id,
             resource_id=resource_id,
         )
@@ -462,9 +788,24 @@ def verify_isolation_proof(
                 allowed=False,
                 state=IsolationProofState.PRODUCTION,
                 reason=(
-                    "the production approval does not reference an "
-                    "authorization grant"
+                    "the production approval does not reference an authorization grant"
                 ),
+                provider_id=provider_id,
+                resource_id=resource_id,
+            )
+        approved, approval_reason = verify_production_approval(
+            approval=production_approval,
+            resource_id=resource_id,
+            operation_id=operation_id,
+            scope=scope,
+            plan_digest=plan_digest,
+            authorization_store=authorization_store,
+        )
+        if not approved:
+            return IsolationProofVerifier(
+                allowed=False,
+                state=IsolationProofState.PRODUCTION,
+                reason=approval_reason,
                 provider_id=provider_id,
                 resource_id=resource_id,
             )
@@ -495,9 +836,7 @@ def verify_isolation_proof(
     return IsolationProofVerifier(
         allowed=True,
         state=IsolationProofState.PROVEN,
-        reason=(
-            f"resource {resource_id!r} is isolated by {proof.boundary.value}"
-        ),
+        reason=(f"resource {resource_id!r} is isolated by {proof.boundary.value}"),
         provider_id=provider_id,
         resource_id=resource_id,
     )
@@ -510,21 +849,34 @@ def decide_isolation(
     resource_id: str,
     production_approval: Optional[ProductionApproval] = None,
     now: Optional[float] = None,
+    proof_key: Optional[bytes] = None,
+    authorization_store: Any = None,
+    operation_id: Optional[str] = None,
+    scope: Optional[Any] = None,
+    plan_digest: Optional[str] = None,
 ) -> IsolationDecision:
     """Decide whether a write to *resource_id* may proceed.
 
     The rules, in order:
 
     1. There must be a proof. No proof means no write.
-    2. The proof must be about this provider and this resource.
-    3. The proof must not have expired.
-    4. The proof must say the resource is isolated.
-    5. A production resource needs a
-       :class:`ProductionApproval` that references a grant. Without
-       one, it is refused.
+    2. When a key is configured (proof_key is not None), the proof must
+       carry a valid MAC for it: an unsigned, modified or foreign-key
+       proof is refused before its fields are read (F03). The integration
+       passes the configured key so the E2E gate cannot accept an
+       unsigned proof; callers that pass no key get the semantic rules
+       only (development/unit use).
+    3. The proof must be about this provider and this resource.
+    4. The proof must not have expired.
+    5. The proof must say the resource is isolated.
+    6. A production resource needs a
+       :class:`ProductionApproval` backed by a valid grant in the
+       authorization store, bound to this target/operation/scope/plan
+       and approved by someone other than the requester. Without the
+       store or with a mismatched grant it is refused (REV-007-F14).
 
     A proof that says the resource is production is refused unless the
-    approval holds -- and the approval's resource id must match.
+    approval holds -- and the approval's grant must be valid and bound.
 
     Args:
         proof: the proof the provider returned.
@@ -532,6 +884,11 @@ def decide_isolation(
         resource_id: the resource that will be written to.
         production_approval: the production exception, if any.
         now: the current time, for the expiry check.
+        proof_key: the issuer key to verify the MAC with, when configured.
+        authorization_store: the store holding the grant/requests; required
+            to verify a production approval (fail closed when omitted).
+        operation_id/scope/plan_digest: the operation the write is for;
+            the grant must be bound to them.
 
     Returns:
         The decision. It is a refusal unless the proof holds.
@@ -545,6 +902,16 @@ def decide_isolation(
                 "a write to an unproven target is refused (ADR-020)"
             ),
         )
+
+    if proof_key is not None:
+        mac_ok, mac_reason = verify_proof_mac(proof, proof_key)
+        if not mac_ok:
+            return IsolationDecision(
+                allowed=False,
+                state=IsolationProofState.NOT_VERIFIABLE,
+                reason=f"the isolation proof is rejected: {mac_reason}",
+                proof=proof,
+            )
 
     if proof.provider_id != provider_id:
         return IsolationDecision(
@@ -572,9 +939,7 @@ def decide_isolation(
         return IsolationDecision(
             allowed=False,
             state=IsolationProofState.EXPIRED,
-            reason=(
-                f"the isolation proof for resource {resource_id!r} expired"
-            ),
+            reason=(f"the isolation proof for resource {resource_id!r} expired"),
             proof=proof,
         )
 
@@ -604,9 +969,23 @@ def decide_isolation(
                 allowed=False,
                 state=IsolationProofState.PRODUCTION,
                 reason=(
-                    "the production approval does not reference an "
-                    "authorization grant"
+                    "the production approval does not reference an authorization grant"
                 ),
+                proof=proof,
+            )
+        approved, approval_reason = verify_production_approval(
+            approval=production_approval,
+            resource_id=resource_id,
+            operation_id=operation_id,
+            scope=scope,
+            plan_digest=plan_digest,
+            authorization_store=authorization_store,
+        )
+        if not approved:
+            return IsolationDecision(
+                allowed=False,
+                state=IsolationProofState.PRODUCTION,
+                reason=approval_reason,
                 proof=proof,
             )
         return IsolationDecision(
@@ -634,9 +1013,7 @@ def decide_isolation(
     return IsolationDecision(
         allowed=True,
         state=IsolationProofState.PROVEN,
-        reason=(
-            f"resource {resource_id!r} is isolated by {proof.boundary.value}"
-        ),
+        reason=(f"resource {resource_id!r} is isolated by {proof.boundary.value}"),
         proof=proof,
     )
 

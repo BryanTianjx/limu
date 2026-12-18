@@ -20,8 +20,10 @@ The four storage scopes required by SAD-001 §H are represented by
 They must be separated. Evidence must never live in the temporary scope
 (NEG-036): a cleanup of the scratch directory would delete the proof.
 """
+
 from __future__ import annotations
 
+import errno
 import os
 import tempfile
 from dataclasses import dataclass
@@ -87,7 +89,9 @@ def default_layout(project_root: Optional[Path] = None) -> StorageLayout:
     loudly later, not be silently replaced at layout time.
     """
     project = Path(project_root or Path.cwd())
-    user = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "memassure"
+    user = (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "memassure"
+    )
     system = Path("/var/lib/memassure")
     temp = Path(tempfile.gettempdir()) / "memassure"
     return StorageLayout(
@@ -128,18 +132,39 @@ class EvidenceStorePort(Protocol):
         ...
 
 
+def fsync_directory(path: Path) -> None:
+    """Fsync a directory so a rename is durable.
+
+    Some platforms/filesystems cannot fsync a directory (Windows, some
+    network mounts); those errors are skipped, everything else
+    propagates.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        if exc.errno in (errno.EINVAL, errno.EPERM, errno.EACCES):
+            return
+        raise
+    finally:
+        os.close(fd)
+
+
 def ensure_secure_dir(path: Path, mode: int = 0o700) -> Path:
     """Create *path* (and parents) and force *mode* on it.
 
     The mode is applied even when the directory already existed: a
     directory created earlier with a wider mode must not keep exposing
     the names of the files inside it.
+
+    A chmod failure is raised: a directory that could not be tightened
+    must not be used (REV-007-F07).
     """
     path.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path, mode)
-    except OSError:
-        pass
+    os.chmod(path, mode)
     return path
 
 
@@ -152,12 +177,25 @@ def atomic_write_text(path: Path, text: str, mode: int = 0o600) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
+        # Write + flush + fsync the temp file before the rename so a
+        # crash cannot leave a renamed-but-empty or partial record
+        # (REV-007-F07).
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
-            os.chmod(tmp, mode)
-        except OSError:
-            pass
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(text)
+            handle.flush()
+            # The temp file is created 0600, so there is no window in
+            # which a wider mode is visible before the chmod/rename
+            # (AUD-002 F15 / REV-007-F07).
+            os.fsync(handle.fileno())
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
+        fsync_directory(path.parent)
     finally:
         if tmp.exists():
             try:

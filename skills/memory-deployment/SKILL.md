@@ -32,17 +32,21 @@ approved plan.
      --operation-type provider.deploy \
      --target basic \
      --scope deployment.apply \
-     --requested-by agent \
      --output json
    ```
 
    Note the `request_id`.
 
 3. Have a **trusted approver** approve it. An agent may not approve its
-   own request:
+   own request. The approver must be a ``TRUSTED_SESSION`` principal
+   (interactive TTY with
+   ``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``) and must
+   use the confirmation produced by ``auth confirm`` (not the challenge):
 
    ```bash
-   memassure auth approve --request-id <request_id> --approved-by local-admin
+   export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
+   memassure auth confirm --request-id <request_id>
+   memassure auth approve --request-id <request_id> --confirmation <confirmation>
    ```
 
    Note the `grant_id`.

@@ -40,6 +40,7 @@ check must not burn a grant.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import weakref
 from enum import Enum
 from types import MappingProxyType
 from typing import (
@@ -62,6 +63,7 @@ from memassure.core.contracts.isolation import (
     ISOLATION_DECISION_KEY,
     ISOLATION_PROOF_KEY,
     IsolationProof,
+    load_isolation_proof_key,
     verify_isolation_proof,
 )
 from memassure.core.contracts.operation import plan_digest
@@ -548,6 +550,7 @@ def isolation_guard(
     *,
     require_isolated: bool = True,
     provider_id: str = "",
+    authorization_store: Any = None,
 ) -> Guard:
     """The guard that checks the target is a verified isolated target.
 
@@ -564,7 +567,11 @@ def isolation_guard(
     * the proof must be about the resource that is being written to;
     * the proof must not have expired;
     * the proof must actually say the resource is isolated;
-    * a production resource needs a trusted production approval.
+    * a production resource needs a ProductionApproval that is backed by
+      a valid, unexpired, unspent grant in the authorization store,
+      bound to this target/operation/scope/plan and approved by someone
+      other than the requester. Without the store or with a mismatched
+      grant, the production write is refused (REV-007-F14).
 
     The caller may still supply the proof -- it comes from the
     provider, and the provider is the only thing that knows whether a
@@ -590,9 +597,7 @@ def isolation_guard(
         proof = context.metadata.get(ISOLATION_PROOF_KEY)
         if proof is None:
             # No proof at all. An isolated-test mode must have one.
-            if require_isolated and (
-                context.mode == ExecutionMode.ISOLATED_TEST.value
-            ):
+            if require_isolated and (context.mode == ExecutionMode.ISOLATED_TEST.value):
                 return GuardVerdict.DENY
             return GuardVerdict.ALLOW
 
@@ -604,13 +609,25 @@ def isolation_guard(
         # ``require_isolated`` flag decides whether a proof is
         # mandatory; it never decides whether a supplied proof is
         # believed.
+        try:
+            proof_key = load_isolation_proof_key()
+        except ValueError as exc:
+            # A malformed key is a configuration fault: refuse rather
+            # than fail open (F03).
+            context.guard_reasons["isolation"] = (
+                f"isolation proof key is not usable: {exc}"
+            )
+            return GuardVerdict.DENY
         verdict = verify_isolation_proof(
             proof=proof,
             provider_id=provider_id or proof.provider_id,
             resource_id=context.target,
-            production_approval=context.metadata.get(
-                "production_approval"
-            ),
+            production_approval=context.metadata.get("production_approval"),
+            proof_key=proof_key,
+            authorization_store=authorization_store,
+            operation_id=context.operation_id,
+            scope=context.scope,
+            plan_digest=plan_digest(context.plan),
         )
         # The verified verdict is what the audit records. The caller
         # cannot set it: it is overwritten here with the verdict the
@@ -694,6 +711,16 @@ def idempotency_guard() -> Guard:
     return guard
 
 
+#: Canonical pipelines, keyed by authorization and build options, so
+#: that the pipeline an Executor trusts is the same object the caller
+#: built (REV-007-F01). A look-alike built separately is a different
+#: object and is refused; tampering with the canonical pipeline's guards
+#: also changes the identity and is refused.
+_CANONICAL_PIPELINES: "weakref.WeakKeyDictionary[Any, Dict[tuple, GuardPipeline]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
 def build_default_pipeline(
     *,
     authorization: AuthorizationPort,
@@ -704,7 +731,7 @@ def build_default_pipeline(
     """Build the pipeline with the built-in guards.
 
     Args:
-        authorization: the port that claims the grants.
+        authorization: the authorization port that claims the grants.
         allowed_targets: the targets that may be acted on. ``None``
             means "no target restriction".
         require_isolated: whether the isolation proof is required.
@@ -714,21 +741,57 @@ def build_default_pipeline(
             used (REV-006-P0-003).
 
     Returns:
-        The pipeline.
+        The pipeline. Repeated builds for the same authorization and
+        options return the same object, so the Executor's trust check
+        compares identity rather than re-creating guards.
     """
-    return GuardPipeline(
+    key = (allowed_targets, require_isolated, provider_id)
+    per_authorization = _CANONICAL_PIPELINES.get(authorization)
+    if per_authorization is None:
+        per_authorization = {}
+        _CANONICAL_PIPELINES[authorization] = per_authorization
+    cached = per_authorization.get(key)
+    if cached is not None:
+        return cached
+    pipeline = GuardPipeline(
         guards={
             "principal": principal_guard(),
             "target": target_guard(allowed_targets=allowed_targets),
             "isolation": isolation_guard(
                 require_isolated=require_isolated,
                 provider_id=provider_id,
+                authorization_store=(
+                    getattr(authorization, "_store", None)
+                    or getattr(authorization, "store", None)
+                    or authorization
+                ),
             ),
             "scope": scope_guard(),
             "grant": grant_guard(authorization),
             "idempotency": idempotency_guard(),
         }
     )
+    per_authorization[key] = pipeline
+    return pipeline
+
+
+def is_canonical_pipeline(
+    authorization: AuthorizationPort, candidate: GuardPipeline
+) -> bool:
+    """Whether *candidate* is a pipeline built by :func:`build_default_pipeline`
+    for *authorization*.
+
+    The check is membership in the per-authorization canonical set, so a
+    look-alike with the same guard names but different implementations,
+    or a pipeline built for a different authorization, is refused. Build
+    options (allowed targets, isolation requirement, provider) do not
+    make a pipeline untrusted: they are configuration of the canonical
+    guards, not a replacement of them.
+    """
+    per_authorization = _CANONICAL_PIPELINES.get(authorization)
+    if per_authorization is None:
+        return False
+    return any(candidate is pipeline for pipeline in per_authorization.values())
 
 
 __all__ = [

@@ -18,13 +18,22 @@ The wiring it performs:
 * builds the provider adapter and the provider operations,
 * registers the agent hosts.
 """
+
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from memassure.core.application import UseCaseContext
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.store import AuthorizationStore
+from memassure.core.authorization import (
+    AuthorizationService,
+    AuthorizationStore,
+    FileApprovalProvider,
+    PrincipalRole,
+    TrustedIdentityProvider,
+    resolve_approver_principal,
+    resolve_client_principal,
+    resolve_local_principal,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
 
@@ -33,6 +42,7 @@ def build_authorization_service(
     *,
     store_path: Optional[Any] = None,
     channel: str = "cli",
+    event_store: Optional[Any] = None,
 ) -> AuthorizationService:
     """Build the authorization service.
 
@@ -57,13 +67,13 @@ def build_authorization_service(
     the approval provider's key -- a 0600 file, not an environment
     variable. A process that merely inherited the environment cannot
     produce it.
-    """
-    from memassure.core.authorization.approval import FileApprovalProvider
-    from memassure.core.authorization.identity import (
-        PrincipalRole,
-        resolve_client_principal,
-    )
 
+    REV-007-F08: the authorization lifecycle events (requested,
+    granted, denied, revoked, claimed, consumed, indeterminate) go to
+    *event_store*, defaulting to the persistent JSONL audit log. Without
+    an event source the service silently drops them, so the default
+    composition must never build the service without one.
+    """
     provider = FileApprovalProvider()
 
     def approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
@@ -73,14 +83,13 @@ def build_authorization_service(
         the confirmation can be checked against *this* request's
         challenge. A confirmation the caller supplied directly is
         used; otherwise the environment is consulted.
-        """
-        from memassure.core.authorization.approval import (
-            resolve_approver_principal,
-        )
-        from memassure.core.authorization.identity import (
-            resolve_local_principal,
-        )
 
+        The approver must be TRUSTED_SESSION: an interactive TTY with
+        the operator's human-presence marker
+        (``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``).
+        A non-interactive/agent session is not allowed to approve
+        (REV-003-P0-001, ADR-019).
+        """
         if request is None:
             request = _pending_request()
         return resolve_approver_principal(
@@ -88,7 +97,7 @@ def build_authorization_service(
             provider=provider,
             confirmation=confirmation,
             principal=resolve_local_principal(
-                roles=[PrincipalRole.APPROVER], require_interactive=False
+                roles=[PrincipalRole.APPROVER], require_interactive=True
             ),
         )
 
@@ -97,6 +106,7 @@ def build_authorization_service(
         identity_resolver=lambda: resolve_client_principal(channel),
         approver_resolver=approver_resolver,
         approval_provider=provider,
+        event_store=event_store if event_store is not None else build_event_store(),
     )
 
 
@@ -110,15 +120,11 @@ def _pending_request() -> Any:
     import os
 
     request_id = os.environ.get("MEMASSURE_PENDING_REQUEST_ID", "")
-    from memassure.core.authorization.store import AuthorizationStore
-
     store = AuthorizationStore()
     for request in store.list_requests():
         if request.request_id == request_id:
             return request
-    raise RuntimeError(
-        f"the request being approved was not found: {request_id!r}"
-    )
+    raise RuntimeError(f"the request being approved was not found: {request_id!r}")
 
 
 def build_evidence_store(directory: Optional[Any] = None) -> EvidenceStore:
@@ -154,7 +160,7 @@ def build_executor(
     """
     from memassure.core.execution.guards import build_default_pipeline
 
-    authorization = authorization or build_authorization_service()
+    authorization = authorization or build_authorization_service(event_store=events)
     pipeline = build_default_pipeline(
         authorization=authorization,
         provider_id=provider_id,
@@ -222,9 +228,6 @@ def build_context(
     # for every entry point and cannot be chosen by a caller
     # (MEMASSURE-AUD-002 F01). It is the *client* principal: identified,
     # and never trusted to approve.
-    from memassure.core.authorization.identity import resolve_client_principal
-    from memassure.core.authorization.provider import TrustedIdentityProvider
-
     return UseCaseContext(
         executor=executor,
         provider_factory=provider_factory,
