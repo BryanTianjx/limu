@@ -15,7 +15,6 @@ detectable across processes (NEG-008).
 from __future__ import annotations
 
 import json
-import os
 from contextlib import contextmanager
 from pathlib import Path
 import uuid
@@ -172,6 +171,17 @@ class AuthorizationStore:
             )
         version = data.get("version")
         if version is not None and version != STORE_SCHEMA_VERSION:
+            if version == "1.0":
+                # In-place 1.0 -> 1.1 migration: preserve every request,
+                # grant and claim, bump every stored grant to version 1
+                # (the first versioned state), and persist under the new
+                # schema. The original file is backed up before being
+                # overwritten (REV-008-F05).
+                self._migrate_10_to_11(data, raw)
+                data["version"] = STORE_SCHEMA_VERSION
+                for grant_entry in data.get("grants", []):
+                    grant_entry.setdefault("version", 1)
+                return data
             raise SchemaMismatchError(
                 f"the authorization store at {self.path} declares schema "
                 f"version {version!r}, but this code expects "
@@ -194,13 +204,20 @@ class AuthorizationStore:
         claim/approve/revoke/resolve) must use this so that two processes
         cannot interleave read-modify-write cycles and resurrect a grant
         that another process has already reserved or consumed.
+
+        The store is only persisted when the block completes normally; if
+        the block raises, the in-memory changes are discarded and the
+        on-disk file is left untouched.
         """
         with file_lock(self.lock_path):
             data = self._load()
+            committed = False
             try:
                 yield data
+                committed = True
             finally:
-                self._save(data)
+                if committed:
+                    self._save(data)
 
     def _save(self, data: Dict[str, Any]) -> None:
         """Write the store atomically at 0600."""
@@ -208,6 +225,26 @@ class AuthorizationStore:
 
         payload = json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n"
         atomic_write_text(self.path, payload, mode=0o600)
+
+    def _migrate_10_to_11(self, data: Dict[str, Any], raw: str) -> None:
+        """Back up a 1.0 store file before it is overwritten by the 1.1 schema.
+
+        The backup keeps the original bytes next to the store with a
+        ``.bak-<utc-timestamp>`` suffix so the operator can inspect or
+        restore it if the migration ever needs to be rolled back.
+        """
+        import time as _time
+        import shutil
+
+        backup_path = self.path.with_name(
+            f"{self.path.name}.bak-{_time.strftime('%Y%m%dT%H%M%SZ', _time.gmtime())}"
+        )
+        # Write the original raw bytes to the backup file at 0600.
+        backup_path.write_bytes(raw.encode("utf-8"))
+        try:
+            backup_path.chmod(0o600)
+        except OSError:
+            pass
 
     # ── requests ─────────────────────────────────────────────────────────
     def save_request(self, request: AuthorizationRequest) -> None:
@@ -243,7 +280,14 @@ class AuthorizationStore:
         in-memory :attr:`AuthorizationGrant.version` matches the stored
         version (compare-and-swap); otherwise the save is refused so that
         a stale in-memory grant cannot resurrect an older state
-        (REV-008-F01 / REV-008-F04).
+        (REV-008-F01).
+
+        The version check is unconditional: a stored version of ``0`` is
+        still a version that must match. A grant whose in-memory version
+        is ``0`` can only overwrite a stored grant whose version is also
+        ``0``; once a grant has been saved at least once, its stored
+        version is ``>=1`` and a stale in-memory copy can no longer
+        resurrect it.
         """
         with self._transaction() as data:
             existing_idx = None
@@ -255,7 +299,11 @@ class AuthorizationStore:
             if existing_idx is not None:
                 existing = data["grants"][existing_idx]
                 stored_version = int(existing.get("version", 0) or 0)
-                if grant.version and grant.version != stored_version:
+                # Unconditional CAS: version=0 is a real version, not a
+                # skip flag. A stale in-memory grant (version=0) cannot
+                # overwrite a stored grant whose version has been bumped
+                # by a concurrent claim/complete/revoke/etc.
+                if grant.version != stored_version:
                     raise AuthorizationStoreError(
                         f"grant {grant.grant_id} is at stored version "
                         f"{stored_version}, but the in-memory grant carries "
@@ -335,6 +383,24 @@ class AuthorizationStore:
                 return grant, False
 
             request["state"] = GrantState.APPROVED.value
+            existing_idx = None
+            for i, entry in enumerate(data.get("grants", [])):
+                if entry.get("grant_id") == grant.grant_id:
+                    existing_idx = i
+                    break
+            if existing_idx is not None:
+                existing = data["grants"][existing_idx]
+                stored_version = int(existing.get("version", 0) or 0)
+                if grant.version != stored_version:
+                    raise AuthorizationStoreError(
+                        f"grant {grant.grant_id} is at stored version "
+                        f"{stored_version}, but the in-memory grant carries "
+                        f"version {grant.version}; refusing to overwrite a "
+                        f"newer state (CAS failed)"
+                    )
+                grant.version = stored_version + 1
+            else:
+                grant.version = 1
             data["grants"] = [
                 entry
                 for entry in data.get("grants", [])
@@ -437,6 +503,10 @@ class AuthorizationStore:
                 # the former, so a retried grant is not mistaken for a
                 # spent one (REV-003-P1-001).
                 entry["attempts"] = int(entry.get("attempts", 0) or 0) + 1
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS when it tries
+                # to save (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 claims.append(claim.to_dict())
                 self._save(data)
                 return claim
@@ -491,6 +561,9 @@ class AuthorizationStore:
                 # claim record remains the audit anchor.
                 entry.pop("claim_id", None)
                 entry.pop("idempotency_key", None)
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 changed = True
             if not changed:
                 return False
@@ -553,6 +626,9 @@ class AuthorizationStore:
             grant.pop("claim_id", None)
             # The claim is no longer held, so the grant is not bound to it.
             grant.pop("idempotency_key", None)
+            # Bump the on-disk version so that any concurrent stale
+            # in-memory copy of this grant fails CAS (REV-008-F01).
+            grant["version"] = int(grant.get("version", 0) or 0) + 1
             claim["completed"] = True
             claim["outcome"] = "released"
             claim["released"] = True
@@ -611,6 +687,9 @@ class AuthorizationStore:
                     "the claim lease expired while the grant was held; "
                     "the side effect may or may not have happened"
                 )
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 self._save(data)
                 return True
             return False
@@ -639,6 +718,9 @@ class AuthorizationStore:
                 entry["revoked_at"] = _now_iso()
                 entry["revoked_by"] = by
                 entry["revoke_reason"] = reason
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 self._save(data)
                 return True
             return False
@@ -664,6 +746,9 @@ class AuthorizationStore:
                 entry["executing_at"] = _now_iso()
                 if reason:
                     entry["execution_reason"] = reason
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 self._save(data)
                 return True
             return False
@@ -687,6 +772,9 @@ class AuthorizationStore:
                     return False
                 entry["indeterminate_at"] = _now_iso()
                 entry["indeterminate_reason"] = reason
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 self._save(data)
                 return True
             return False
@@ -750,6 +838,9 @@ class AuthorizationStore:
                 entry.pop("claim_id", None)
                 entry.pop("idempotency_key", None)
                 entry["completed_at"] = _now_iso()
+                # Bump the on-disk version so that any concurrent stale
+                # in-memory copy of this grant fails CAS (REV-008-F01).
+                entry["version"] = int(entry.get("version", 0) or 0) + 1
                 entry["resolution"] = {
                     "side_effect_happened": bool(side_effect_happened),
                     "verified_by": verifier.principal_id,

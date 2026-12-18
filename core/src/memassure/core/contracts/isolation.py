@@ -445,6 +445,27 @@ def compute_proof_mac(key: bytes, proof: "IsolationProof") -> str:
 TRUSTED_PROOF_ISSUERS = frozenset({PROOF_ISSUER_DEFAULT})
 
 
+class DeploymentMode(str, Enum):
+    """Whether the deployment is production or basic/development.
+
+    This is distinct from :class:`memassure.core.domain.operation.ExecutionMode`,
+    which describes *what* the current operation is doing (read-only,
+    plan, apply, isolated test). Deployment mode describes *where* the
+    code is running and therefore which security constraints apply.
+    It must come from a trusted composition root (environment,
+    deployment config), never from caller-supplied metadata.
+    """
+
+    BASIC = "basic"
+    """Development / basic deployment: unsigned proofs are tolerated
+    for local testing, but production resources still require approval."""
+
+    PRODUCTION = "production"
+    """Production deployment: isolation proofs must carry a valid MAC
+    under a configured key, issued by a trusted issuer. Unsigned or
+    foreign-key proofs are refused before their fields are read."""
+
+
 def verify_proof_mac(proof: "IsolationProof", key: bytes) -> Tuple[bool, str]:
     """Whether *proof* carries a valid MAC under *key*.
 
@@ -689,7 +710,7 @@ def verify_isolation_proof(
     operation_id: Optional[str] = None,
     scope: Optional[Any] = None,
     plan_digest: Optional[str] = None,
-    mode: str = "basic",
+    deployment_mode: DeploymentMode = DeploymentMode.BASIC,
 ) -> IsolationProofVerifier:
     """Verify an isolation proof against the provider and resource.
 
@@ -701,9 +722,11 @@ def verify_isolation_proof(
     The checks, in order:
 
     1. There must be a proof. No proof means no write.
-    2. In *production* mode a proof key must be configured and the proof
-       must carry a valid MAC under it; an unsigned or foreign-key proof
-       is refused before its fields are read (REV-008-F03).
+    2. In *production* deployment mode a proof key must be configured and
+       the proof must carry a valid MAC under it; an unsigned or
+       foreign-key proof is refused before its fields are read
+       (REV-008-F03). Deployment mode comes from a trusted composition
+       root, not from caller-supplied metadata.
     3. The proof must be about this provider.
     4. The proof must be about this resource.
     5. The proof must not have expired.
@@ -728,19 +751,19 @@ def verify_isolation_proof(
             closed.
         operation_id/scope/plan_digest: the operation the write is for;
             the grant must be bound to them.
-        mode: ``"basic"`` (development) or ``"production"``. In
-            production mode a proof key is mandatory and unsigned proofs
-            are refused.
+        deployment_mode: whether this is a production or basic
+            deployment. In production mode a proof key is mandatory and
+            unsigned proofs are refused.
 
     Returns:
         The verdict. It is a refusal unless the proof holds.
     """
-    if mode == "production" and proof_key is None:
+    if deployment_mode == DeploymentMode.PRODUCTION and proof_key is None:
         return IsolationProofVerifier(
             allowed=False,
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
-                "production mode requires a configured isolation proof key "
+                "production deployment requires a configured isolation proof key "
                 "(MEMASSURE_ISOLATION_PROOF_KEY or "
                 "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
                 "an unkeyed proof"
@@ -774,14 +797,14 @@ def verify_isolation_proof(
                 provider_id=provider_id,
                 resource_id=resource_id,
             )
-    elif mode == "production":
-        # Production mode with a key configured but the proof unsigned:
-        # the adapter should not have issued it, so refuse.
+    elif deployment_mode == DeploymentMode.PRODUCTION:
+        # Production deployment with a key configured but the proof
+        # unsigned: the adapter should not have issued it, so refuse.
         return IsolationProofVerifier(
             allowed=False,
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
-                "production mode requires a signed isolation proof; the "
+                "production deployment requires a signed isolation proof; the "
                 "proof produced by the provider is unsigned"
             ),
             provider_id=provider_id,
@@ -915,19 +938,19 @@ def decide_isolation(
     operation_id: Optional[str] = None,
     scope: Optional[Any] = None,
     plan_digest: Optional[str] = None,
-    mode: str = "basic",
+    deployment_mode: DeploymentMode = DeploymentMode.BASIC,
 ) -> IsolationDecision:
     """Decide whether a write to *resource_id* may proceed.
 
     The rules, in order:
 
     1. There must be a proof. No proof means no write.
-    2. In *production* mode a proof key must be configured and the proof
-       must carry a valid MAC under it; an unsigned or foreign-key proof
-       is refused before its fields are read (REV-008-F03). The
-       integration passes the configured key so the E2E gate cannot
-       accept an unsigned proof; callers that pass no key get the
-       semantic rules only (development/unit use).
+    2. In *production* deployment mode a proof key must be configured and
+       the proof must carry a valid MAC under it; an unsigned or
+       foreign-key proof is refused before its fields are read
+       (REV-008-F03). The integration passes the configured key so the
+       E2E gate cannot accept an unsigned proof; callers that pass no key
+       get the semantic rules only (basic/unit use).
     3. The proof must be about this provider and this resource.
     4. The proof must not have expired.
     5. The proof must say the resource is isolated.
@@ -951,19 +974,19 @@ def decide_isolation(
             to verify a production approval (fail closed when omitted).
         operation_id/scope/plan_digest: the operation the write is for;
             the grant must be bound to them.
-        mode: ``"basic"`` (development) or ``"production"``. In
-            production mode a proof key is mandatory and unsigned proofs
-            are refused.
+        deployment_mode: whether this is a production or basic
+            deployment. In production mode a proof key is mandatory and
+            unsigned proofs are refused.
 
     Returns:
         The decision. It is a refusal unless the proof holds.
     """
-    if mode == "production" and proof_key is None:
+    if deployment_mode == DeploymentMode.PRODUCTION and proof_key is None:
         return IsolationDecision(
             allowed=False,
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
-                "production mode requires a configured isolation proof key "
+                "production deployment requires a configured isolation proof key "
                 "(MEMASSURE_ISOLATION_PROOF_KEY or "
                 "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
                 "an unkeyed proof"
@@ -989,12 +1012,12 @@ def decide_isolation(
                 reason=f"the isolation proof is rejected: {mac_reason}",
                 proof=proof,
             )
-    elif mode == "production":
+    elif deployment_mode == DeploymentMode.PRODUCTION:
         return IsolationDecision(
             allowed=False,
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
-                "production mode requires a signed isolation proof; the "
+                "production deployment requires a signed isolation proof; the "
                 "proof produced by the provider is unsigned"
             ),
             proof=proof,
@@ -1109,8 +1132,18 @@ __all__ = [
     "IsolationBoundary",
     "IsolationDecision",
     "IsolationProof",
+    "IsolationProofIssuer",
     "IsolationProofState",
+    "DeploymentMode",
     "ProductionApproval",
     "ResourceKind",
+    "ISOLATION_PROOF_KEY",
+    "ISOLATION_DECISION_KEY",
+    "PROOF_ISSUER_DEFAULT",
+    "canonical_proof_payload",
+    "compute_proof_mac",
+    "load_isolation_proof_key",
+    "verify_proof_mac",
+    "verify_isolation_proof",
     "decide_isolation",
 ]

@@ -166,27 +166,65 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
     routed: set[str] = set()
     in_routing_table = False
     found_routing_table = False
+    found_header = False
+    found_separator = False
+    expected_columns: Optional[int] = None
+
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
+            # A new heading ends the routing table section.
             heading = stripped.lstrip("#").strip()
-            # The heading may carry a suffix ("## 路由表"), so it is
-            # matched by containment, not equality.
             if any(marker in heading for marker in ("路由表", "Routing table")):
                 in_routing_table = True
                 found_routing_table = True
-            continue
-        if not stripped.startswith("|"):
-            # A paragraph may sit between the heading and the table, so a
-            # blank line does not end the section; the next heading does.
+                found_header = False
+                found_separator = False
+                expected_columns = None
+            else:
+                in_routing_table = False
             continue
         if not in_routing_table:
+            continue
+        if not stripped.startswith("|"):
+            # A paragraph between the heading and the table is allowed,
+            # but a blank line or prose does not end the section; only a
+            # new heading does.
             continue
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
         if len(cells) < 3:
             continue
+        # Separator row: |---|---|...
         if set(cells[0]) <= set("-: "):
-            continue  # the separator row
+            if not found_header:
+                raise RoutingError(
+                    f"the routing table at {path} has a separator row "
+                    f"before a header row; the table is malformed"
+                )
+            found_separator = True
+            continue
+        # Header row: must come before any data row and before the
+        # separator.
+        if not found_header:
+            # The header defines the column count and names.
+            found_header = True
+            expected_columns = len(cells)
+            # The routing table must have at least the agent/profile
+            # column and one bank column.
+            if expected_columns < 3:
+                raise RoutingError(
+                    f"the routing table at {path} has fewer than 3 "
+                    f"columns; expected at least 'Agent / Profile', a "
+                    f"bank column and a description column"
+                )
+            continue
+        # Data row: validate column count matches the header.
+        if expected_columns is not None and len(cells) != expected_columns:
+            raise RoutingError(
+                f"the routing table at {path} has a data row with "
+                f"{len(cells)} columns but the header declares "
+                f"{expected_columns}; the table is malformed"
+            )
         # The row is a routing rule unless it says no agent writes to the
         # bank (``无 Agent 写入``).
         if "无 Agent 写入" in stripped:
@@ -206,6 +244,16 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
         raise RoutingError(
             f"the routing table at {path} contains no routing table "
             f"section; cannot determine which banks carry real traffic"
+        )
+    if found_routing_table and not found_header:
+        raise RoutingError(
+            f"the routing table at {path} declares a routing table "
+            f"section but has no header row; the table is malformed"
+        )
+    if found_header and not found_separator:
+        raise RoutingError(
+            f"the routing table at {path} has a header row but no "
+            f"separator row; the table is malformed"
         )
 
     return routed
