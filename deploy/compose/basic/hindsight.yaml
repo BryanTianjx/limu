@@ -100,7 +100,10 @@ services:
       - pg_data:/home/hindsight/.pg0
       # LOCAL DEVIATION: keep the read-only Hermes credential mount so a nous
       # portal member can be re-authorized without rebuilding the container.
-      - /home/administrator/.hermes/auth.json:/home/hindsight/.hermes/auth.json:ro
+      # The host credential path is supplied via HERMES_AUTH_JSON_HOST; the
+      # compose default is intentionally empty so the file works on any host
+      # without baking in a personal path (AUD-002-011 F18).
+      - ${HERMES_AUTH_JSON_HOST:-}:/home/hindsight/.hermes/auth.json:ro
       # The embedding model (intfloat/multilingual-e5-small) and the local
       # reranker (hindsight-ai/hs-rerank-1) live in the HF cache. Without a
       # volume they live in the container's writable layer, so every recreate

@@ -14,6 +14,7 @@ from .redaction import (
     is_secret_key,
     redact_mapping,
     redact_text,
+    protect_credentials,
     redact_value,
     scrub_lines,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "RedactionLevel",
     "RedactionClass",
     "redact_text",
+    "protect_credentials",
     "redact_value",
     "redact_mapping",
     "contains_secret",

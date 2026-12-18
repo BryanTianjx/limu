@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **The approval trust boundary is now a real trust root** (ADR-024,
+  AUD-002-001). The approver's identity used to be a caller-supplied
+  string compared against a static set of trusted names, so any caller
+  could declare itself the administrator. The approver is now a
+  verified `PrincipalIdentity` carrying its verification mechanism, its
+  trust level and a digest of the authentication context; `approve()`
+  no longer accepts an `approved_by` parameter at all.
+
+- **Credential protection is no longer a redaction level** (ADR-026,
+  AUD-002-004). `OFF` used to keep a DSN password, and the DSN rule
+  itself was a regular expression that broke on a password containing
+  `@` -- `postgresql://admin:S3cr3tP@ss@db/d` was redacted to
+  `postgresql://admin:***@ss@db/d`, leaving `ss` in the clear. The
+  credential layer is now unconditional and the DSN is parsed, not
+  pattern-matched. `OFF` only switches off the incidental scrubbing.
+
+- **Every entry point shares one redaction boundary.**
+  `UseCaseResult.to_dict()` is the single serialization the CLI, the
+  SDK, the MCP server and a Plugin use, so it is where the redaction
+  happens. The evidence store redacts again at the point of writing,
+  because a caller can construct a record directly.
+
+- **The grant is claimed atomically before the side effect** (ADR-025,
+  AUD-002-002). The previous implementation validated the grant and
+  consumed it *after* the side effect, which is a validate-then-act
+  race: two processes could both validate a single-use grant and both
+  act on it. The claim now happens under a cross-process file lock, so
+  exactly one of them wins.
+
+- **The grant states are a real state machine.** Only `ISSUED` may be
+  claimed. `REQUESTED`, `APPROVED`, `REJECTED`, `CONSUMED`, `REVOKED`,
+  `EXPIRED` and `FAILED` are all refused.
+
+- **The operation binding is strict by default.** A grant binds to one
+  operation id; a reusable plan is an explicit mode.
+
+- **Crashes are recoverable, and auditable.** A claim carries a lease;
+  a claim left behind by a crash is visible in the audit trail and must
+  be released explicitly. It is never silently reused.
+
+- **Repeated work is recognised.** A claim carries an idempotency key
+  derived from the operation, type, target and plan digest, so a
+  repeated apply is refused instead of producing a second side effect.
+
+- **Requester, approver and executor are separated by identity.** The
+  client side (CLI, SDK, MCP) is an *identified* principal that can
+  never approve; only the verified local operating-system identity can.
+  A non-interactive session cannot approve at all.
+
 ### Added
 
 - **Architecture.** The codebase is rebuilt on the MemAssure design

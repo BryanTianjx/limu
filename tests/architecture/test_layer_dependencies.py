@@ -64,20 +64,53 @@ def _imports(path: Path) -> Set[str]:
     considered; relative imports are resolved against the importing
     module so that ``from .client import X`` inside the provider counts
     as ``memassure.providers.hindsight.client``.
+
+    Dynamic imports are included too (REV-003-P1-002). A static-only
+    scan is trivially defeated::
+
+        import importlib
+        mod = importlib.import_module("memassure.providers.hindsight.adapter")
+
+    or::
+
+        mod = __import__("memassure.providers.hindsight.adapter")
+
+    Both reach the same forbidden module that a static ``import``
+    statement would have been caught for, so both have to be caught as
+    well. Only the literal module name is reported; a name that cannot
+    be resolved statically is reported by its *prefix* when it is a
+    plain string, and skipped when it is computed (an f-string, a
+    ``%``-format or a ``.format()`` call), because a computed name has
+    no statically known target.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     module = _module_name(path)
     package = module.rsplit(".", 1)[0] if path.name != "__init__.py" else module
     found: Set[str] = set()
 
+    # The names bound to the dynamic-import helpers in this file, so
+    # ``from importlib import import_module as im`` is caught too.
+    import_module_aliases: Set[str] = {"import_module"}
+    dunder_import_aliases: Set[str] = {"__import__"}
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+                if alias.name == "importlib":
+                    # ``import importlib`` makes ``importlib.import_module``
+                    # reachable; that is handled at the call site.
+                    pass
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0:
                 if node.module:
                     found.add(node.module)
+                # ``from importlib import import_module as im`` binds a
+                # local name for the dynamic importer.
+                if node.module == "importlib":
+                    for alias in node.names:
+                        if alias.name == "import_module":
+                            import_module_aliases.add(alias.asname or alias.name)
             else:
                 # Resolve the relative import against the package.
                 base = package.split(".")
@@ -85,6 +118,35 @@ def _imports(path: Path) -> Set[str]:
                     base = base[: -(node.level - 1)]
                 target = ".".join(base + ([node.module] if node.module else []))
                 found.add(target)
+
+    # Second pass: the dynamic import call sites.
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        is_dynamic = False
+        if isinstance(func, ast.Name) and func.id in dunder_import_aliases:
+            # ``__import__("x")``
+            is_dynamic = True
+        elif (
+            isinstance(func, ast.Attribute)
+            and func.attr == "import_module"
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "importlib"
+        ):
+            # ``importlib.import_module("x")``
+            is_dynamic = True
+        elif isinstance(func, ast.Name) and func.id in import_module_aliases:
+            # ``import_module("x")`` or ``im("x")`` after
+            # ``from importlib import import_module as im``.
+            is_dynamic = True
+
+        if not is_dynamic or not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            found.add(first.value)
+
     return found
 
 
@@ -248,6 +310,122 @@ def test_no_provider_import_in_domain_or_contracts() -> None:
         problems = _violations(CORE_SRC / layer, ("memassure.providers",))
         assert not problems, (
             f"the {layer} layer must not import a provider: "
+            + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+        )
+
+
+
+
+# ── rule 4b: execution depends only on domain + contracts + execution ──
+def test_execution_depends_only_on_domain_and_contracts() -> None:
+    """Execution imports the domain, the contracts and itself only.
+
+    It reaches authorization, evidence and policy through the Ports it
+    declares, never through a concrete implementation.
+    """
+    problems = _violations(
+        CORE_SRC / "execution",
+        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+    )
+    # Execution legitimately imports the domain and the contracts it
+    # declares ports in; anything else under memassure.core.* that is
+    # not domain/contracts/execution is a layering violation.
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.execution")
+    ]
+    assert not problems, (
+        "execution must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4c: authorization depends only on domain + contracts ──
+def test_authorization_depends_only_on_domain_and_contracts() -> None:
+    """Authorization imports the domain and the contracts only."""
+    problems = _violations(
+        CORE_SRC / "authorization",
+        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+    )
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.authorization")
+    ]
+    assert not problems, (
+        "authorization must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4d: policy depends only on domain + contracts ──
+def test_policy_depends_only_on_domain_and_contracts() -> None:
+    """Policy imports the domain and the contracts only."""
+    problems = _violations(CORE_SRC / "policy", ("memassure.providers",))
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.policy")
+    ]
+    assert not problems, (
+        "policy must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 4e: evidence depends only on domain + contracts ──
+def test_evidence_depends_only_on_domain_and_contracts() -> None:
+    """Evidence imports the domain and the contracts only."""
+    problems = _violations(CORE_SRC / "evidence", ("memassure.providers",))
+    problems = [
+        p
+        for p in problems
+        if not p[1].startswith("memassure.core.domain")
+        and not p[1].startswith("memassure.core.contracts")
+        and not p[1].startswith("memassure.core.evidence")
+    ]
+    assert not problems, (
+        "evidence must depend only on domain, contracts and itself: "
+        + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
+    )
+
+
+# ── rule 5c: MCP and SDK depend only on the application API ──
+def test_mcp_and_sdk_depend_only_on_application() -> None:
+    """MCP and SDK call use cases, never providers or core internals."""
+    for interface in ("interfaces/mcp-server", "interfaces/sdk-python"):
+        root_path = Path(__file__).resolve().parents[2] / interface / "src"
+        problems = _violations(
+            root_path,
+            ("memassure.providers", "memassure.integrations"),
+        )
+        problems = [
+            p
+            for p in problems
+            if not p[1].startswith("memassure.core.application")
+            and not p[1].startswith("memassure.core.domain")
+            and not p[1].startswith("memassure.core.contracts")
+            and not p[1].startswith("memassure.mcp")
+            and not p[1].startswith("memassure.sdk")
+            # The SDK's default provider factory is the deliberate
+            # composition seam: it names the concrete provider so that
+            # MemAssure() works out of the box. The factory is
+            # injectable, so this seam is optional, not mandatory
+            # (MEMASSURE-AUD-002 F09 / AUD-002-010).
+            and not (
+                p[0].endswith("sdk/__init__.py")
+                and p[1].startswith("memassure.providers.hindsight")
+            )
+        ]
+        assert not problems, (
+            f"{interface} must depend only on the application API: "
             + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
         )
 

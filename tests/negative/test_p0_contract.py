@@ -34,6 +34,12 @@ from memassure.core.authorization import (
     AuthorizationService,
     plan_digest,
 )
+from memassure.core.authorization.identity import (
+    PrincipalIdentity,
+    PrincipalRole,
+    TrustLevel,
+    VerificationContext,
+)
 from memassure.core.domain.check import CheckResult, aggregate
 from memassure.core.domain.exit_code import ExitCode, exit_code
 from memassure.core.domain.operation import ExecutionMode
@@ -141,6 +147,34 @@ def test_neg_004_read_only_needs_no_mode_flag() -> None:
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _principal(
+    principal_id: str,
+    *,
+    roles=(PrincipalRole.REQUESTER, PrincipalRole.APPROVER),
+    trust_level: TrustLevel = TrustLevel.TRUSTED_SESSION,
+) -> PrincipalIdentity:
+    """A principal with a verification context."""
+    return PrincipalIdentity(
+        principal_id=principal_id,
+        display_name=principal_id,
+        roles=tuple(roles),
+        trust_level=trust_level,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-15T00:00:00Z"
+        ),
+    )
+
+
+def _requester() -> PrincipalIdentity:
+    """The requester of the test requests."""
+    return _principal("local:requester", roles=(PrincipalRole.REQUESTER,))
+
+
+def _approver() -> PrincipalIdentity:
+    """The approver of the test requests."""
+    return _principal("local:approver", roles=(PrincipalRole.APPROVER,))
+
+
 def _request(service: AuthorizationService, **overrides):
     """Create an authorization request with sensible defaults."""
     params = {
@@ -149,7 +183,7 @@ def _request(service: AuthorizationService, **overrides):
         "target_id": "target",
         "allowed_scope": ["deployment.apply"],
         "plan": {"steps": ["one"]},
-        "requested_by": "agent",
+        "requester": _requester(),
     }
     params.update(overrides)
     return service.request(**params)
@@ -157,24 +191,36 @@ def _request(service: AuthorizationService, **overrides):
 
 def test_neg_005_an_agent_cannot_approve_its_own_request() -> None:
     """NEG-005: self-approval must be refused."""
-    service = AuthorizationService()
-    request = _request(service, requested_by="agent")
+    service = AuthorizationService(
+        approver_resolver=lambda: _requester(),
+    )
+    request = _request(service)
 
+    # The requester tries to approve its own request.
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approved_by="agent")
+        service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
-    # A principal that is not trusted is refused too.
+    # A principal that is not trusted to approve is refused too.
+    service = AuthorizationService(
+        approver_resolver=lambda: _principal(
+            "random-bot", roles=(PrincipalRole.APPROVER,),
+            trust_level=TrustLevel.UNTRUSTED,
+        ),
+    )
+    request2 = _request(service)
     with pytest.raises(AuthorizationDenied):
-        service.approve(request.request_id, approved_by="random-bot")
+        service.approve(request2.request_id, confirmation=service.confirmation_for(request2))
 
 
 def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
     """NEG-006: changing the plan after approval must invalidate it."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    service.approve(request.request_id, approved_by="local-admin")
+    service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
-    decision = service.validate(
+    decision = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -187,11 +233,13 @@ def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
 
 def test_neg_007_target_and_scope_must_match() -> None:
     """NEG-007: a grant is bound to its target and its scope."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    service.approve(request.request_id, approved_by="local-admin")
+    service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
-    wrong_target = service.validate(
+    wrong_target = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="other-target",
@@ -201,7 +249,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
     assert wrong_target.allowed is False
     assert "target" in wrong_target.reason
 
-    wrong_scope = service.validate(
+    wrong_scope = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -214,13 +262,15 @@ def test_neg_007_target_and_scope_must_match() -> None:
 
 def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     """NEG-008: an expired, revoked or consumed grant must be refused."""
-    service = AuthorizationService()
+    service = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request = _request(service)
-    grant = service.approve(request.request_id, approved_by="local-admin")
+    grant = service.approve(request.request_id, confirmation=service.confirmation_for(request))
 
     # Consume it.
     service.consume(grant.grant_id)
-    replay = service.validate(
+    replay = service.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -229,14 +279,18 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
         grant_id=grant.grant_id,
     )
     assert replay.allowed is False
-    assert "used" in replay.reason
+    # The state whitelist refuses a consumed grant before the use count
+    # is even consulted (MEMASSURE-AUD-002 F06).
+    assert "consumed" in replay.reason
 
     # Revoke it.
-    service2 = AuthorizationService()
+    service2 = AuthorizationService(
+        approver_resolver=lambda: _approver(),
+    )
     request2 = _request(service2)
-    grant2 = service2.approve(request2.request_id, approved_by="local-admin")
+    grant2 = service2.approve(request2.request_id, confirmation=service2.confirmation_for(request2))
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
-    revoked = service2.validate(
+    revoked = service2.claim(
         operation_id="op_test",
         operation_type="test.apply",
         target_id="target",
@@ -363,22 +417,25 @@ def test_not_checked_never_aggregates_to_pass() -> None:
 
 
 def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
-    """NEG-014: an E2E write to a non-isolated target must be refused."""
-    from memassure.core.application.integration import (
-        is_isolated_target,
-        run_memory_e2e_test,
-    )
+    """NEG-014: an E2E write to a non-isolated target must be refused.
 
-    assert is_isolated_target("memassure-e2e-test") is True
-    assert is_isolated_target("personal-bryan") is False
+    The isolation is decided by the provider's proof, not by the name
+    of the bank (MEMASSURE-AUD-002 F03).
+    """
+    from memassure.core.application.integration import run_memory_e2e_test
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
     executor = Executor(authorization=AuthorizationService(), evidence=store)
     context = UseCaseContext(executor=executor, provider=_FakeProvider())
 
-    result = run_memory_e2e_test(context, bank_id="personal-bryan")
-    assert result.refused is True
-    assert any(c["result"] == "FAIL" for c in result.checks)
+    # The fake provider proves nothing, so the write is refused --
+    # whatever the bank is called.
+    for bank_id in ("personal-bryan", "memassure-e2e-test", "test-sandbox"):
+        result = run_memory_e2e_test(context, bank_id=bank_id)
+        assert result.refused is True, (
+            f"the write to {bank_id!r} was not refused"
+        )
+        assert any(c["result"] == "FAIL" for c in result.checks)
 
 
 def test_neg_015_a_production_target_needs_a_dedicated_approval() -> None:
@@ -440,10 +497,27 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
         REPO_ROOT
         / "core" / "src" / "memassure" / "core" / "execution" / "__init__.py"
     ).read_text(encoding="utf-8")
-    # The gate is called inside ``Executor.run`` and its refusal is
-    # honoured before the body runs.
-    assert "self.authorization.validate(" in executor_source
-    assert "if not decision.allowed:" in executor_source
+    # The gate lives in the Guard Pipeline, which the executor runs
+    # before the body. The claim happens *inside* the pipeline, so the
+    # grant is claimed before the body runs -- a validate-then-act pair
+    # would leave a replay window (MEMASSURE-AUD-002 F02).
+    assert "self.guards.run(guard_context)" in executor_source
+    assert "denied = [r for r in guard_results if not r.allowed]" in executor_source
+    # And the claim itself is in the pipeline, not in the executor.
+    guards_source = (
+        REPO_ROOT
+        / "core"
+        / "src"
+        / "memassure"
+        / "core"
+        / "execution"
+        / "guards.py"
+    ).read_text(encoding="utf-8")
+    assert "authorization.claim(" in guards_source
+    # The body runs only after the guards.
+    assert executor_source.index("self.guards.run(guard_context)") < (
+        executor_source.index("result = body(context)")
+    )
 
 
 def test_neg_021_the_use_case_result_is_entry_point_independent() -> None:
@@ -552,6 +626,7 @@ class _FakeProvider:
         banks = True
         isolated_namespaces = True
         synthetic_e2e = True
+        synthetic_e2e = True
         backup = False
         isolated_restore = False
         diagnostics = False
@@ -571,6 +646,20 @@ class _FakeProvider:
 
     def list_banks(self):
         return []
+
+    def isolation_proof(self, resource_id: str):
+        """A proof that says nothing, unless the test says otherwise.
+
+        The default is NOT_VERIFIABLE, which refuses the write. A test
+        that wants a write to be allowed must say so explicitly.
+        """
+        from memassure.core.contracts.isolation import IsolationProof
+
+        return IsolationProof.not_verifiable(
+            provider_id=self.provider_id,
+            resource_id=resource_id,
+            detail="the fake provider proves nothing",
+        )
 
     def diagnose(self):
         from memassure.core.contracts.provider import ProviderHealth
