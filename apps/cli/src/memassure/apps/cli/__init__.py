@@ -39,8 +39,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tty
-import termios
 from typing import Any, List, Optional
 
 import click
@@ -61,6 +59,7 @@ from memassure.core.application.provider import (
     inspect_provider,
 )
 from memassure.core.application.report import build_report, render_markdown
+from memassure.core.contracts.isolation import DeploymentMode
 from memassure.core.domain.exit_code import ExitCode
 from memassure.core.domain.operation import new_operation_id
 from memassure.core.evidence import RedactionLevel
@@ -327,6 +326,15 @@ def agent_validate(
             "operation id printed by `memassure auth request`."
         ),
     ),
+    deployment_mode: str = typer.Option(
+        "basic",
+        "--deployment-mode",
+        help=(
+            "Deployment mode: 'basic' for development, 'production' for "
+            "production. In production mode an isolation proof key is "
+            "mandatory and unsigned proofs are refused (REV-008-F03)."
+        ),
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -340,7 +348,7 @@ def agent_validate(
         cleanup=cleanup,
         grant_id=grant_id,
         operation_id=operation_id,
-        mode=mode,
+        deployment_mode=DeploymentMode(deployment_mode),
     )
     _run(result, output, redaction)
 
@@ -698,13 +706,20 @@ def auth_confirm(
     operator's own trust root. It is valid for *this* request and no
     other, and it is what ``memassure auth approve`` verifies.
 
-    REV-008-F02: this command now requires interactive human
-    confirmation. It prints the request's challenge and waits for the
-    operator to type ``CONFIRM`` on the controlling terminal
-    (``/dev/tty``). A piped or redirected stdin, or a non-interactive
-    agent process, cannot satisfy this step -- the confirmation is not
-    auto-computed and cannot be produced by code that shares the
-    operator's OS user account.
+    REV-008-F02: this command requires interactive human confirmation.
+    It prints the full request summary (operation, target, scope, plan
+    digest and challenge) and waits for the operator to type the
+    request's *challenge* back on the controlling terminal (``/dev/tty``).
+    The confirmation is bound to this exact challenge: a generic
+    acknowledgement word is not accepted.
+
+    TTY interaction is an interaction gate, not a proof of human
+    identity. A process sharing the same OS user and controlling
+    terminal can also read ``/dev/tty``. This command therefore only
+    closes the "piped input" bypass; it does not by itself establish an
+    independent human trust boundary. A production deployment should
+    pair this with an external approval service or hardware-bound
+    credential.
     """
     service = _authorization_service()
     request = _find_request(request_id)
@@ -716,29 +731,35 @@ def auth_confirm(
         raise typer.Exit(code=int(ExitCode.REFUSED))
 
     print(f"request id: {request_id}")
+    print(f"operation: {request.operation_type}")
+    print(f"target: {request.target_id}")
+    print(f"scope: {', '.join(request.allowed_scope)}")
+    print(f"plan digest: {request.digest}")
     print(f"challenge: {request.challenge}")
     print()
 
     # Read the operator's acknowledgment from the controlling terminal,
     # not from stdin. Stdin can be piped by an agent; /dev/tty is the
-    # actual terminal device and cannot be substituted by a child
-    # process sharing the same OS user (REV-008-F02).
+    # actual terminal device. Note that a child process sharing the same
+    # OS user and controlling terminal can also open /dev/tty, so this
+    # is an interaction gate, not a proof of human identity (REV-008-F02).
     try:
         with open("/dev/tty", "r") as tty_in:
             line = tty_in.readline()
     except OSError as exc:
         print(
-            f"error: cannot read the controlling terminal: {exc}\n"
-            f"  `auth confirm` requires an interactive terminal with a human "
-            f"at the keyboard.",
+            f"error: cannot read the controlling terminal: {exc}",
             file=sys.stderr,
         )
         raise typer.Exit(code=int(ExitCode.REFUSED))
 
-    if line.strip().upper() != "CONFIRM":
+    # The confirmation must echo back this request's challenge, binding
+    # the approval to this exact request. A generic word such as
+    # "CONFIRM" is not accepted (REV-008-F02).
+    if line.strip() != request.challenge:
         print(
-            "error: confirmation rejected. Expected 'CONFIRM' on the "
-            "controlling terminal.",
+            "error: confirmation rejected. Expected the request's "
+            "challenge value on the controlling terminal.",
             file=sys.stderr,
         )
         raise typer.Exit(code=int(ExitCode.REFUSED))

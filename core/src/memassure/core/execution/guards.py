@@ -62,6 +62,7 @@ from memassure.core.contracts.authorization import (
 from memassure.core.contracts.isolation import (
     ISOLATION_DECISION_KEY,
     ISOLATION_PROOF_KEY,
+    DeploymentMode,
     IsolationProof,
     load_isolation_proof_key,
     verify_isolation_proof,
@@ -551,6 +552,7 @@ def isolation_guard(
     require_isolated: bool = True,
     provider_id: str = "",
     authorization_store: Any = None,
+    deployment_mode: DeploymentMode = DeploymentMode.BASIC,
 ) -> Guard:
     """The guard that checks the target is a verified isolated target.
 
@@ -591,6 +593,11 @@ def isolation_guard(
     is always a refusal. And it never believes a proof it did not
     verify: ``require_isolated=False`` only relaxes the *presence*
     requirement, never the verification of a proof that is present.
+
+    ``deployment_mode`` comes from a trusted composition root (the
+    Executor's configuration), never from caller-supplied metadata. In
+    production deployment mode an isolation proof key is mandatory and
+    unsigned proofs are refused (REV-008-F03).
     """
 
     def guard(context: GuardContext) -> GuardVerdict:
@@ -628,7 +635,7 @@ def isolation_guard(
             operation_id=context.operation_id,
             scope=context.scope,
             plan_digest=plan_digest(context.plan),
-            mode=context.mode,
+            deployment_mode=deployment_mode,
         )
         # The verified verdict is what the audit records. The caller
         # cannot set it: it is overwritten here with the verdict the
@@ -728,11 +735,12 @@ def build_default_pipeline(
     allowed_targets: Optional[Sequence[str]] = None,
     require_isolated: bool = True,
     provider_id: str = "",
+    deployment_mode: DeploymentMode = DeploymentMode.BASIC,
 ) -> GuardPipeline:
     """Build the pipeline with the built-in guards.
 
     Args:
-        authorization: the authorization port that claims the grants.
+        authorization: the *** port that claims the grants.
         allowed_targets: the targets that may be acted on. ``None``
             means "no target restriction".
         require_isolated: whether the isolation proof is required.
@@ -740,13 +748,16 @@ def build_default_pipeline(
             isolation guard verifies that the proof was issued by this
             provider; when it is empty, the proof's own provider is
             used (REV-006-P0-003).
+        deployment_mode: whether this is a production or basic
+            deployment. Comes from the trusted composition root, never
+            from caller-supplied metadata (REV-008-F03).
 
     Returns:
         The pipeline. Repeated builds for the same authorization and
         options return the same object, so the Executor's trust check
         compares identity rather than re-creating guards.
     """
-    key = (allowed_targets, require_isolated, provider_id)
+    key = (allowed_targets, require_isolated, provider_id, deployment_mode)
     per_authorization = _CANONICAL_PIPELINES.get(authorization)
     if per_authorization is None:
         per_authorization = {}
@@ -766,6 +777,7 @@ def build_default_pipeline(
                     or getattr(authorization, "store", None)
                     or authorization
                 ),
+                deployment_mode=deployment_mode,
             ),
             "scope": scope_guard(),
             "grant": grant_guard(authorization),

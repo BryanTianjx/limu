@@ -22,6 +22,7 @@ authorization service, the policy and the evidence store.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
@@ -37,6 +38,7 @@ from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode, OperationContext
 from memassure.core.execution.guards import (
     _REQUIRED_GUARDS_CANONICAL,
+    DeploymentMode,
     GuardContext,
     GuardPipeline,
     GuardResult,
@@ -137,9 +139,17 @@ class Executor:
             # Same option set as the historical default: the isolation
             # guard is present but conditional (require_isolated=False),
             # so ordinary operations without a proof still run.
+            #
+            # Deployment mode comes from a trusted composition root
+            # (the environment), never from caller-supplied metadata
+            # (REV-008-F03).
+            _deployment_mode = DeploymentMode(
+                os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+            )
             self.guards = build_default_pipeline(
                 authorization=authorization,
                 require_isolated=False,
+                deployment_mode=_deployment_mode,
             )
         else:
             self.guards = self._trusted_pipeline(guards, authorization=authorization)

@@ -95,17 +95,32 @@ class LoopStatus(str, Enum):
     """
 
     PASS = "pass"
-    """Every stage ran and passed; the full loop was verified."""
+    """Every *required* stage ran and passed; the full loop was verified."""
 
     PARTIAL = "partial"
-    """Some stages were not executed (read-only run, cleanup not
+    """Some required stages were not executed (read-only run, cleanup not
     requested); the result is evidence only for the stages that ran."""
 
     FAIL = "fail"
     """At least one executed stage failed."""
 
     NOT_CHECKED = "not_checked"
-    """No stage was executed at all."""
+    """No stage was executed at all, or every stage was marked
+    not_checked."""
+
+
+#: Stages that a complete E2E memory loop must contain for the result
+#: to be considered PASS. A run that omits any of these is at most
+#: PARTIAL (REV-008-F06).
+REQUIRED_E2E_STAGES = frozenset(
+    {
+        "api_health",
+        "retain",
+        "write_visible",
+        "recall",
+        "cleanup",
+    }
+)
 
 
 @dataclass
@@ -148,33 +163,67 @@ class MemoryLoopResult:
 
     @property
     def ok(self) -> bool:
-        """True only when every stage ran *and* passed.
+        """True only when every *required* stage that is present ran
+        *and* passed.
 
         A stage marked ``not_checked`` (read-only run, cleanup not
         requested) did not execute, so it cannot count as a pass.
-        ``ok`` therefore represents complete verification, not merely
-        "the stages that ran did not fail" (REV-008-F06).
+        ``ok`` therefore represents complete verification of the
+        required stages that are present, not merely "the stages that
+        ran did not fail" (REV-008-F06). A result that omits required
+        stages entirely is not a full PASS (see :attr:`status`), but
+        its ok reflects whether the stages it *does* contain are sound.
         """
         if not self.stages:
             return False
-        return all(stage.ok and not stage.not_checked for stage in self.stages)
+        present_required = [
+            s for s in self.stages if s.name in REQUIRED_E2E_STAGES
+        ]
+        if not present_required:
+            return False
+        return all(
+            stage.ok and not stage.not_checked for stage in present_required
+        )
 
     @property
     def status(self) -> LoopStatus:
         """The overall status of the loop run.
 
-        * ``PASS`` -- every stage ran and passed.
-        * ``PARTIAL`` -- some stages were not executed (read-only run,
-          cleanup not requested).
+        * ``PASS`` -- every required stage ran and passed.
+        * ``PARTIAL`` -- some required stages were not executed
+          (read-only run, cleanup not requested), but no executed stage
+          failed.
         * ``FAIL`` -- at least one executed stage failed.
-        * ``NOT_CHECKED`` -- no stage was executed at all.
+        * ``NOT_CHECKED`` -- no stage was executed at all, or every
+          stage was marked not_checked.
         """
         if not self.stages:
             return LoopStatus.NOT_CHECKED
-        if any(not stage.ok for stage in self.stages):
+
+        # Any executed (not not_checked) stage that failed => FAIL.
+        # An executed stage with not_checked=True and ok=False is still
+        # treated as not executed (the marker takes precedence).
+        executed_stages = [
+            s for s in self.stages if not s.not_checked
+        ]
+        if any(not s.ok for s in executed_stages):
             return LoopStatus.FAIL
-        if any(stage.not_checked for stage in self.stages):
+
+        # No executed stage failed. If every stage is not_checked,
+        # nothing was executed at all.
+        if all(s.not_checked for s in self.stages):
+            return LoopStatus.NOT_CHECKED
+
+        # Some stages were not executed but none failed => PARTIAL.
+        if any(s.not_checked for s in self.stages):
             return LoopStatus.PARTIAL
+
+        # All stages ran, none failed. But if required stages are
+        # missing, it is still only PARTIAL (not a full PASS).
+        stage_names = {s.name for s in self.stages}
+        if not REQUIRED_E2E_STAGES.issubset(stage_names):
+            return LoopStatus.PARTIAL
+
         return LoopStatus.PASS
 
     @property

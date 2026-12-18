@@ -692,6 +692,7 @@ class AuthorizationService:
             approval_source=approval_source,
             expires_at=expires_at,
             max_uses=max_uses,
+            version=1,
         )
         if self._store is not None:
             # F05: the request state, the grant and the request write
