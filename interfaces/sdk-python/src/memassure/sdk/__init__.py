@@ -59,6 +59,7 @@ class MemAssure:
         operations_factory: Optional[Any] = None,
         authorization: Optional[AuthorizationService] = None,
         evidence: Optional[EvidenceStore] = None,
+        authorization_channel: str = "sdk",
     ) -> None:
         """Create the client.
 
@@ -68,26 +69,100 @@ class MemAssure:
             provider_factory: override the provider construction.
             operations_factory: override the operations construction.
             authorization: override the authorization service.
+            authorization_channel: the identity channel of this client.
+                It becomes the client's principal id, so it identifies
+                the entry point in the audit trail.
             evidence: override the evidence store.
         """
         self.mode = mode
         self.requested_by = requested_by
+        from memassure.core.authorization.identity import (
+            resolve_client_principal,
+            resolve_local_principal,
+        )
+
+        # REV-006-P0-002: the approval trust root is the same file-backed
+        # provider the CLI uses, and the approver resolver is
+        # request-aware: it checks the operator's confirmation against
+        # *this* request's challenge.
+        from memassure.core.authorization.approval import (
+            FileApprovalProvider,
+            resolve_approver_principal,
+        )
+        from memassure.core.authorization.identity import PrincipalRole
+
+        approval_provider = FileApprovalProvider()
+
+        def _approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
+            """The operator, resolved against the request being approved."""
+            if request is None:
+                raise RuntimeError(
+                    "the request being approved was not supplied to the "
+                    "approver resolver"
+                )
+            return resolve_approver_principal(
+                request,
+                provider=approval_provider,
+                confirmation=confirmation,
+                principal=resolve_local_principal(
+                    roles=[PrincipalRole.APPROVER], require_interactive=False
+                ),
+            )
+
         self.authorization = authorization or AuthorizationService(
-            store=AuthorizationStore()
+            store=AuthorizationStore(),
+            identity_resolver=lambda: resolve_client_principal(
+                authorization_channel
+            ),
+            approver_resolver=_approver_resolver,
+            approval_provider=approval_provider,
         )
         self.evidence = evidence or EvidenceStore()
+        # The audit trail is on the default path for the SDK too
+        # (MEMASSURE-AUD-002 F11).
+        from memassure.core.contracts.event_store import JsonlEventStore
+
+        self.events = JsonlEventStore()
+        # The provider id is fixed by this composition root, so the
+        # isolation guard can check that an isolation proof was issued
+        # by the provider that will actually be written to
+        # (REV-006-P0-003).
+        from memassure.core.execution.guards import build_default_pipeline
+
         self.executor = Executor(
-            authorization=self.authorization, evidence=self.evidence
+            authorization=self.authorization,
+            evidence=self.evidence,
+            events=self.events,
+            guards=build_default_pipeline(
+                authorization=self.authorization,
+                provider_id="hindsight",
+            ),
         )
 
         def default_provider_factory() -> Any:
-            from memassure.providers.hindsight.adapter import HindsightProvider
-
+            try:
+                from memassure.providers.hindsight.adapter import (
+                    HindsightProvider,
+                )
+            except ImportError as exc:  # pragma: no cover - provider optional
+                raise ImportError(
+                    "the Hindsight provider is not installed; install "
+                    "memassure-provider-hindsight to use the SDK with a "
+                    "live deployment"
+                ) from exc
             return HindsightProvider(mode=mode)
 
         def default_operations_factory() -> Any:
-            from memassure.providers.hindsight.operations import HindsightOperations
-
+            try:
+                from memassure.providers.hindsight.operations import (
+                    HindsightOperations,
+                )
+            except ImportError as exc:  # pragma: no cover - provider optional
+                raise ImportError(
+                    "the Hindsight provider is not installed; install "
+                    "memassure-provider-hindsight to use the SDK with a "
+                    "live deployment"
+                ) from exc
             return HindsightOperations(mode=mode)
 
         # The hosts are registered by the provider distribution; the
@@ -98,11 +173,21 @@ class MemAssure:
         except Exception:  # noqa: BLE001 - the provider may not be installed
             pass
 
+        from memassure.core.authorization.provider import TrustedIdentityProvider
+
         self._context = UseCaseContext(
             executor=self.executor,
             provider_factory=provider_factory or default_provider_factory,
             operations_factory=operations_factory or default_operations_factory,
             requested_by=requested_by,
+            # The principal is the client principal: identified, and
+            # never trusted to approve (MEMASSURE-AUD-002 F01).
+            principal=resolve_client_principal(authorization_channel),
+            identity_provider=TrustedIdentityProvider(
+                requester_resolver=lambda: resolve_client_principal(
+                    authorization_channel
+                )
+            ),
         )
 
     # ── read-only inspections ────────────────────────────────────────────
@@ -191,10 +276,13 @@ class MemAssure:
         target: str,
         scope: List[str],
         plan: Any,
-        requested_by: Optional[str] = None,
         justification: str = "",
     ) -> Dict[str, Any]:
-        """Request an authorization. This does not grant anything."""
+        """Request an authorization. This does not grant anything.
+
+        The requester is the verified local principal. A caller-supplied
+        identity is deliberately not accepted (MEMASSURE-AUD-002 F01).
+        """
         from memassure.core.domain.operation import new_operation_id
 
         request = self.authorization.request(
@@ -203,7 +291,6 @@ class MemAssure:
             target_id=target,
             allowed_scope=list(scope),
             plan=plan,
-            requested_by=requested_by or self.requested_by,
             justification=justification,
         )
         store = AuthorizationStore()
@@ -214,22 +301,33 @@ class MemAssure:
         self,
         request_id: str,
         *,
-        approved_by: str,
         expires_in_seconds: Optional[int] = 3600,
         max_uses: int = 1,
+        confirmation: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Approve a request and issue a grant.
 
+        The approver is the verified local principal. There is no
+        ``approved_by`` parameter: a caller-supplied name is not a trust
+        root (MEMASSURE-AUD-002 F01).
+
+        REV-006-P0-002: the *confirmation* binds the approval to this
+        exact request. It is the confirmation of the request's
+        challenge -- a digest of the request's content, which
+        :meth:`request_authorization` returns. When it is not given,
+        the environment is consulted.
+
         Raises:
-            AuthorizationDenied: when the approver is not trusted or is
-                the requester.
+            AuthorizationDenied: when the approver is not trusted, is
+                the requester, or the confirmation does not match the
+                request.
         """
         grant = self.authorization.approve(
             request_id,
-            approved_by=approved_by,
             approval_source="sdk",
             expires_in_seconds=expires_in_seconds,
             max_uses=max_uses,
+            confirmation=confirmation,
         )
         AuthorizationStore().save_grant(grant)
         return grant.to_dict()

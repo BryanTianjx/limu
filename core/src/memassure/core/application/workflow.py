@@ -70,6 +70,7 @@ def _aggregate(
         target=operation_type,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="validation",
         subject=operation_type,
     )

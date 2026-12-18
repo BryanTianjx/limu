@@ -67,6 +67,7 @@ def inspect_environment(
         target=provider.provider_id,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="environment",
         subject="deployment environment",
     )
@@ -116,6 +117,7 @@ def inspect_provider(
         target=provider.provider_id,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="provider",
         subject="provider inspection",
     )
@@ -186,6 +188,7 @@ def diagnose_provider(
         target=provider.provider_id,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="provider",
         subject="provider diagnostics",
     )
@@ -215,6 +218,7 @@ def inspect_memory_banks(context: UseCaseContext) -> UseCaseResult:
         target=provider.provider_id,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="provider",
         subject="memory banks",
     )

@@ -20,31 +20,94 @@ The E2E rules, all of them enforced here rather than in the CLI:
 5. **A provider that cannot isolate is not allowed to claim a sandbox**
    (NEG-017).
 """
+
 from __future__ import annotations
 
 import uuid
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.isolation import (
+    ISOLATION_PROOF_KEY,
+    ProductionApproval,
+    decide_isolation,
+)
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
 #: The scope names an E2E run needs authorized.
 E2E_SCOPE = ("memory.write", "memory.read", "memory.cleanup")
 
-#: Bank ids that are obviously test targets.
-_TEST_MARKERS = ("test", "probe", "e2e", "sandbox", "tmp", "scratch")
+#: The E2E stages whose failure is a failure, not a warning.
+#:
+#: MEMASSURE-AUD-002 F16: a critical stage failure used to be
+#: downgraded to WARN, so a run whose write probe failed could still
+#: aggregate into a "successful" E2E test. These stages are the
+#: security-relevant ones: the write probe, the read-back verification
+#: and the isolation proof. Their failure is FAIL.
+CRITICAL_E2E_STAGES = frozenset(
+    {
+        "isolation",
+        "write",
+        "write_probe",
+        "read_back",
+        "readback",
+        "verify",
+        "verification",
+        "retain",
+        "recall",
+        "cleanup",
+        "security",
+    }
+)
+
+#: The stages whose failure is advisory.
+#:
+#: These are the informational probes -- the ones that report on the
+#: environment rather than prove that a write happened. A failure here
+#: is a WARN.
+E2E_ADVISORY_STAGES = frozenset(
+    {
+        "latency",
+        "timing",
+        "stats",
+        "metrics",
+        "info",
+        "optional",
+    }
+)
 
 
-def is_isolated_target(bank_id: str) -> bool:
-    """Whether *bank_id* looks like a disposable test bank.
+def _stage_severity(name: str, ok: bool) -> CheckResult:
+    """The check result an E2E stage's outcome maps to.
 
-    This is a *name-based* heuristic and it is deliberately conservative:
-    it can only mark a bank as isolated, never as production. The
-    production check below is what actually refuses writes.
+    Args:
+        name: the stage name.
+        ok: whether the stage succeeded.
+
+    Returns:
+        :attr:`CheckResult.PASS` when the stage succeeded.
+        :attr:`CheckResult.FAIL` when a critical stage failed.
+        :attr:`CheckResult.WARN` when an advisory stage failed.
     """
-    lowered = (bank_id or "").lower()
-    return any(marker in lowered for marker in _TEST_MARKERS)
+    if ok:
+        return CheckResult.PASS
+    normalized = (name or "").strip().lower().replace("-", "_")
+    if normalized in E2E_ADVISORY_STAGES:
+        return CheckResult.WARN
+    # An unknown stage is treated as critical: it is not known to be
+    # harmless, and the whole point of the finding is that a critical
+    # failure must not be downgraded.
+    return CheckResult.FAIL
+
+
+#: The name-based isolation heuristic has been removed.
+#:
+#: MEMASSURE-AUD-002 F03: inferring isolation from the resource's name
+#: is a guess, and a guessable one -- naming a production bank
+#: "prod-sandbox" would have made a real write go to production. The
+#: provider's own resource metadata is the only source now; see
+#: :meth:`memassure.core.contracts.provider.ProviderPort.isolation_proof`.
 
 
 def validate_agent_connection(
@@ -92,11 +155,11 @@ def validate_agent_connection(
                     f"host={info.host_id} version={info.version or 'unknown'}",
                 )
             )
-            host_checks = adapter.check_integration(endpoint or identity.get("api_url", ""))
-        except Exception as exc:  # noqa: BLE001 - host adapters are external
-            checks.append(
-                check("host.discovered", CheckResult.NOT_CHECKED, str(exc))
+            host_checks = adapter.check_integration(
+                endpoint or identity.get("api_url", "")
             )
+        except Exception as exc:  # noqa: BLE001 - host adapters are external
+            checks.append(check("host.discovered", CheckResult.NOT_CHECKED, str(exc)))
 
         for item in host_checks:
             checks.append(
@@ -124,6 +187,7 @@ def validate_agent_connection(
         target=host,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="integration",
         subject=f"{host} integration",
     )
@@ -137,10 +201,11 @@ def run_memory_e2e_test(
     host: str = "hermes",
     write_probe: bool = True,
     cleanup: bool = True,
-    specially_approved_production: bool = False,
+    production_approval: Optional[ProductionApproval] = None,
     base_url: Optional[str] = None,
     timeout: float = 120.0,
     grant_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Run a controlled end-to-end memory write/read/cleanup cycle.
 
@@ -151,11 +216,15 @@ def run_memory_e2e_test(
         host: the agent host to validate.
         write_probe: whether to perform the write stage.
         cleanup: whether to remove the synthetic memories afterwards.
-        specially_approved_production: set only when the production
-            target has its own dedicated approval.
+        production_approval: the approval that permits a write to a
+            production resource. It must reference an authorization
+            grant; there is no boolean override (MEMASSURE-AUD-002 F03).
         base_url: the provider base URL.
         timeout: the per-stage timeout.
         grant_id: the authorization grant covering this run.
+        operation_id: the operation id to run under. It must be the id
+            the authorization request used, because the grant is bound
+            to it (ADR-025). It is generated when it is not given.
 
     Returns:
         The result of the run. A refusal is a result, not an exception.
@@ -167,33 +236,114 @@ def run_memory_e2e_test(
     # This is evaluated *before* the body runs, because the body writes.
     # A target that is not provably isolated must not reach the write
     # path at all (ADR-020, NEG-014, NEG-015).
+    #
+    # The proof comes from the provider. The *name* of the bank is
+    # never consulted: a production bank called "test-sandbox" is
+    # production, because the provider's own metadata says so
+    # (MEMASSURE-AUD-002 F03).
     capabilities = provider.capabilities
-    if not capabilities.synthetic_e2e:
-        # The provider cannot run a synthetic probe at all. That is a
-        # refusal, not a warning: the operation was never attempted.
-        pass
-    isolated = is_isolated_target(bank_id)
-    production_approved = specially_approved_production
-    isolation_proven = isolated or production_approved
 
+    # ── the unsupported-capability path ────────────────────────────────
+    # A provider that cannot run a synthetic probe must not write, and
+    # crucially its refusal must go through the Executor so that the
+    # guard pipeline runs and an evidence record is written
+    # (REV-003-P1-004). Returning a UseCaseResult here would bypass the
+    # grant checks, the idempotency key and the evidence store entirely
+    # -- an audit gap.
+    #
+    # The body refuses immediately: the side effect never runs, but the
+    # refusal itself is recorded as evidence, exactly like any other
+    # guard refusal. The plan describes the requested work (not the
+    # outcome), so a grant bound to this plan matches this run.
+    if not capabilities.synthetic_e2e:
+        mode = ExecutionMode.ISOLATED_TEST
+        outcome = context.executor.run(
+            operation_type="memory.e2e",
+            mode=mode,
+            target=bank_id,
+            body=lambda _op: {
+                "checks": [
+                    check(
+                        "e2e.isolation",
+                        CheckResult.FAIL,
+                        "the provider does not support a synthetic E2E probe",
+                    ),
+                    check("e2e.write", CheckResult.NOT_CHECKED, "not attempted"),
+                ],
+                "summary": {
+                    "bank_id": bank_id,
+                    "host": host,
+                    "refused": True,
+                    "unsupported": True,
+                },
+                "refused": True,
+            },
+            requested_by=context.requested_by,
+            principal=context.trusted_principal(),
+            operation_id=operation_id,
+            plan={
+                "operation": "memory.e2e",
+                "bank_id": bank_id,
+                "host": host,
+                "write_probe": write_probe,
+                "cleanup": cleanup,
+            },
+            scope=list(E2E_SCOPE),
+            grant_id=grant_id,
+            preconditions=[
+                "the target bank has a verifiable isolation proof",
+                "the provider supports a synthetic E2E probe",
+                "cleanup runs and is reported as separate evidence",
+            ],
+            evidence_type="validation",
+            subject=f"e2e {bank_id}",
+        )
+        if outcome.result.get("refused"):
+            outcome.refused = True
+            outcome.error = (
+                f"target {bank_id!r} is not supported for E2E; refusing to write"
+            )
+        return _to_result(outcome)
+
+    proof = provider.isolation_proof(bank_id)
+    isolation_decision = decide_isolation(
+        proof=proof,
+        provider_id=provider.provider_id,
+        resource_id=bank_id,
+        production_approval=production_approval,
+    )
+    isolation_proven = isolation_decision.allowed
+
+    # The plan is what the grant is bound to, so it must be
+    # deterministic and it must describe the *requested* work, not the
+    # outcome of checking it.
+    #
+    # Two things are therefore deliberately NOT in the plan:
+    #
+    # * the synthetic marker, which identifies this run's probe rather
+    #   than the operation -- a random marker would make every digest
+    #   unique, and no grant could ever be approved for the run it
+    #   authorises;
+    # * the isolation verdict, which is the *result* of a guard. If it
+    #   were in the plan, the plan would differ between a request that
+    #   is allowed and one that is refused, and a grant approved for
+    #   the allowed one would not match the refused one.
+    #
+    # The isolation decision travels in the operation metadata, where
+    # the isolation guard reads it.
     plan = {
         "operation": "memory.e2e",
         "bank_id": bank_id,
         "host": host,
-        "marker": marker,
         "write_probe": write_probe,
         "cleanup": cleanup,
-        "isolated": isolation_proven,
     }
 
     def body(_op: Any) -> Dict[str, Any]:
         # First statement in the body: the write happens later, so this
         # is the last gate before it.
         if not isolation_proven:
-            reason = (
-                f"target {bank_id!r} is not a verified isolated target; "
-                "the write was refused (ADR-020)"
-            )
+            reason = isolation_decision.reason
             return {
                 "checks": [
                     check("e2e.isolation", CheckResult.FAIL, reason),
@@ -205,6 +355,7 @@ def run_memory_e2e_test(
                     "marker": marker,
                     "isolated": False,
                     "refused": True,
+                    "isolation": isolation_decision.to_dict(),
                 },
                 "refused": True,
             }
@@ -222,10 +373,11 @@ def run_memory_e2e_test(
 
         checks: List[Dict[str, Any]] = []
         for stage in stages:
+            name = stage.get("name", "stage")
             checks.append(
                 check(
-                    f"e2e.{stage.get('name', 'stage')}",
-                    CheckResult.PASS if stage.get("ok") else CheckResult.WARN,
+                    f"e2e.{name}",
+                    _stage_severity(name, bool(stage.get("ok"))),
                     stage.get("detail", ""),
                 )
             )
@@ -245,7 +397,10 @@ def run_memory_e2e_test(
         checks.append(
             check(
                 "e2e.cleanup",
-                CheckResult.PASS if cleanup_ok else CheckResult.WARN,
+                # A cleanup that did not succeed leaves the probe's
+                # marker behind in the provider. That is a failure, not
+                # a warning (MEMASSURE-AUD-002 F16).
+                CheckResult.PASS if cleanup_ok else CheckResult.FAIL,
                 data.get("cleanup", {}).get("detail", "cleanup did not run"),
             )
         )
@@ -257,6 +412,7 @@ def run_memory_e2e_test(
                 "host": host,
                 "marker": marker,
                 "isolated": True,
+                "isolation": isolation_decision.to_dict(),
                 "loop": data,
             },
         }
@@ -268,11 +424,21 @@ def run_memory_e2e_test(
         target=bank_id,
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
+        operation_id=operation_id,
         plan=plan,
         scope=list(E2E_SCOPE),
         grant_id=grant_id,
+        metadata={
+            # REV-006-P0-003: the *proof* travels with the operation,
+            # not a verdict. The isolation guard verifies it against
+            # the provider and the target itself; the caller cannot
+            # assert that the target is isolated.
+            ISOLATION_PROOF_KEY: proof,
+            "production_approval": production_approval,
+        },
         preconditions=[
-            "the target bank is an isolated test bank",
+            "the target bank has a verifiable isolation proof",
             "the write uses synthetic data with a unique marker",
             "cleanup runs and is reported as separate evidence",
         ],
@@ -308,6 +474,5 @@ def _to_result(outcome: Any) -> UseCaseResult:
 __all__ = [
     "validate_agent_connection",
     "run_memory_e2e_test",
-    "is_isolated_target",
     "E2E_SCOPE",
 ]

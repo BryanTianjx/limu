@@ -44,4 +44,4 @@ MemAssure 需要建立可长期演进的 Agent Memory 工程平台。该决策�
 
 ## R1.1 审计修订提案（Proposed）
 
-授权流程分离 Request、Approval、Grant、Execution。Grant 绑定 Operation、Target、Plan Digest、Scope、Expiry、Use Limit、Approver 和 Approval Source。普通 Agent 不得批准自身请求；计划或目标变化、授权过期、撤销或重放均必须拒绝。审批主体和凭据验证由可信边界执行。
+授权流程分离 Request、Approval、Grant、Execution。Grant 绑定 Operation、Target、Plan Digest、Scope、Expiry、Use Limit、Approver 和 Approval Source。普通 Agent 不得批准自身请求；计划或目标变化、授权过期、撤销或重放均必须拒绝。审批主体和凭据验证由可信边界执行——该边界由 ADR-024 规定：主体是已验证的 `PrincipalIdentity`，审批身份来自操作系统而非调用方参数。

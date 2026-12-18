@@ -26,6 +26,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from memassure.core.contracts.isolation import (
+    IsolationBoundary,
+    IsolationProof,
+    ResourceKind,
+)
 from memassure.core.contracts.provider import (
     MemoryBank,
     ProviderCapabilities,
@@ -171,6 +176,111 @@ class HindsightProvider(ProviderPort):
             detail="deployment health inspection",
             checks=checks,
             version=version,
+        )
+
+    def isolation_proof(self, resource_id: str) -> IsolationProof:
+        """Prove, or refuse to prove, that a bank is isolated.
+
+        The proof comes from the **server's own metadata** about the
+        bank -- its tags and its declared purpose -- not from its name.
+        A production bank named ``prod-sandbox`` is still production,
+        because the name is not consulted at all.
+
+        The rules:
+
+        * the bank must exist and the server must be reachable;
+        * a bank tagged ``production`` is production, whatever it is
+          called;
+        * a bank tagged ``test`` (or ``sandbox`` / ``e2e``) *and*
+          declared disposable by the server is isolated;
+        * anything else is NOT_VERIFIABLE, which refuses the write.
+
+        Hindsight offers banks as the unit of isolation, so a bank is
+        the isolation boundary here.
+        """
+        provider_id = self.provider_id
+        try:
+            banks = self._client.list_banks()
+        except Exception as exc:  # noqa: BLE001 - an unreachable server proves nothing
+            return IsolationProof.not_verifiable(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    "the provider could not list its banks, so it cannot "
+                    f"prove the isolation of {resource_id!r}: {exc}"
+                ),
+            )
+
+        target = None
+        for bank in banks:
+            data = bank if isinstance(bank, dict) else getattr(bank, "__dict__", {})
+            bank_id = str(data.get("bank_id") or data.get("id") or "")
+            if bank_id == resource_id:
+                target = data
+                break
+
+        if target is None:
+            return IsolationProof.not_verifiable(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    f"the provider does not know a bank called "
+                    f"{resource_id!r}, so it cannot prove its isolation"
+                ),
+            )
+
+        tags = {str(t).strip().lower() for t in (target.get("tags") or [])}
+        purpose = str(target.get("purpose") or "")
+        purpose_lower = purpose.lower()
+
+        # The trusted metadata: the tags and the declared purpose.
+        metadata = {
+            "name": str(target.get("name") or ""),
+            "purpose": purpose,
+            "mission": str(target.get("mission") or ""),
+            "tags": sorted(tags),
+            "memory_units": int(target.get("memory_units", 0) or 0),
+        }
+
+        # Production is decided by the server's metadata, never by the
+        # name.
+        if "production" in tags or "prod" in tags:
+            return IsolationProof.production_resource(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                detail=(
+                    f"the provider reports bank {resource_id!r} is production"
+                ),
+                metadata=metadata,
+            )
+
+        disposable_tags = {"test", "sandbox", "e2e", "scratch", "tmp"}
+        disposable_purposes = ("test", "sandbox", "e2e", "scratch", "temporary")
+
+        tagged_disposable = bool(tags & disposable_tags)
+        purpose_disposable = any(word in purpose_lower for word in disposable_purposes)
+
+        if tagged_disposable and purpose_disposable:
+            return IsolationProof.proven(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                boundary=IsolationBoundary.DEDICATED_TEST_BANK,
+                resource_kind=ResourceKind.BANK,
+                detail=(
+                    f"the provider reports bank {resource_id!r} is a "
+                    "dedicated test bank"
+                ),
+                metadata=metadata,
+            )
+
+        return IsolationProof.not_verifiable(
+            provider_id=provider_id,
+            resource_id=resource_id,
+            detail=(
+                f"the provider's metadata for bank {resource_id!r} does not "
+                "establish that it is a disposable test resource"
+            ),
+            metadata=metadata,
         )
 
     def diagnose(self) -> ProviderHealth:

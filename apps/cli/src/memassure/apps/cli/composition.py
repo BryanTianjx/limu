@@ -30,15 +30,95 @@ from memassure.core.execution import Executor
 
 
 def build_authorization_service(
-    *, store_path: Optional[Any] = None
+    *,
+    store_path: Optional[Any] = None,
+    channel: str = "cli",
 ) -> AuthorizationService:
     """Build the authorization service.
 
     The store is what lets a request made by an agent be approved later
     by an operator in a different process -- the separation of duties
     ADR-019 requires.
+
+    Two identity sources are wired:
+
+    * the *client* principal (identified, never trusted to approve) is
+      the requester and the executor -- it is the CLI or the SDK or the
+      MCP client, which is the agent side;
+    * the *local operator* principal (verified against the operating
+      system) is the only kind that may approve.
+
+    Neither is settable by a parameter at the call site: the channel is
+    fixed by this composition root and the operator identity comes from
+    the environment (MEMASSURE-AUD-002 F01).
+
+    REV-006-P0-002: the operator's approval must additionally confirm
+    the request's challenge, and the confirmation is verified against
+    the approval provider's key -- a 0600 file, not an environment
+    variable. A process that merely inherited the environment cannot
+    produce it.
     """
-    return AuthorizationService(store=AuthorizationStore(store_path))
+    from memassure.core.authorization.approval import FileApprovalProvider
+    from memassure.core.authorization.identity import (
+        PrincipalRole,
+        resolve_client_principal,
+    )
+
+    provider = FileApprovalProvider()
+
+    def approver_resolver(request: Any = None, confirmation: Any = None) -> Any:
+        """The operator, resolved against the request being approved.
+
+        The resolver receives the request *and* the confirmation, so
+        the confirmation can be checked against *this* request's
+        challenge. A confirmation the caller supplied directly is
+        used; otherwise the environment is consulted.
+        """
+        from memassure.core.authorization.approval import (
+            resolve_approver_principal,
+        )
+        from memassure.core.authorization.identity import (
+            resolve_local_principal,
+        )
+
+        if request is None:
+            request = _pending_request()
+        return resolve_approver_principal(
+            request,
+            provider=provider,
+            confirmation=confirmation,
+            principal=resolve_local_principal(
+                roles=[PrincipalRole.APPROVER], require_interactive=False
+            ),
+        )
+
+    return AuthorizationService(
+        store=AuthorizationStore(store_path),
+        identity_resolver=lambda: resolve_client_principal(channel),
+        approver_resolver=approver_resolver,
+        approval_provider=provider,
+    )
+
+
+def _pending_request() -> Any:
+    """The request the service is about to approve.
+
+    The composition root does not know which request it is, so the
+    request-aware resolver reads it from the environment variable the
+    CLI sets just before approving.
+    """
+    import os
+
+    request_id = os.environ.get("MEMASSURE_PENDING_REQUEST_ID", "")
+    from memassure.core.authorization.store import AuthorizationStore
+
+    store = AuthorizationStore()
+    for request in store.list_requests():
+        if request.request_id == request_id:
+            return request
+    raise RuntimeError(
+        f"the request being approved was not found: {request_id!r}"
+    )
 
 
 def build_evidence_store(directory: Optional[Any] = None) -> EvidenceStore:
@@ -46,14 +126,44 @@ def build_evidence_store(directory: Optional[Any] = None) -> EvidenceStore:
     return EvidenceStore(directory)
 
 
+def build_event_store(path: Optional[Any] = None) -> Any:
+    """Build the persistent event store.
+
+    The audit trail is not optional on the default path
+    (MEMASSURE-AUD-002 F11): every operation records its events to a
+    JSONL log with a hash chain.
+    """
+    from memassure.core.contracts.event_store import JsonlEventStore
+
+    return JsonlEventStore(path)
+
+
 def build_executor(
-    *, authorization: Optional[AuthorizationService] = None,
+    *,
+    authorization: Optional["AuthorizationService"] = None,
     evidence: Optional[EvidenceStore] = None,
+    events: Optional[Any] = None,
+    provider_id: str = "",
 ) -> Executor:
-    """Build the executor that applies the policy and the authorization gate."""
+    """Build the executor that applies the policy and the authorization gate.
+
+    *provider_id* is the provider the executor will write to. The
+    isolation guard verifies that the isolation proof was issued by
+    that provider, so a proof cannot be carried over from another one
+    (REV-006-P0-003).
+    """
+    from memassure.core.execution.guards import build_default_pipeline
+
+    authorization = authorization or build_authorization_service()
+    pipeline = build_default_pipeline(
+        authorization=authorization,
+        provider_id=provider_id,
+    )
     return Executor(
-        authorization=authorization or build_authorization_service(),
+        authorization=authorization,
         evidence=evidence or build_evidence_store(),
+        events=events,
+        guards=pipeline,
     )
 
 
@@ -84,7 +194,19 @@ def build_context(
 
     authorization = build_authorization_service()
     evidence = build_evidence_store()
-    executor = Executor(authorization=authorization, evidence=evidence)
+    # The event store is injected on the default path: the audit trail
+    # must exist in every real run, not only when a caller asks for it.
+    events = build_event_store()
+    # The provider id is fixed by this composition root, so the
+    # isolation guard can check that an isolation proof was issued by
+    # the provider that will actually be written to
+    # (REV-006-P0-003).
+    executor = build_executor(
+        authorization=authorization,
+        evidence=evidence,
+        events=events,
+        provider_id="hindsight",
+    )
 
     def provider_factory() -> Any:
         from memassure.providers.hindsight.adapter import HindsightProvider
@@ -96,11 +218,22 @@ def build_context(
 
         return HindsightOperations(mode=mode)
 
+    # The principal is resolved from the environment, so it is the same
+    # for every entry point and cannot be chosen by a caller
+    # (MEMASSURE-AUD-002 F01). It is the *client* principal: identified,
+    # and never trusted to approve.
+    from memassure.core.authorization.identity import resolve_client_principal
+    from memassure.core.authorization.provider import TrustedIdentityProvider
+
     return UseCaseContext(
         executor=executor,
         provider_factory=provider_factory,
         operations_factory=operations_factory,
         requested_by=requested_by,
+        principal=resolve_client_principal("cli"),
+        identity_provider=TrustedIdentityProvider(
+            requester_resolver=lambda: resolve_client_principal("cli")
+        ),
     )
 
 
@@ -108,6 +241,7 @@ __all__ = [
     "build_context",
     "build_authorization_service",
     "build_evidence_store",
+    "build_event_store",
     "build_executor",
     "register_hosts",
 ]

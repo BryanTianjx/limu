@@ -2,10 +2,16 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, audit/memassure-aud-002-r1.0]
   pull_request:
 
 jobs:
+  # Root cause note (2026-12-15): GitHub Actions run 49442233899 failed with
+  # zero steps and runner_id=0. GitHub's annotation points at the account
+  # billing/spending limit. This is an account-level issue, not a code or
+  # workflow defect. The gate below is code-level verification; CI cannot
+  # provision a runner until the spending limit is resolved.
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -16,9 +22,14 @@ jobs:
         run: uv python install 3.12
       - name: Install dependencies
         run: uv sync --all-extras --dev
+      - name: Install the analysis tools
+        # The CI-gate tests verify the tree against mypy and bandit.
+        # Without the tools here they would skip, and the gate would
+        # only exist in its own job (REV-003-P1-003).
+        run: uv pip install mypy bandit pytest-cov
       - name: Byte-compile
         run: uv run python -m compileall -q core apps providers interfaces
-      - name: Run the tests
+      - name: Run all tests (incl. P0 negative suites)
         run: uv run pytest -q
       - name: Lint
         run: uv run ruff check .
@@ -29,10 +40,6 @@ jobs:
       - name: Compose config
         run: |
           set -euo pipefail
-          # Each profile declares `env_file: [".env"]`, and Compose resolves
-          # that against the compose file's own directory. Stage a throwaway
-          # copy with .env.example standing in as .env -- exactly the shape a
-          # real deployment has -- and validate there.
           for mode in basic production; do
             tmp="$(mktemp -d)"
             cp -r "deploy/compose/$mode/." "$tmp/"
@@ -44,3 +51,327 @@ jobs:
       - name: Shell syntax
         run: |
           for f in deploy/scripts/*.sh; do bash -n "$f"; done
+
+  package-builds:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Build all wheels
+        run: |
+          for p in core apps/cli providers/hindsight interfaces/sdk-python interfaces/mcp-server; do
+            uv build "$p" --out-dir dist
+          done
+      - name: Install all wheels with full dependency resolution in a clean venv
+        run: |
+          uv venv /tmp/full-venv
+          uv pip install --python /tmp/full-venv/bin/python dist/*.whl
+      - name: Smoke-import every public module and run a functional check
+        run: |
+          printf '%s\n' \
+            'import memassure.core.domain.check, memassure.apps.cli, memassure.providers.hindsight.adapter, memassure.sdk, memassure.mcp' \
+            'from memassure.core.authorization import AuthorizationService' \
+            'from memassure.core.execution import Executor, ExecutionMode' \
+            'from memassure.core.evidence import EvidenceStore' \
+            'import tempfile, pathlib' \
+            'svc = AuthorizationService()' \
+            'ex = Executor(authorization=svc, evidence=EvidenceStore(pathlib.Path(tempfile.mkdtemp())))' \
+            'out = ex.run(operation_type="memory.e2e", mode=ExecutionMode.READ_ONLY, target="bank", body=lambda _o: {"ok": True})' \
+            'assert out.refused is False, out.error' \
+            'print("full wheel install + import + functional OK")' \
+            > /tmp/wheel_check.py
+          /tmp/full-venv/bin/python /tmp/wheel_check.py
+
+  pep420-matrix:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        order: [core-cli-provider-sdk-mcp, mcp-sdk-provider-cli-core]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Build all wheels
+        run: |
+          for p in core apps/cli providers/hindsight interfaces/sdk-python interfaces/mcp-server; do
+            uv build "$p" --out-dir dist
+          done
+      # ── Part 1: every distribution installs and runs on its own ──────
+      #
+      # One venv per distribution. A shared target directory proves
+      # nothing about independence: the last wheel installed wins the
+      # namespace, and a broken distribution is masked by its siblings.
+      # Each venv below holds exactly one distribution, so the import
+      # that succeeds is the import that distribution alone supports.
+      #
+      # --find-links dist is required: the five distributions depend on
+      # each other and are not published to PyPI, so the sibling wheels
+      # have to be resolvable from the local build output. --no-deps is
+      # deliberately NOT used: the dependency resolution has to run for
+      # real, otherwise this step would not detect a broken dependency
+      # declaration.
+      - name: Install each distribution into its own venv
+        run: |
+          set -euo pipefail
+          for spec in \
+            "memassure-core:memassure_core" \
+            "memassure-cli:memassure_cli" \
+            "memassure-provider-hindsight:memassure_provider_hindsight" \
+            "memassure:memassure" \
+            "memassure-mcp:memassure_mcp"; do
+            dist="${spec%%:*}"
+            wheel="${spec##*:}"
+            venv="/tmp/pkg-${dist}"
+            uv venv --python 3.12 "$venv"
+            uv pip install --python "$venv/bin/python" \
+              --find-links dist "dist/${wheel}-"*.whl
+          done
+      # The smoke scripts are written to files and then run, rather
+      # than passed as `python -c` one-liners: a multi-line `-c` inside
+      # a YAML block scalar is where quoting bugs live. No heredoc is
+      # used either -- a heredoc delimiter has to sit at column 0,
+      # which the YAML block scalar's indentation forbids.
+      - name: Smoke-check each distribution in its own venv
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            'from memassure.core.domain.check import CheckResult' \
+            'assert CheckResult.PASS.value == "PASS", CheckResult.PASS' \
+            'assert CheckResult.coerce("warn") is CheckResult.WARN' \
+            > /tmp/smoke-core.py
+          /tmp/pkg-memassure-core/bin/python /tmp/smoke-core.py
+
+          printf '%s\n' \
+            'import subprocess' \
+            'from memassure.apps.cli import main' \
+            'assert callable(main), main' \
+            'proc = subprocess.run(' \
+            '    ["/tmp/pkg-memassure-cli/bin/memassure", "--help"],' \
+            '    capture_output=True, text=True,' \
+            ')' \
+            'assert proc.returncode == 0, proc.stderr' \
+            'assert "Usage" in proc.stdout, proc.stdout[:400]' \
+            > /tmp/smoke-cli.py
+          /tmp/pkg-memassure-cli/bin/python /tmp/smoke-cli.py
+
+          printf '%s\n' \
+            'from memassure.providers.hindsight.adapter import HindsightProvider' \
+            'assert callable(HindsightProvider), HindsightProvider' \
+            > /tmp/smoke-provider.py
+          /tmp/pkg-memassure-provider-hindsight/bin/python /tmp/smoke-provider.py
+
+          printf '%s\n' \
+            'from memassure.sdk import MemAssure' \
+            'client = MemAssure()' \
+            'for name in (' \
+            '    "inspect_provider",' \
+            '    "generate_report",' \
+            '    "request_authorization",' \
+            '    "approve_authorization",' \
+            '    "hosts",' \
+            '):' \
+            '    assert hasattr(client, name), name' \
+            > /tmp/smoke-sdk.py
+          /tmp/pkg-memassure/bin/python /tmp/smoke-sdk.py
+
+          printf '%s\n' \
+            'from memassure.mcp import MemAssureMCPServer' \
+            'from memassure.mcp.server import StdioServer' \
+            'server = MemAssureMCPServer()' \
+            'tools = server.list_tools()' \
+            'assert tools, "no tools registered"' \
+            'names = [tool.get("name") for tool in tools]' \
+            'assert "inspect_environment" in names, names' \
+            'assert callable(server.call_tool)' \
+            'reply = StdioServer(server).handle(' \
+            '    {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}' \
+            ')' \
+            'assert reply["result"]["tools"], reply' \
+            > /tmp/smoke-mcp.py
+          /tmp/pkg-memassure-mcp/bin/python /tmp/smoke-mcp.py
+      # ── Part 2: the shared namespace, in both orders ─────────────────
+      #
+      # Each order gets its OWN target directory. Sharing one directory
+      # between the two matrix legs would let the first leg's state
+      # satisfy the second leg's assertions.
+      #
+      # The target directory is placed at the same depth below its
+      # root as a real site-packages directory (lib/pythonX.Y/
+      # site-packages). The provider's settings module locates the
+      # repository root by walking a fixed number of parents up from its
+      # own file, so a shallower directory makes its import fail with
+      # an IndexError that has nothing to do with packaging.
+      - name: Install in matrix order ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          base="/tmp/pep420/${{ matrix.order }}"
+          rm -rf "$base"
+          mkdir -p "$base"
+          uv venv --python 3.12 "$base/checker"
+          purelib="$("$base/checker/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          target="${base}${purelib#*/checker}"
+          mkdir -p "$target"
+          case "${{ matrix.order }}" in
+            core-cli-provider-sdk-mcp)
+              order="memassure_core memassure_cli memassure_provider_hindsight memassure memassure_mcp"
+              ;;
+            mcp-sdk-provider-cli-core)
+              order="memassure_mcp memassure memassure_provider_hindsight memassure_cli memassure_core"
+              ;;
+          esac
+          for wheel in $order; do
+            uv pip install --python "$base/checker/bin/python" \
+              --target "$target" --find-links dist "dist/${wheel}-"*.whl
+          done
+          printf '%s\n' \
+            'import sys' \
+            "sys.path.insert(0, \"${target}\")" \
+            'import memassure' \
+            'assert memassure.__file__ is None, memassure.__file__' \
+            'from memassure.core.domain.check import CheckResult' \
+            'from memassure.apps.cli import main' \
+            'from memassure.providers.hindsight.adapter import HindsightProvider' \
+            'from memassure.sdk import MemAssure' \
+            'from memassure.mcp import MemAssureMCPServer' \
+            'print("PEP 420 namespace sharing OK")' \
+            > "$base/ns_check.py"
+          "$base/checker/bin/python" "$base/ns_check.py"
+
+  vuln-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+      - name: Audit dependencies for vulnerabilities
+        # A known vulnerability must fail the build. The audit tool is
+        # available in this environment, so its result is a real gate
+        # (REV-003-P1-003).
+        #
+        # "uv audit" is flagged experimental in some releases, and the
+        # explicit preview flag is what enables it there. The flag is
+        # only a *switch* for the tool, never a way to ignore its
+        # verdict: if the preview form is unavailable, the plain form
+        # runs and its exit status is the gate either way.
+        run: |
+          set -euo pipefail
+          if uv audit --preview-features audit-command 2>/dev/null; then
+            echo "uv audit: no known vulnerabilities"
+          else
+            # Either the preview flag is unsupported, or a vulnerability
+            # was found. Run the plain form to tell the two apart: it
+            # exits non-zero only when a vulnerability is present.
+            uv audit
+          fi
+
+  security-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install bandit
+        run: uv pip install bandit
+      - name: Run bandit security scan
+        # Two runs, two responsibilities:
+        #
+        # 1. The gate. HIGH severity findings fail the build. MEDIUM and
+        #    LOW findings are reported but do not block: every one of
+        #    them in this tree is a deliberate design decision that has
+        #    been reviewed -- list-based subprocess calls (never
+        #    shell=True), a loopback whitelist rather than a
+        #    bind-to-all, and an explicit refusal to tighten shared
+        #    temporary directories. A blanket "|| true" would also have
+        #    hidden a future HIGH finding, so the gate is the severity
+        #    level instead (REV-003-P1-003).
+        #
+        # 2. The report. The same tree is scanned again without the
+        #    severity filter, so MEDIUM and LOW findings are kept as an
+        #    artifact and stay reviewable.
+        #
+        # The gate run must come first: a HIGH finding has to fail the
+        # job before the non-gating report is produced.
+        run: |
+          uv run --with bandit bandit -r core apps providers interfaces \
+            --severity-level high -f json -o bandit-report.json
+          # The full report run must not gate the job, and it must not
+          # do so by swallowing its exit status either -- that is what
+          # the "|| true" form was, and it is exactly the shape this
+          # pipeline forbids. bandit owns the distinction: --exit-zero
+          # makes bandit itself exit 0 even when it found something.
+          # The severity gate above is therefore the only run that can
+          # fail the job.
+          uv run --with bandit bandit -r core apps providers interfaces \
+            --exit-zero -f json -o bandit-report-full.json
+      - name: Upload bandit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report
+          path: |
+            bandit-report.json
+            bandit-report-full.json
+
+  type-check:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install mypy
+        run: uv pip install mypy
+      - name: Run mypy
+        # A type error must fail the build. The tree is currently clean
+        # (65 source files, 0 errors), so this is a real gate and not a
+        # permanent failure (REV-003-P1-003).
+        run: uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports
+
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+      - name: Install pytest-cov
+        run: uv pip install pytest-cov
+      - name: Run tests with coverage
+        # The whole tree is measured and reported; the gate below is on
+        # the core package, where the security logic lives.
+        run: uv run --with pytest-cov pytest --cov=memassure --cov-report=term --cov-report=xml -q
+      - name: Enforce the core coverage threshold
+        # A coverage gate that is never enforced is decoration. The core
+        # package currently sits at 79%; the threshold is 75%, which
+        # leaves room for ordinary churn but fails when the security
+        # logic loses its tests (REV-003-P1-003).
+        run: |
+          set -euo pipefail
+          uv run --with pytest-cov coverage report \
+            --include="*/memassure/core/*" \
+            --fail-under=75
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml

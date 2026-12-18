@@ -77,6 +77,7 @@ def doctor(context: UseCaseContext) -> UseCaseResult:
         target="local",
         body=body,
         requested_by=context.requested_by,
+        principal=context.trusted_principal(),
         evidence_type="environment",
         subject="local prerequisites",
     )

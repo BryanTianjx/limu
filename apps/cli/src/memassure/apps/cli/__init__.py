@@ -36,6 +36,7 @@ The rules the CLI obeys, and why:
 """
 from __future__ import annotations
 
+import os
 import sys
 from typing import Any, List, Optional
 
@@ -557,7 +558,6 @@ def auth_request(
     operation_type: str = typer.Option(..., "--operation-type"),
     target: str = typer.Option(..., "--target"),
     scope: List[str] = typer.Option([], "--scope", help="Repeatable."),
-    requested_by: str = typer.Option("agent", "--requested-by"),
     justification: str = typer.Option("", "--justification"),
     plan_file: Optional[str] = typer.Option(
         None, "--plan-file",
@@ -600,7 +600,6 @@ def auth_request(
         target_id=target,
         allowed_scope=list(scope),
         plan=plan,
-        requested_by=requested_by,
         justification=justification,
     )
     _save_authorization_request(request)
@@ -616,30 +615,130 @@ def auth_request(
     else:
         print(f"request id: {request.request_id}")
         print(f"plan digest: {request.digest}")
+        # REV-006-P0-002: the operator has to see the challenge to be
+        # able to confirm it. The confirmation binds the approval to
+        # this exact request.
+        print(f"challenge: {request.challenge}")
+        print(
+            "confirm with: "
+            f"memassure auth confirm --request-id {request.request_id}"
+        )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@auth_app.command("confirm")
+def auth_confirm(
+    request_id: str = typer.Option(..., "--request-id"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Confirm a request, producing the confirmation to approve it.
+
+    REV-006-P0-002: the confirmation is a keyed MAC over the
+    request's challenge, produced by the approval provider -- the
+    operator's own trust root. It is valid for *this* request and no
+    other, and it is what ``memassure auth approve`` verifies.
+
+    The confirmation is safe to display: it is the public form of the
+    approval, not the key.
+    """
+    service = _authorization_service()
+    request = _find_request(request_id)
+    if request is None:
+        print(
+            f"error: unknown authorization request: {request_id}",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=int(ExitCode.REFUSED))
+
+    confirmation = service.confirmation_for(request)
+    payload = {
+        "schema_version": "1.0",
+        "operation_id": "auth.confirm",
+        "operation_type": "auth.confirm",
+        "mode": "read_only",
+        "status": "SUCCEEDED",
+        "checks": [],
+        "summary": {
+            "request_id": request_id,
+            "challenge": request.challenge,
+            "confirmation": confirmation,
+        },
+        "evidence_ids": [],
+        "refused": False,
+        "error": "",
+        "exit_code": 0,
+    }
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(f"request id: {request_id}")
+        print(f"challenge: {request.challenge}")
+        print(f"confirmation: {confirmation}")
+        print(
+            "approve with: "
+            f"memassure auth approve --request-id {request_id} "
+            f"--confirmation {confirmation}"
+        )
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+def _find_request(request_id: str) -> Any:
+    """The request with this id, from the persistent store."""
+    from memassure.core.authorization.store import AuthorizationStore
+
+    for request in AuthorizationStore().list_requests():
+        if request.request_id == request_id:
+            return request
+    return None
 
 
 @auth_app.command("approve")
 def auth_approve(
     request_id: str = typer.Option(..., "--request-id"),
-    approved_by: str = typer.Option("local-admin", "--approved-by"),
     expires_in: int = typer.Option(3600, "--expires-in", help="Seconds."),
     max_uses: int = typer.Option(1, "--max-uses"),
+    confirmation: Optional[str] = typer.Option(
+        None,
+        "--confirmation",
+        help=(
+            "The confirmation of the request's challenge, as printed by "
+            "'memassure auth request'. Required: a session-level marker "
+            "is not a trust root (REV-006-P0-002)."
+        ),
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
     """Approve a request and issue a grant.
 
-    A requester may not approve their own request (ADR-019, NEG-005).
+    The approver is the local operating-system user. There is no
+    ``--approved-by`` option: a caller-supplied name is not a trust root
+    (MEMASSURE-AUD-002 F01). A requester may not approve their own
+    request (ADR-019, NEG-005).
+
+    The ``--confirmation`` binds the approval to this exact request:
+    the challenge is a digest of the request's content, so a
+    confirmation made for one request cannot approve another
+    (REV-006-P0-002).
     """
     service = _authorization_service()
     try:
+        # REV-006-P0-002: the approver resolver is request-aware, so
+        # it needs to know which request is being approved.
+        os.environ["MEMASSURE_PENDING_REQUEST_ID"] = request_id
         grant = service.approve(
             request_id,
-            approved_by=approved_by,
             approval_source="local-cli",
             expires_in_seconds=expires_in,
             max_uses=max_uses,
+            confirmation=confirmation,
         )
     except Exception as exc:  # noqa: BLE001 - the gate reports its refusal
         print(f"error: {exc}", file=sys.stderr)
