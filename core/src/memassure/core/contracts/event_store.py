@@ -145,6 +145,8 @@ class JsonlEventStore:
         path: Optional[Path] = None,
         *,
         redaction_level: RedactionLevel = RedactionLevel.STRICT,
+        anchor_key_path: Optional[Path] = None,
+        external_anchor_path: Optional[Path] = None,
     ) -> None:
         """Create the store.
 
@@ -154,6 +156,14 @@ class JsonlEventStore:
             redaction_level: how much incidental text is scrubbed in
                 the stored payload. Strict by default: a credential
                 must never reach the log (REV-007-F09).
+            anchor_key_path: optional HMAC key (outside the log
+                directory) that signs the checkpoint, so a forged or
+                truncated log is refused (REV-009-R6). When None the
+                checkpoint is unsigned and truncation is detected only
+                by the digest mismatch.
+            external_anchor_path: optional separate file, outside the
+                log directory, holding the last anchored tail; when set
+                it is checked on every append as a second anchor.
         """
         if path is None:
             from memassure.core.contracts.store import default_layout
@@ -161,10 +171,17 @@ class JsonlEventStore:
             path = default_layout().events_file()
         self.path = Path(path)
         self.redaction_level = redaction_level
-        # REV-009-F004: the external checkpoint that anchors the log's
-        # tail, so that deleting a whole tail of the log does not leave
-        # a chain that still verifies.
-        self._checkpoint = EventCheckpoint(self.path)
+        # REV-009-F004 / R6: the external checkpoint that anchors the
+        # log's tail, so that deleting a whole tail of the log does not
+        # leave a chain that still verifies. With an anchor key
+        # (outside the log directory) the checkpoint is signed; an
+        # optional external anchor file gives a second, independent
+        # anchor. See EventCheckpoint.
+        self._checkpoint = EventCheckpoint(
+            self.path,
+            anchor_key_path=anchor_key_path,
+            external_anchor_path=external_anchor_path,
+        )
 
     # ── file handling ────────────────────────────────────────────────────
     def _ensure_ready(self) -> None:
@@ -288,7 +305,7 @@ class JsonlEventStore:
             # back is refused too.
             current_tail = records[-1].digest if records else GENESIS_DIGEST
             current_sequence = records[-1].sequence if records else 0
-            mismatch = self._checkpoint.verify(
+            mismatch, _report = self._checkpoint.verify(
                 tail_digest=current_tail,
                 sequence=current_sequence,
             )
@@ -430,9 +447,19 @@ class JsonlEventStore:
         return [record.to_dict() for record in records]
 
     def read_for_operation(self, operation_id: str) -> List[Dict[str, Any]]:
-        """The events of one operation, in order."""
+        """The events of one operation, in order.
+
+        REV-009-O1: uses the strict reader (:meth:`read_events`) so a
+        damaged log raises instead of silently returning a partial
+        result. The previous implementation filtered the lenient
+        :meth:`read` output, which dropped corrupt lines (their
+        operation_id is empty) and could look complete while a line was
+        missing.
+        """
         return [
-            event for event in self.read() if event.get("operation_id") == operation_id
+            event
+            for event in self.read_events()
+            if event.get("operation_id") == operation_id
         ]
 
     # ── integrity ────────────────────────────────────────────────────────

@@ -38,6 +38,8 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.contracts.store import atomic_write_text
 from memassure.core.domain.check import CheckResult
+from memassure.core.contracts.keyring import KeyringError, load_key
+from memassure.core.evidence.mac import verify_mac
 from memassure.core.evidence.redaction import (
     RedactionLevel,
     redact_mapping,
@@ -125,6 +127,7 @@ class EvidenceStore:
         *,
         redaction_level: RedactionLevel = RedactionLevel.STRICT,
         integrity: bool = True,
+        mac_key_path: Optional[Path] = None,
     ) -> None:
         """Create the store.
 
@@ -133,6 +136,11 @@ class EvidenceStore:
                 ``~/.config/memassure/evidence``.
             redaction_level: how hard to scrub payloads. Strict by default.
             integrity: whether to stamp and verify a content hash.
+            mac_key_path: optional path to the HMAC key that makes record
+                authenticity provable (REV-009-R5). When set, written
+                records carry a MAC and ``verify`` checks it; the key must
+                not live inside *directory* (the writer could replace it).
+                When None, verification is integrity-only and says so.
         """
         self.directory = (
             Path(directory)
@@ -141,6 +149,21 @@ class EvidenceStore:
         )
         self.redaction_level = redaction_level
         self.integrity = integrity
+        # REV-009-R5: load the MAC key now, and refuse it if it is
+        # co-located with the evidence directory (the data writer would
+        # be able to replace it, voiding the MAC).
+        try:
+            self._mac_key = load_key(
+                key_path=mac_key_path,
+                data_dir=self.directory,
+            )
+        except KeyringError:
+            raise
+        if mac_key_path is not None and self._mac_key is None:
+            raise KeyringError(
+                f"an MAC key path was given ({mac_key_path}) but no key "
+                "could be loaded from it"
+            )
 
     # ── building ─────────────────────────────────────────────────────────
     def build(
@@ -212,6 +235,15 @@ class EvidenceStore:
         if not _is_safe_evidence_id(record.evidence_id):
             raise ValueError(f"unsafe evidence id: {record.evidence_id!r}")
         data = record.to_dict()
+        # REV-009-R5: when an MAC key is configured, sign the record so
+        # authenticity is provable (not just tamper-evident). The MAC
+        # covers the content only (not the hash, not the MAC fields), so
+        # it is computed first; the content hash is then computed over
+        # the content plus the MAC, binding both.
+        if self._mac_key is not None:
+            from memassure.core.evidence.mac import attach_mac
+
+            data = attach_mac(data, self._mac_key)
         if self.integrity:
             data.pop("record_hash", None)
             data["record_hash"] = record_hash(data)
@@ -275,7 +307,22 @@ class EvidenceStore:
 
     # ── verification ─────────────────────────────────────────────────────
     def verify(self, path: Path) -> Dict[str, Any]:
-        """Re-check a written record against its content hash."""
+        """Re-check a written record against its content hash and MAC.
+
+        Two independent results are returned, because they answer
+        different questions (REV-009-R5 / F-006):
+
+        * ``integrity`` -- the record hash still matches the content
+          (catches accidental corruption and naive edits).
+        * ``authenticity`` -- with an MAC key configured, the HMAC
+          verifies under that key (catches edits by someone who also
+          recomputes the hash). Without a key it is
+          ``"integrity-only"``: authenticity is not claimed.
+
+        A record edited and re-hashed by an attacker who has the store
+        but not the MAC key keeps ``integrity=True`` and
+        ``authenticity=False``.
+        """
         path = Path(path)
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -293,15 +340,31 @@ class EvidenceStore:
             }
         stored = record.get("record_hash")
         expected = record_hash(record)
-        return {
-            "valid": stored == expected,
+        integrity_ok = stored == expected
+        result: Dict[str, Any] = {
+            "valid": integrity_ok,
             "path": str(path),
             "recorded_hash": stored,
             "expected_hash": expected,
+            "integrity": "ok" if integrity_ok else "mismatch",
+            "authenticity": "integrity-only",
+            "mac_key_id": record.get("mac_key_id"),
             "reason": ""
-            if stored == expected
+            if integrity_ok
             else "record_hash mismatch (record was modified)",
         }
+        if self._mac_key is not None:
+            ok, reason = verify_mac(record, self._mac_key)
+            result["authenticity"] = "ok" if ok else "failed"
+            result["mac_valid"] = ok
+            if not ok:
+                # An authenticity failure is not necessarily an
+                # integrity failure (an attacker can re-hash). Report
+                # both, but mark the record not valid for trust.
+                result["valid"] = False
+                if integrity_ok:
+                    result["reason"] = reason
+        return result
 
     def verify_all(self) -> List[Dict[str, Any]]:
         """Verify every stored record.
