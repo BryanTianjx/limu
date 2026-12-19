@@ -14,12 +14,12 @@
 
 | 项 | 发现 | 优先 | 状态 |
 |---|---|---|---|
-| R5 | 证据 MAC（F-006 防伪缺口） | P1 | 待整改 |
-| R6 | Checkpoint 外部签名/外部锚定（F-004 尾部删除防绕过） | P1 | 待整改 |
-| R7 | 完整架构依赖矩阵（F-011 边界 + #7 原始范围） | P1 | 待整改 |
-| O1 | `read_for_operation` 用宽松 `read()`（F-008 调用点未同步） | P1（小） | 待整改 |
-| O2 | F-012 Host Plugin：README 展示但无独立 Distribution | P2 | 待处理（需产品取舍） |
-| O3 | 远端 CI 以新 commit 重新取证 | 阻断级验收 | 需 push 授权 |
+| R5 | 证据 MAC（F-006 防伪缺口） | P1 | **已实施** `ab6d689` + 密钥路由修 `b970b43`：16 负向测试 |
+| R6 | Checkpoint 外部签名/外部锚定（F-004 尾部删除防绕过） | P1 | **已实施** `ab6d689`：截断/伪造/无 MAC/外部锚点不一致/回退全覆盖 |
+| R7 | 完整架构依赖矩阵（F-011 边界 + #7 原始范围） | P1 | **已实施** `ab6d689`：8 测试，实树 0 违规 |
+| O1 | `read_for_operation` 用宽松 `read()`（F-008 调用点未同步） | P1（小） | **已实施** `ab6d689`（改严格 `read_events()`） |
+| O2 | F-012 Host Plugin：README 展示但无独立 Distribution | P2 | **文档纠正已实施**（README + DELIVERY-CAPABILITY-STATUS）；原生 Plugin 未实现，ADR-014 仍 Proposed（接口未完全定），需产品取舍 |
+| O3 | 远端 CI 以新 commit 重新取证 | 阻断级验收 | 已 push（见 §8）；远端 Run 结果待取证 |
 
 R5/R6 共享密钥根与 HMAC 模式（已有 `MEMASSURE_ISOLATION_PROOF_KEY` 既成范式），合并一个补丁面、一次测试运行。
 R7 纯测试/架构约束，不碰运行时安全路径，可独立验证。

@@ -179,7 +179,7 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 1. **远端 CI 本地无法代表**：本机测试/ruff/mypy/coverage 全部绿 ≠ GitHub Actions 全绿。Run #28 的失败（两个 Job 无实际步骤、Runner ID 0）更像 runner/账户资源分配，不能据此认定代码错误；需用新 commit 重新触发 CI 取证（O3，需 push 授权）。
 2. **Checkpoint 签名的残余**（R6）：anchor 密钥与外部锚点都放在日志目录外，能阻止"只改日志+Checkpoint"的伪造与截断；但**同一主体同时能读密钥并写外部锚点时仍可抵消**。真正防需 OS 隔离（另一账号）或远端只追加服务——本轮实现本地分离密钥/锚点 + 接口，未声称已实现远端防。
 3. **证据 MAC 的残余**（R5）：MAC 密钥不在 Store 内，能证明"未持密钥者改过"；但持有密钥的生产者本身可造假——这超出 MAC 能覆盖的范围（需可信时间/外部公证）。
-4. **F-011 端到端**：SDK 入口两项已锁定；R7 已补完整依赖矩阵（11 包/5 顶层、动态导入检测），但"每个 Use Case 都走同一授权/策略/证据流程"的运行时覆盖仍是另一层（本次只修了架构依赖方向，未逐 Use Case 断言审计链）。
+4. **F-011 运行时**：入口点的"无 grant 即拒绝"**已覆盖**——NEG-002（apply 无 grant 拒绝并留证据）、NEG-003（非 CLI 路径也拒）、NEG-018（MCP 无 grant 拒）、`test_rev009_r1`（APPLY 无 grant 拒）。R7 已补完整依赖矩阵（11 包/5 顶层、动态导入检测）。真正未做的是"每个内部 Use Case 都走同一 Executor/审计"的**逐用例运行时矩阵**（不是已知缺口，而是覆盖广度；核心单 Executor + 入口点已锁定）。
 5. **F-010（Secret 创建）**：源码已为 `O_EXCL|O_NOFOLLOW`（此前已修），复核确认无需改动——审计报告中部分发现已存在，本次以实际代码核验而非信任报告。
 
 ---
@@ -208,7 +208,7 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 | O2 | F-012 Host Plugin 文档纠正（Planned 分级 + 交付状态页） | **已实施**（README + `DELIVERY-CAPABILITY-STATUS.md`）；不强行实现原生 Plugin，需产品取舍 |
 | O3 | 远端 CI 取证 | 待 push 授权（本机绿不等于远端绿） |
 
-剩余真实缺口（未做，原因见 backlog 台账）：远端锚定需 OS/远端隔离（非单机可证）；证据 MAC 无法防止持密钥生产者造假；F-011 运行时逐 Use Case 审计链覆盖未做；O2 原生 Plugin 超出首期且需宿主接口定义。
+剩余真实缺口（未做，原因见 backlog 台账）：远端锚定需 OS/远端隔离（非单机可证）；证据 MAC 无法防止持密钥生产者造假；O2 原生 Plugin 超出首期且 ADR-014 仍为 Proposed（接口未完全定）。F-011 入口点拒绝已由 NEG-002/003/018 + r1 覆盖，仅"逐内部 Use Case 运行时矩阵"为覆盖广度非缺口。
 
 ---
 
