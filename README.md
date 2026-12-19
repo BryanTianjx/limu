@@ -135,17 +135,24 @@ Host Plugin ─┘                                   │
                         Provider Adapters                  Evidence Store
 ```
 
-The layering is enforced by `tests/architecture/test_layer_dependencies.py`,
-not by convention. The rules:
+> Host Plugin (`memassure-plugin-<host>`) is **Planned**, not a delivered
+> distribution: there is no installable plugin package today. The delivered
+> entry points are the CLI, the Python SDK, the MCP Server and the Skills.
+> Host integration today goes through Skills and the MCP/CLI surfaces, not a
+> native plugin adapter. See `docs/audits/MEMASSURE-AUD-002-...md` (F19).
+
+The layering is enforced by
+`tests/architecture/test_layer_dependencies.py` and the data-driven matrix
+`tests/architecture/dependency_matrix.py`, not by convention. The rules:
 
 * the domain imports nothing from `memassure.*`;
 * the contracts depend only on the domain;
 * the application layer names no adapter;
 * the CLI names a concrete adapter in exactly one file — the composition
-  root — and nowhere else.
-
-See `docs/architecture/SAD-001-system-architecture.md` for the full
-architecture and `docs/adr/` for the decisions.
+  root — and nowhere else;
+* the matrix covers every distribution (core, provider, CLI, SDK, MCP) and
+  also detects dynamically imported edges (`importlib.import_module`,
+  `__import__`); see `tests/architecture/test_dependency_matrix.py`.
 
 ### Layout
 
