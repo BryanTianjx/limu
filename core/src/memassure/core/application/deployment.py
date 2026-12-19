@@ -38,6 +38,18 @@ from memassure.core.domain.operation import ExecutionMode
 #: The scope a deployment apply needs authorized.
 DEPLOY_SCOPE = ("deployment.apply",)
 
+#: The operation type of the *plan* half of a deployment.
+#:
+#: REV-009-F001: the plan and the apply are two different operations.
+#: The plan is declared pure (it only describes what would change), so
+#: it may run in PLAN mode; the apply is a write, so it needs a grant.
+#: Before this split, both used ``provider.deploy`` and the mode alone
+#: decided whether a grant was needed.
+DEPLOY_PLAN_OPERATION = "provider.deploy.plan"
+
+#: The operation type of the *apply* half of a deployment.
+DEPLOY_APPLY_OPERATION = "provider.deploy"
+
 
 def build_deployment_plan(mode: str, operations: Any) -> Dict[str, Any]:
     """Compute the deployment plan for *mode*.
@@ -136,7 +148,13 @@ def plan_deployment(
         return {"checks": checks, "summary": summary}
 
     outcome = context.executor.run(
-        operation_type="provider.deploy",
+        # REV-009-F001: the plan and the apply are distinct operation
+        # types, so the Executor can tell from the *trusted registry*
+        # whether the operation may run in this mode. The plan is
+        # pure; the apply is a write and needs a grant.
+        operation_type=(
+            DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION
+        ),
         mode=execution_mode,
         target=mode,
         body=body,

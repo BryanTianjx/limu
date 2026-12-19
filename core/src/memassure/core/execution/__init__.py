@@ -22,13 +22,18 @@ authorization service, the policy and the evidence store.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.authorization import AuthorizationDenied
 from memassure.core.authorization.identity import PrincipalIdentity
 from memassure.core.contracts.authorization import AuthorizationPort
+from memassure.core.contracts.mode_contract import (
+    ModeContractViolation,
+    SideEffect,
+    assert_body_is_plannable,
+    contract_for,
+)
 from memassure.core.contracts.operation import plan_digest
 from memassure.core.contracts.policy import PolicyPort
 from memassure.core.contracts.store import EventStorePort
@@ -44,6 +49,7 @@ from memassure.core.execution.guards import (
     GuardResult,
     build_default_pipeline,
 )
+from memassure.core.execution.deployment_mode import resolve_deployment_mode
 from memassure.core.execution.operations import default_operation_registry
 
 #: A use-case body: receives the operation context, returns a result dict.
@@ -114,6 +120,7 @@ class Executor:
         policy: Optional[PolicyPort] = None,
         events: Optional[EventStorePort] = None,
         guards: Optional[GuardPipeline] = None,
+        require_audit_trail: Optional[bool] = None,
     ) -> None:
         """Create the executor.
 
@@ -127,6 +134,22 @@ class Executor:
                 default pipeline is built over *authorization*, so the
                 executor always has one and the body can never run
                 without it (MEMASSURE-AUD-002 F05).
+            require_audit_trail: whether a side-effecting operation
+                must have an event store. REV-009-F004: an operation
+                that changes something and leaves no audit trail is the
+                gap the trail exists to close.
+
+                The default follows the *deployment mode*: a production
+                executor always requires one and refuses a write
+                without it. A basic (development) executor does not
+                require one, because requiring it there would break
+                the read-only and unit-test paths that legitimately run
+                without an audit log -- and it would make the rule
+                unenforceable in the one place it matters least.
+
+                Passing it explicitly overrides the default in either
+                direction, so a deployment can opt into the stricter
+                rule in basic mode.
         """
         self.authorization = authorization
         self.evidence = evidence
@@ -142,8 +165,23 @@ class Executor:
         # A production deployment therefore cannot be given a BASIC
         # pipeline -- neither through the default construction nor by
         # injecting one explicitly (REV-008-F03).
-        self._deployment_mode = DeploymentMode(
-            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
+        #
+        # REV-009-F002: the mode now comes from the *deployment trust
+        # root* -- a protected configuration file -- and not from the
+        # process environment alone. The environment can raise the
+        # level but never lower it, so an agent that can set
+        # ``MEMASSURE_DEPLOYMENT_MODE=basic`` for a child process cannot
+        # weaken a deployment the trusted root declared production.
+        self._deployment = resolve_deployment_mode()
+        self._deployment_mode = self._deployment.mode
+        # REV-009-F004: the audit-trail requirement is a property of
+        # the deployment, resolved once here rather than discovered at
+        # run time. A production executor refuses a side-effecting
+        # operation without an event store.
+        self._require_audit_trail = (
+            self._deployment_mode is DeploymentMode.PRODUCTION
+            if require_audit_trail is None
+            else bool(require_audit_trail)
         )
         # F01: only the canonical pipeline built for this authorization
         # may execute. An injected pipeline with the same guard names
@@ -217,16 +255,109 @@ class Executor:
     def _requires_grant(self, mode: ExecutionMode, operation_type: str) -> bool:
         """Whether *operation_type* in *mode* needs a grant.
 
-        F02: APPLY/ISOLATED_TEST always need a grant; PLAN never does;
-        READ_ONLY needs a grant unless the trusted registry proves the
-        operation cannot change state. The injectable policy is never
-        consulted for this decision.
+        F02: APPLY/ISOLATED_TEST always need a grant; the injectable
+        policy is never consulted for this decision.
+
+        REV-009-F001: the grant requirement is now derived from the
+        *mode contract* and the *declared side effect* of the
+        operation type, so it cannot be talked out of. An operation
+        whose declared side effect is ``WRITE`` needs a grant in every
+        mode, including ``READ_ONLY`` and ``PLAN``: the grant is what
+        authorises the write, not the mode the caller labelled it
+        with.
         """
-        if mode is ExecutionMode.PLAN:
-            return False
-        if mode.has_side_effects:
+        contract = contract_for(mode)
+        if contract.requires_grant:
             return True
-        return not self._operations.is_read_only(operation_type)
+        declared = self._operations.side_effect(operation_type)
+        if declared is SideEffect.WRITE:
+            # A write operation always needs a grant. The mode may not
+            # lower that.
+            return True
+        return False
+
+    def _mode_contract_violation(
+        self,
+        *,
+        mode: ExecutionMode,
+        operation_type: str,
+        subject: Optional[str],
+    ) -> Optional[ExecutionOutcome]:
+        """Check the mode contract before anything runs.
+
+        REV-009-F001: the operation type's *declared* side effect (from
+        the trusted registry) must be permitted by the contract of the
+        mode. A write operation cannot run in ``READ_ONLY`` or
+        ``PLAN``, and a non-pure operation cannot run in ``PLAN``.
+
+        The declaration lives in trusted code, so the caller cannot
+        declare ``memory.deploy`` to be pure and slip a write through
+        a PLAN.
+
+        Returns an ``ExecutionOutcome`` refusal when the pair violates
+        the contract, or ``None`` when it is permitted.
+        """
+        contract = contract_for(mode)
+        declared = self._operations.side_effect(operation_type)
+        if contract.permits(declared):
+            return None
+
+        reason = (
+            f"the operation {operation_type!r} declares the side effect "
+            f"{declared.value!r}, which the {mode.value!r} mode does not "
+            f"permit (permitted: "
+            + ", ".join(sorted(e.value for e in contract.permitted_side_effects))
+            + "); refusing to run the body (REV-009-F001)"
+        )
+        context = OperationContext(
+            operation_type=operation_type,
+            mode=mode,
+            target=subject or "",
+            requested_by="unknown",
+        )
+        context.mark_failed(result_ref="mode-contract")
+        self._record_event(context, "mode_contract_violation", {"reason": reason})
+        ev = self.evidence.build(
+            operation_id=context.operation_id,
+            evidence_type="authorization",
+            subject=subject or "",
+            status=CheckResult.FAIL,
+            payload={
+                "reason": reason,
+                "operation_type": operation_type,
+                "mode": mode.value,
+                "declared_side_effect": declared.value,
+            },
+        )
+        self.evidence.write(ev)
+        # REV-009-F007: the refusal event carries the evidence id and
+        # its record hash, so the chain binds the operation to the
+        # evidence content -- an evidence record that is swapped or
+        # edited afterwards breaks the event that referenced it.
+        context.add_evidence(ev.evidence_id)
+        evidence_hashes = self._evidence_hashes(context)
+        self._record_event(
+            context,
+            "mode_contract_violation",
+            {
+                "reason": reason,
+                "evidence_ids": list(context.evidence_refs),
+                "evidence_hashes": evidence_hashes,
+            },
+        )
+        return ExecutionOutcome(
+            context=context,
+            refused=True,
+            error=reason,
+            checks=[
+                {
+                    "name": "mode.contract",
+                    "result": CheckResult.FAIL.value,
+                    "detail": reason,
+                }
+            ],
+            evidence_ids=list(context.evidence_refs),
+        )
 
     def run(
         self,
@@ -308,6 +439,65 @@ class Executor:
             )
 
         # ── 2. plan ───────────────────────────────────────────────────
+        #
+        # REV-009-F001: the mode contract is checked *before* the plan
+        # digest is computed and long before the body runs. A body
+        # whose declared side effect the mode does not permit never
+        # executes -- the refusal is written as evidence, so the gap is
+        # auditable rather than silent.
+        contract_refusal = self._mode_contract_violation(
+            mode=mode,
+            operation_type=operation_type,
+            subject=subject or target,
+        )
+        if contract_refusal is not None:
+            return contract_refusal
+
+        # REV-009-F004: a side-effecting operation must have an audit
+        # trail. The event store is optional for a read-only or plan
+        # operation -- those change nothing -- but an operation that
+        # writes without one leaves no record that it wrote. The
+        # refusal happens *before* the body runs, so nothing is
+        # changed and then forgotten.
+        if (
+            self.events is None
+            and self._require_audit_trail
+            and contract_for(mode).permits(SideEffect.WRITE)
+        ):
+            reason = (
+                "this executor has no event store, so a side-effecting "
+                "operation would leave no audit trail; refusing to run the "
+                "body (REV-009-F004). Inject an EventStorePort on the "
+                "production composition root."
+            )
+            context.mark_failed(result_ref="audit-trail")
+            ev = self.evidence.build(
+                operation_id=context.operation_id,
+                evidence_type="authorization",
+                subject=subject or target,
+                status=CheckResult.FAIL,
+                payload={
+                    "reason": reason,
+                    "operation_type": operation_type,
+                    "mode": mode.value,
+                },
+            )
+            path = self.evidence.write(ev)
+            context.add_evidence(ev.evidence_id)
+            return ExecutionOutcome(
+                context=context,
+                refused=True,
+                error=reason,
+                checks=[
+                    {
+                        "name": "audit.trail",
+                        "result": CheckResult.FAIL.value,
+                        "detail": reason,
+                    }
+                ],
+                evidence_ids=list(context.evidence_refs),
+            )
+
         effective_plan = (
             plan
             if plan is not None
@@ -601,6 +791,49 @@ class Executor:
             )
 
         # ── 5. verify ────────────────────────────────────────────────
+        #
+        # REV-009-F001: in PLAN mode the body's *result* is checked for
+        # mutation markers before it is accepted. A plan that reports
+        # having applied, created or deleted something is not a plan --
+        # it is a side effect that slipped through the mode. The
+        # refusal is written as evidence.
+        if mode is ExecutionMode.PLAN:
+            try:
+                assert_body_is_plannable(result)
+            except ModeContractViolation as exc:
+                context.mark_failed(result_ref="mode-contract")
+                self._record_event(
+                    context,
+                    "mode_contract_violation",
+                    {"reason": str(exc)},
+                )
+                ev = self.evidence.build(
+                    operation_id=context.operation_id,
+                    evidence_type="authorization",
+                    subject=subject or target,
+                    status=CheckResult.FAIL,
+                    payload={
+                        "reason": str(exc),
+                        "operation_type": operation_type,
+                        "mode": mode.value,
+                    },
+                )
+                path = self.evidence.write(ev)
+                context.add_evidence(ev.evidence_id)
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error=str(exc),
+                    checks=[
+                        {
+                            "name": "mode.contract",
+                            "result": CheckResult.FAIL.value,
+                            "detail": str(exc),
+                        }
+                    ],
+                    evidence_ids=list(context.evidence_refs),
+                )
+
         checks = list(result.get("checks", []))
         verdict_error = ""
         for check in checks:
@@ -659,13 +892,54 @@ class Executor:
             )
             context.metadata["claim_id"] = claim_id
 
-        self._record_event(context, "completed", {"status": context.status.value})
+        self._record_event(
+            context,
+            "completed",
+            {
+                "status": context.status.value,
+                # REV-009-F007: bind the evidence to the chain. The
+                # event's digest now covers the evidence id *and* the
+                # evidence record's own content hash, so an evidence
+                # record that is edited or swapped after the fact
+                # breaks the event that referenced it. Without this the
+                # chain covered the operation's status but not the
+                # evidence it produced.
+                "evidence_ids": list(context.evidence_refs),
+                "evidence_hashes": self._evidence_hashes(context),
+            },
+        )
         return ExecutionOutcome(
             context=context,
             result=result,
             checks=checks,
             evidence_ids=list(context.evidence_refs),
         )
+
+    def _evidence_hashes(self, context: OperationContext) -> Dict[str, str]:
+        """The content hash of each evidence record of this operation.
+
+        REV-009-F007: the evidence id identifies *which* record; the
+        record hash identifies *what it said*. Both are needed: an id
+        alone can be pointed at a different record.
+
+        A record that cannot be read contributes no hash rather than a
+        wrong one -- the event still records the id, and the missing
+        hash is itself the signal that something is wrong.
+        """
+        hashes: Dict[str, str] = {}
+        reader = getattr(self.evidence, "read", None)
+        if reader is None:
+            return hashes
+        for evidence_id in context.evidence_refs:
+            try:
+                record = reader(evidence_id)
+            except Exception:  # noqa: BLE001 - an unreadable record is not fatal
+                continue
+            if isinstance(record, dict):
+                digest = record.get("record_hash")
+                if isinstance(digest, str) and digest:
+                    hashes[evidence_id] = digest
+        return hashes
 
     # ── guard pipeline trust integrity (REV-004) ──────────────────────
 
@@ -863,8 +1137,19 @@ class Executor:
         the exception propagates, so the caller sees that the audit
         trail is broken.
 
-        The event store is optional -- a caller that wants no audit
-        trail can leave it unset -- but when it is set, it must work.
+        REV-009-F004: the event store is no longer optional for a
+        side-effecting operation. A production operation that changed
+        something and left no audit trail is exactly the gap the
+        audit trail exists to close, so an Executor without an event
+        store refuses a write. Read-only and plan operations may run
+        without one -- they changed nothing.
+
+        REV-009-F007: the evidence this operation produced travels
+        with the completion event. The event's digest then covers the
+        evidence id and the evidence record's own hash, which is what
+        binds the evidence to the chain: an evidence record that is
+        swapped or edited afterwards breaks the event that referenced
+        it.
         """
         if self.events is None:
             return

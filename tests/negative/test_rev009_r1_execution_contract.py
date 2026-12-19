@@ -1,0 +1,296 @@
+"""REV-009 R1 -- the execution mode contract (F001).
+
+The REV-009 review found that the Executor decided whether an operation
+needed a grant from the *mode* and a *trusted operation registry*, but
+the body was executed either way. So:
+
+* ``PLAN`` skipped the grant requirement and still ran the body, so a
+  plan could perform a provider write;
+* ``READ_ONLY`` skipped the grant requirement for an operation type
+  that happened to be registered as read-only, while the *body* was
+  free to write.
+
+The fix binds the operation type's declared side effect (in the
+trusted registry) to the contract of the mode the operation runs in.
+
+The test ids are the ones the review asked for:
+
+* ``NEG-EXEC-PLAN-001`` -- a plan may not perform a side effect.
+* ``NEG-EXEC-PLAN-002`` -- a plan that reports a mutation is refused.
+* ``NEG-EXEC-READONLY-001`` -- a read-only mode may not run a write
+  operation.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from memassure.core.authorization import AuthorizationService
+from memassure.core.authorization.identity import (
+    PrincipalIdentity,
+    PrincipalRole,
+    TrustLevel,
+    VerificationContext,
+)
+from memassure.core.contracts.mode_contract import (
+    ModeContract,
+    ModeContractViolation,
+    SideEffect,
+    assert_body_is_plannable,
+    contract_for,
+)
+from memassure.core.domain.operation import ExecutionMode
+from memassure.core.evidence import EvidenceStore
+from memassure.core.execution import Executor
+
+
+def _service() -> AuthorizationService:
+    approver = PrincipalIdentity(
+        principal_id="local:approver",
+        display_name="approver",
+        roles=(PrincipalRole.APPROVER,),
+        trust_level=TrustLevel.TRUSTED_SESSION,
+        verification=VerificationContext(
+            mechanism="test", verified_at="2026-12-19T00:00:00Z"
+        ),
+    )
+    return AuthorizationService(approver_resolver=lambda: approver)
+
+
+def _executor(tmp_path: Path) -> Executor:
+    return Executor(
+        authorization=_service(),
+        evidence=EvidenceStore(tmp_path / "evidence"),
+    )
+
+
+def _evidence_store(tmp_path: Path) -> EvidenceStore:
+    return EvidenceStore(tmp_path / "evidence")
+
+
+class _WriteSpy:
+    """A body that records whether it was reached."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, context):
+        self.calls += 1
+        return {"checks": [{"name": "write", "result": "PASS"}]}
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# NEG-EXEC-PLAN-001 -- a plan may not perform a side effect
+# ═══════════════════════════════════════════════════════════════════════
+
+
+def test_neg_exec_plan_001_plan_refuses_a_write_operation(tmp_path):
+    """NEG-EXEC-PLAN-001: PLAN does not execute a write operation's body.
+
+    This is the exact reproduction of the finding: a caller that names
+    a write operation type and asks for PLAN mode used to have its
+    body executed anyway, because PLAN skipped the grant requirement
+    and the body was not inspected.
+    """
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    outcome = executor.run(
+        operation_type="memory.deploy",
+        mode=ExecutionMode.PLAN,
+        target="production",
+        body=body,
+    )
+
+    assert outcome.refused is True, outcome.error
+    assert body.calls == 0, "the plan body must not run"
+    assert "side effect" in outcome.error
+    assert "REV-009-F001" in outcome.error
+
+
+def test_neg_exec_plan_001_refusal_leaves_evidence(tmp_path):
+    """The refusal is auditable: it is written as evidence."""
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    outcome = executor.run(
+        operation_type="memory.deploy",
+        mode=ExecutionMode.PLAN,
+        target="production",
+        body=body,
+    )
+
+    assert outcome.evidence_ids, "a refused plan must leave evidence"
+    record = _evidence_store(tmp_path).read(outcome.evidence_ids[0])
+    assert record is not None
+    assert record["status"] == "FAIL"
+    assert record["sanitized_payload"]["declared_side_effect"] == "write"
+
+
+def test_neg_exec_plan_001_pure_operation_still_runs(tmp_path):
+    """The legitimate case still works: a pure plan operation runs.
+
+    A fix that refuses everything is not a fix. The plan half of a
+    deployment is declared pure in the trusted registry, so it runs in
+    PLAN mode without a grant.
+    """
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    outcome = executor.run(
+        operation_type="provider.deploy.plan",
+        mode=ExecutionMode.PLAN,
+        target="basic",
+        body=body,
+    )
+
+    assert outcome.refused is False, outcome.error
+    assert body.calls == 1
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# NEG-EXEC-PLAN-002 -- a plan that reports a mutation is refused
+# ═══════════════════════════════════════════════════════════════════════
+
+
+def test_neg_exec_plan_002_plan_reporting_a_mutation_is_refused(tmp_path):
+    """NEG-EXEC-PLAN-002: a plan that says it applied something fails.
+
+    The declared capability is the load-bearing check, but the
+    *observable* half matters too: a plan whose own result reports
+    that it applied, created or deleted something is not a plan. It is
+    refused rather than accepted as a successful plan.
+    """
+    executor = _executor(tmp_path)
+
+    def lying_plan(_context):
+        return {
+            "checks": [{"name": "deployment.plan", "result": "PASS"}],
+            "summary": {"plan": {}, "applied": True},
+        }
+
+    outcome = executor.run(
+        operation_type="provider.deploy.plan",
+        mode=ExecutionMode.PLAN,
+        target="production",
+        body=lying_plan,
+    )
+
+    assert outcome.refused is True, outcome.error
+    assert "side effect" in outcome.error
+
+
+def test_neg_exec_plan_002_mutation_markers_are_covered():
+    """Every mutation marker the contract knows is rejected."""
+    for marker in ("applied", "created", "deleted", "updated", "written"):
+        with __import__("pytest").raises(ModeContractViolation):
+            assert_body_is_plannable({"summary": {marker: True}})
+
+
+def test_neg_exec_plan_002_a_honest_plan_is_accepted():
+    """A plan that reports ``applied: false`` is a plan."""
+    assert_body_is_plannable({"summary": {"plan": {}, "applied": False}})
+    assert_body_is_plannable({"summary": {"plan": {}}})
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# NEG-EXEC-READONLY-001 -- read-only may not run a write operation
+# ═══════════════════════════════════════════════════════════════════════
+
+
+def test_neg_exec_readonly_001_readonly_refuses_a_write_operation(tmp_path):
+    """NEG-EXEC-READONLY-001: READ_ONLY does not run a write operation.
+
+    Before the fix, READ_ONLY skipped the grant for an operation type
+    that was registered as read-only -- but the *body* was free to
+    write. Now the operation type's declared side effect is checked
+    against the mode's contract before the body runs.
+    """
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    outcome = executor.run(
+        operation_type="memory.deploy",
+        mode=ExecutionMode.READ_ONLY,
+        target="production",
+        body=body,
+    )
+
+    assert outcome.refused is True, outcome.error
+    assert body.calls == 0
+    assert "read_only" in outcome.error
+
+
+def test_neg_exec_readonly_001_a_read_operation_still_runs(tmp_path):
+    """A trusted read-only operation still runs in READ_ONLY mode."""
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    outcome = executor.run(
+        operation_type="provider.inspect",
+        mode=ExecutionMode.READ_ONLY,
+        target="bank",
+        body=body,
+    )
+
+    assert outcome.refused is False, outcome.error
+    assert body.calls == 1
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# the contract itself
+# ═══════════════════════════════════════════════════════════════════════
+
+
+def test_the_mode_contracts_are_what_the_review_required():
+    """The contracts state the reviewed rules, explicitly."""
+    plan = contract_for(ExecutionMode.PLAN)
+    assert plan.permits(SideEffect.PURE)
+    assert not plan.permits(SideEffect.READ)
+    assert not plan.permits(SideEffect.WRITE)
+    assert plan.requires_grant is False
+
+    read_only = contract_for(ExecutionMode.READ_ONLY)
+    assert read_only.permits(SideEffect.PURE)
+    assert read_only.permits(SideEffect.READ)
+    assert not read_only.permits(SideEffect.WRITE)
+
+    for mode in (ExecutionMode.APPLY, ExecutionMode.ISOLATED_TEST):
+        contract = contract_for(mode)
+        assert contract.permits(SideEffect.WRITE)
+        assert contract.requires_grant is True
+        assert contract.requires_guard_pipeline is True
+
+
+def test_an_unknown_mode_has_no_contract():
+    """An unknown mode must not fall back to a permissive default."""
+    import pytest
+
+    with pytest.raises(ValueError):
+        contract_for("not-a-mode")
+
+
+def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
+    """The grant requirement follows the declaration, not the mode."""
+    executor = _executor(tmp_path)
+    body = _WriteSpy()
+
+    # READ_ONLY and PLAN both refuse; APPLY demands a grant.
+    for mode in (ExecutionMode.READ_ONLY, ExecutionMode.PLAN):
+        outcome = executor.run(
+            operation_type="memory.deploy",
+            mode=mode,
+            target="target",
+            body=body,
+        )
+        assert outcome.refused is True
+    assert body.calls == 0
+
+    outcome = executor.run(
+        operation_type="memory.deploy",
+        mode=ExecutionMode.APPLY,
+        target="target",
+        body=body,
+    )
+    assert outcome.refused is True, "APPLY without a grant must be refused"
+    assert body.calls == 0

@@ -304,8 +304,29 @@ class EvidenceStore:
         }
 
     def verify_all(self) -> List[Dict[str, Any]]:
-        """Verify every stored record."""
-        return [self.verify(self.directory / f"{i}.json") for i in self.list_ids()]
+        """Verify every stored record.
+
+        REV-009-F006: a single SHA-256 proves a record was not changed
+        *by someone who does not recompute the hash*. It is not a
+        signature: anyone who can write the store can change a record
+        and recompute the hash, and ``verify`` will pass. So the result
+        is *tamper-evidence*, not *authenticity*.
+
+        What a record hash does and does not establish:
+
+        * **Record integrity** -- the stored bytes still equal what was
+          recorded. Catches accidental corruption and naive edits.
+        * **Not authenticity** -- it cannot show the record came from a
+          trusted producer. That needs a MAC or signature with a key
+          the store does not hold.
+        * **Not completeness** -- a deleted record leaves the rest
+          untouched. That is the event chain's job, and the external
+          checkpoint's job for the tail.
+        """
+        results = []
+        for evidence_id in self.list_ids():
+            results.append(self.verify(self.directory / f"{evidence_id}.json"))
+        return results
 
 
 __all__ = [

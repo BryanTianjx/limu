@@ -164,8 +164,17 @@ class AuthorizationStore:
         self.lock_path = self.path.with_name(self.path.name + ".lock")
 
     # ── reading ──────────────────────────────────────────────────────────
-    def _load(self) -> Dict[str, Any]:
-        """Read the store, distinguishing missing from corrupt.
+    def _load_unlocked(self) -> Dict[str, Any]:
+        """Read the store *without* taking the store lock.
+
+        REV-009-F005: this is the inner read. It is only safe to call
+        while the caller already holds the cross-process lock -- that
+        is what makes a read-modify-write atomic. Calling it without
+        the lock is a data race: the migration may write the file
+        while another process is reading it, and the reader may write
+        back a version that predates the migration.
+
+        The public read methods take the lock and call this.
 
         Returns the stored data when the file exists and parses.
 
@@ -253,6 +262,21 @@ class AuthorizationStore:
         data.setdefault("claims", [])
         return data
 
+    def _load(self) -> Dict[str, Any]:
+        """Read the store under the cross-process lock.
+
+        REV-009-F005: the migration is a *write*, so it may only happen
+        while the store lock is held. The previous implementation
+        migrated inside the unlocked read path, so two processes could
+        both read the 1.0 store, both migrate it, and one could
+        overwrite the other's grants, claims or revocations.
+
+        The public read methods call this, so every read that could
+        trigger a migration takes the lock.
+        """
+        with file_lock(self.lock_path):
+            return self._load_unlocked()
+
     @contextmanager
     def _transaction(self):
         """A cross-process read-modify-write transaction on the store.
@@ -269,7 +293,7 @@ class AuthorizationStore:
         on-disk file is left untouched.
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             committed = False
             try:
                 yield data
@@ -470,7 +494,7 @@ class AuthorizationStore:
             deny or return the existing grant.
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             request = next(
                 (
                     entry
@@ -553,7 +577,7 @@ class AuthorizationStore:
         import time as _time
 
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             grants = data.setdefault("grants", [])
             claims = data.setdefault("claims", [])
 
@@ -655,7 +679,7 @@ class AuthorizationStore:
         if target not in (GrantState.CONSUMED, GrantState.FAILED):
             raise ValueError(f"unsupported completion state {grant_state!r}")
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             claim_exists = any(
                 claim.get("claim_id") == claim_id for claim in data.get("claims", [])
             )
@@ -701,7 +725,7 @@ class AuthorizationStore:
         attested outcome).
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             claim = None
             for candidate in data.get("claims", []):
                 if candidate.get("claim_id") == claim_id:
@@ -777,7 +801,7 @@ class AuthorizationStore:
             held by an expired claim.
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             for entry in data.get("grants", []):
                 if entry.get("grant_id") != grant_id:
                     continue
@@ -818,7 +842,7 @@ class AuthorizationStore:
         states have their own resolution/terminal handling.
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             for entry in data.get("grants", []):
                 if entry.get("grant_id") != grant_id:
                     continue
@@ -849,7 +873,7 @@ class AuthorizationStore:
         any other state (terminal, indeterminate, or an unknown claim).
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             for entry in data.get("grants", []):
                 if entry.get("claim_id") != claim_id:
                     continue
@@ -876,7 +900,7 @@ class AuthorizationStore:
         with a trusted verifier) may leave that state.
         """
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             for entry in data.get("grants", []):
                 if entry.get("claim_id") != claim_id:
                     continue
@@ -933,7 +957,7 @@ class AuthorizationStore:
         if verifier is None or not verifier.principal_id:
             return False
         with file_lock(self.lock_path):
-            data = self._load()
+            data = self._load_unlocked()
             for entry in data.get("grants", []):
                 if entry.get("grant_id") != grant_id:
                     continue
