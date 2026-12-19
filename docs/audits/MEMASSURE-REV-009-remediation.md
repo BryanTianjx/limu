@@ -176,25 +176,44 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 
 ## 6. 仍未能证明/需远端验证的项（honest limits）
 
-1. **远端 CI 本地无法代表**：本机 464/ruff/mypy/coverage 全部绿 ≠ GitHub Actions 全绿。Run #28 的失败（两个 Job 无实际步骤、Runner ID 0）更像 runner/账户资源分配，不能据此认定代码错误；需用新 commit 重新触发 CI 取证。
-2. **Checkpoint 并非不可绕过**：Checkpoint 与日志同目录。能写日志的攻击者通常也能写 Checkpoint；此设计抬高静默截断的成本，而非使其不可能。真正的防伪需外部签名/第三方锚定（未实现，未声称已实现）。
-3. **F-006 防伪**：record_hash 是 tamper-evidence 不是 authenticity；未实现证据记录的 MAC/签名（需密钥不在 Store 内）。
-4. **F-011 端到端**：SDK 通过 factory/registry 接 provider 的约束已测试锁定，但"所有 Use Case 都走同一授权/策略/证据流程"的全矩阵覆盖仍需完整架构依赖矩阵（本次仅补了 SDK 入口两项）。
-5. **F-010（Secret 创建）**：源码已为 `O_EXCL|O_NOFOLLOW`（此前已修），本轮复核确认无需改动——审计报告中部分发现已存在，本次以实际代码核验而非信任报告。
+1. **远端 CI 本地无法代表**：本机测试/ruff/mypy/coverage 全部绿 ≠ GitHub Actions 全绿。Run #28 的失败（两个 Job 无实际步骤、Runner ID 0）更像 runner/账户资源分配，不能据此认定代码错误；需用新 commit 重新触发 CI 取证（O3，需 push 授权）。
+2. **Checkpoint 签名的残余**（R6）：anchor 密钥与外部锚点都放在日志目录外，能阻止"只改日志+Checkpoint"的伪造与截断；但**同一主体同时能读密钥并写外部锚点时仍可抵消**。真正防需 OS 隔离（另一账号）或远端只追加服务——本轮实现本地分离密钥/锚点 + 接口，未声称已实现远端防。
+3. **证据 MAC 的残余**（R5）：MAC 密钥不在 Store 内，能证明"未持密钥者改过"；但持有密钥的生产者本身可造假——这超出 MAC 能覆盖的范围（需可信时间/外部公证）。
+4. **F-011 端到端**：SDK 入口两项已锁定；R7 已补完整依赖矩阵（11 包/5 顶层、动态导入检测），但"每个 Use Case 都走同一授权/策略/证据流程"的运行时覆盖仍是另一层（本次只修了架构依赖方向，未逐 Use Case 断言审计链）。
+5. **F-010（Secret 创建）**：源码已为 `O_EXCL|O_NOFOLLOW`（此前已修），复核确认无需改动——审计报告中部分发现已存在，本次以实际代码核验而非信任报告。
 
 ---
 
 ## 7. Git 状态
 
 - 分支：main
-- 提交：`1a67b5c fix(security): REV-009 R1-R4 execution trust, persistence and architecture boundaries`
-- 工作区：clean（464 passed, 2 skipped）
+- R1–R4：`1a67b5c`（代码）+ `01ce176`（报告）
+- R5/R6/R7/O1：`ab6d689`
+- 工作区：clean（488 passed, 2 skipped；ruff 0；mypy 0，75 files；core 覆盖率 81%，门槛 75%）
 - 未执行：push / PR / merge（需用户授权）
 
 ---
 
-## 8. 下一步
+## 8. 剩余 P1 整改立项（R5–R7 + 其他问题）
 
-1. 用 `1a67b5c` 触发远端 CI，取证 Run 结果（本项阻断级验收）。
-2. 若 CI 全绿：可考虑把 R1–R4 的 Issue 逐项建立"原始发现/代码位置/修复提交/负向测试/远端证据"后关闭（不批量）。
-3. 剩余 P1：Checkpoint 外部签名（外部锚定）、证据 MAC、完整架构依赖矩阵 —— 另行立项。
+已立项，见 [`MEMASSURE-REV-009-P1-backlog.md`](MEMASSURE-REV-009-P1-backlog.md) 与
+[`DELIVERY-CAPABILITY-STATUS.md`](../architecture/DELIVERY-CAPABILITY-STATUS.md)。
+
+| 项 | 内容 | 状态 |
+|---|---|---|
+| R5 | 证据 MAC（HMAC，密钥不在 Store 内） | **已实施** `ab6d689`：16 负向测试，legit/篡改重算/重编码/密钥放置/权限全覆盖 |
+| R6 | Checkpoint 签名 + 外部锚点（密钥与锚点在日志目录外） | **已实施** `ab6d689`：截断/伪造/无 MAC/外部锚点不一致/无密钥回退全覆盖 |
+| R7 | 完整架构依赖矩阵（数据驱动、含动态导入） | **已实施** `ab6d689`：8 测试（正向 + 静态/importlib/__import__ 负向 + composition 例外 + 合法性），实树 0 违规 |
+| O1 | `read_for_operation` 改严格 `read_events()` | **已实施** `ab6d689` |
+| O2 | F-012 Host Plugin 文档纠正（Planned 分级 + 交付状态页） | **已实施**（README + `DELIVERY-CAPABILITY-STATUS.md`）；不强行实现原生 Plugin，需产品取舍 |
+| O3 | 远端 CI 取证 | 待 push 授权（本机绿不等于远端绿） |
+
+剩余真实缺口（未做，原因见 backlog 台账）：远端锚定需 OS/远端隔离（非单机可证）；证据 MAC 无法防止持密钥生产者造假；F-011 运行时逐 Use Case 审计链覆盖未做；O2 原生 Plugin 超出首期且需宿主接口定义。
+
+---
+
+## 9. 下一步
+
+1. **请求 push 授权**以触发远端 CI（O3，阻断级验收）——本机 488/ruff/mypy/coverage 已绿。
+2. 若 CI 全绿：逐项建立"原始发现/代码位置/修复提交/负向测试/远端证据"后关闭 Issue（不批量）。
+3. 若要实现 O2 原生 Host Plugin：先定宿主适配器接口/权限/生命周期，另立项。
