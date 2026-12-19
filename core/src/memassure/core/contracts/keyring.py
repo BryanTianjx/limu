@@ -79,16 +79,20 @@ def load_key(
     key_path: Optional[Path] = None,
     data_dir: Optional[Path] = None,
     environ: Optional[dict] = None,
+    env_name: str = KEY_ENV,
+    file_env_name: str = KEY_FILE_ENV,
 ) -> Optional[bytes]:
     """Load the 32-byte HMAC key, or return ``None`` when none is configured.
 
     Args:
         key_path: explicit key path. When ``None``, the path comes from
-            ``KEY_FILE_ENV`` (or is absent, meaning "no key configured").
+            ``file_env_name`` (or is absent, meaning "no key configured").
         data_dir: the directory the protected data lives in. When given,
             the key must not be inside it -- otherwise the writer of the
             data could also replace the key and the protection is void.
         environ: the environment to read. Defaults to ``os.environ``.
+        env_name: environment variable holding the raw key.
+        file_env_name: environment variable pointing at a 0600 key file.
 
     Returns:
         The 32-byte key, or ``None`` when no key is configured.
@@ -100,11 +104,11 @@ def load_key(
     env = os.environ if environ is None else environ
     path = key_path
     if path is None:
-        override = str(env.get(KEY_FILE_ENV, "")).strip()
+        override = str(env.get(file_env_name, "")).strip()
         path = Path(override) if override else None
 
     if path is None:
-        raw = str(env.get(KEY_ENV, "")).strip()
+        raw = str(env.get(env_name, "")).strip()
         if not raw:
             return None
         return _decode_key(raw)
@@ -113,24 +117,24 @@ def load_key(
     try:
         st = path.stat()
     except OSError as exc:
-        raise KeyringError(f"the anchor key at {path} is unreadable: {exc}") from exc
+        raise KeyringError(f"the key at {path} is unreadable: {exc}") from exc
     if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise KeyringError(
-            f"the anchor key at {path} is group/world accessible; it must "
+            f"the key at {path} is group/world accessible; it must "
             f"be mode 0600 (chmod 600 {path})"
         )
     if data_dir is not None:
         try:
             if path.resolve().parent == Path(data_dir).resolve():
                 raise KeyringError(
-                    f"the anchor key at {path} is inside the data directory "
+                    f"the key at {path} is inside the data directory "
                     f"{data_dir}; the writer of that data could replace the "
                     "key, so it must live elsewhere"
                 )
         except OSError:
             # If we cannot resolve it, refuse rather than guess.
             raise KeyringError(
-                f"the anchor key at {path} could not be resolved against "
+                f"the key at {path} could not be resolved against "
                 f"the data directory {data_dir}"
             ) from None
     return _decode_key(path.read_text(encoding="utf-8"))

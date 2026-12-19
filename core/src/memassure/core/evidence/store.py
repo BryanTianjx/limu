@@ -151,11 +151,22 @@ class EvidenceStore:
         self.integrity = integrity
         # REV-009-R5: load the MAC key now, and refuse it if it is
         # co-located with the evidence directory (the data writer would
-        # be able to replace it, voiding the MAC).
+        # be able to replace it, voiding the MAC). The key comes from
+        # the explicit path when given, else from the evidence-specific
+        # env vars -- so every EvidenceStore (including the CLI's) uses
+        # the same configuration source, with a key distinct from the
+        # checkpoint anchor key.
+        from memassure.core.evidence.mac import (
+            EVIDENCE_MAC_KEY_ENV,
+            EVIDENCE_MAC_KEY_FILE_ENV,
+        )
+
         try:
             self._mac_key = load_key(
                 key_path=mac_key_path,
                 data_dir=self.directory,
+                env_name=EVIDENCE_MAC_KEY_ENV,
+                file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
             )
         except KeyringError:
             raise
