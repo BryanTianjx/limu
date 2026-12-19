@@ -43,6 +43,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from memassure.core.contracts.event_checkpoint import (
+    CheckpointError,
+    EventCheckpoint,
+)
 from memassure.core.contracts.store import fsync_directory
 from memassure.core.domain.redaction import RedactionLevel, redact_mapping
 
@@ -157,6 +161,10 @@ class JsonlEventStore:
             path = default_layout().events_file()
         self.path = Path(path)
         self.redaction_level = redaction_level
+        # REV-009-F004: the external checkpoint that anchors the log's
+        # tail, so that deleting a whole tail of the log does not leave
+        # a chain that still verifies.
+        self._checkpoint = EventCheckpoint(self.path)
 
     # ── file handling ────────────────────────────────────────────────────
     def _ensure_ready(self) -> None:
@@ -213,27 +221,15 @@ class JsonlEventStore:
 
         Returns:
             A context manager holding the lock.
+
+        REV-009-F009: the lock comes from
+        :mod:`memassure.core.contracts.file_lock`, which has a portable
+        fallback for platforms without ``fcntl``.
         """
-        import fcntl
+        from memassure.core.contracts.file_lock import file_lock
 
         lock_path = self.path.with_name(self.path.name + ".lock")
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-
-        class _Lock:
-            """The lock's context manager."""
-
-            def __enter__(self):
-                fcntl.flock(descriptor, fcntl.LOCK_EX)
-                return self
-
-            def __exit__(self, *_: Any) -> None:
-                try:
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
-                finally:
-                    os.close(descriptor)
-
-        return _Lock()
+        return file_lock(lock_path)
 
     # ── the Port ─────────────────────────────────────────────────────────
     def append(self, event: Dict[str, Any]) -> None:
@@ -246,17 +242,63 @@ class JsonlEventStore:
         Raises:
             EventStoreError: when the event cannot be persisted. The
                 caller must treat this as a failure, not a warning.
+
+        REV-009-F004: the log is verified *before* the append. A log
+        that already carries a corrupt line or a broken hash chain is
+        refused, because an audit trail that is already broken must not
+        keep accepting new entries: the damage has to be found and
+        repaired, not extended. Previously the corruption was noted
+        and the append continued, so a tampered or truncated log grew
+        further and the new events chained onto the last *parseable*
+        record rather than onto a verified history.
         """
         self._ensure_ready()
 
         with self._lock():
             records, corrupt = self._read_raw()
             if corrupt:
-                # The chain continues from the last *valid* record. The
-                # corruption is reported by read(), not hidden here.
-                pass
+                raise EventStoreError(
+                    f"the event log {self.path} is corrupt: "
+                    + "; ".join(
+                        f"line {entry['line']}: {entry['error']}"
+                        for entry in corrupt
+                    )
+                    + ". Refusing to append to a broken audit trail "
+                    "(REV-009-F004); repair or restore the log first."
+                )
 
-            previous = records[-1].digest if records else GENESIS_DIGEST
+            # Verify the existing chain before extending it. A record
+            # whose digest does not match its content was altered; a
+            # record that does not follow its predecessor was removed
+            # or reordered. Either way the history is not trustworthy
+            # and must not be extended.
+            broken_at, broken_reason = self._verify_chain(records)
+            if broken_at is not None:
+                raise EventStoreError(
+                    f"the event log {self.path} has a broken hash chain at "
+                    f"record {broken_at}: {broken_reason}. Refusing to "
+                    "append to a broken audit trail (REV-009-F004); "
+                    "repair or restore the log first."
+                )
+
+            # REV-009-F004, requirement 6: the chain is self-referential,
+            # so it cannot detect the deletion of a whole tail -- the
+            # remaining records still verify. The external checkpoint
+            # anchors the log's tail, so a truncation behind the store's
+            # back is refused too.
+            current_tail = records[-1].digest if records else GENESIS_DIGEST
+            current_sequence = records[-1].sequence if records else 0
+            mismatch = self._checkpoint.verify(
+                tail_digest=current_tail,
+                sequence=current_sequence,
+            )
+            if mismatch is not None:
+                raise EventStoreError(
+                    mismatch + " Refusing to append to a broken audit trail "
+                    "(REV-009-F004); repair or restore the log first."
+                )
+
+            previous = current_tail
             sequence = (records[-1].sequence + 1) if records else 1
 
             record = EventRecord(
@@ -303,12 +345,87 @@ class JsonlEventStore:
                     f"the event could not be appended to {self.path}: {exc}"
                 ) from exc
 
+            # REV-009-F004: anchor the new tail. The checkpoint is
+            # written *after* the append, so a crash between the two
+            # leaves the checkpoint pointing at the previous tail -- the
+            # next append then sees a mismatch and refuses, which is
+            # the correct direction to fail.
+            try:
+                self._checkpoint.write(
+                    tail_digest=record.digest,
+                    sequence=record.sequence,
+                )
+            except CheckpointError as exc:
+                raise EventStoreError(
+                    f"the event was appended to {self.path} but the "
+                    f"checkpoint could not be written: {exc}"
+                ) from exc
+
     def read(self) -> List[Dict[str, Any]]:
         """Every event in the log, as dictionaries.
 
-        A line that does not parse is skipped here; the corruption is
-        reported by :meth:`integrity`.
+        REV-009-F008: a line that does not parse used to be skipped
+        silently here, so a consumer that read the log could not tell a
+        complete history from one with a hole in it. The consumer had
+        to remember to call :meth:`integrity` as well -- a discipline
+        that is easy to forget and impossible to enforce.
+
+        Now the unreadable lines are *surfaced*: the returned list
+        carries them as ``{"corrupt": True, ...}`` entries with the
+        line number and the error, so a consumer that walks the events
+        sees the damage. :meth:`read_events` is the strict form: it
+        raises instead, for a consumer that must not proceed on a
+        damaged log.
+
+        A consumer that wants only the intact records can filter on
+        ``entry.get("corrupt")``.
         """
+        records, corrupt = self._read_raw()
+        events = [record.to_dict() for record in records]
+        for entry in corrupt:
+            events.append(
+                {
+                    "corrupt": True,
+                    "line": entry.get("line", 0),
+                    "error": entry.get("error", ""),
+                    "event": "",
+                    "operation_id": "",
+                    "operation_type": "",
+                    "mode": "",
+                    "target": "",
+                    "status": "",
+                    "timestamp": "",
+                    "payload": {},
+                }
+            )
+        return events
+
+    def read_events(self) -> List[Dict[str, Any]]:
+        """Every event in the log, or an error when the log is damaged.
+
+        The strict form of :meth:`read`. It raises
+        :class:`EventStoreError` when any line does not parse or the
+        chain is broken, so a consumer that must not proceed on a
+        damaged log cannot accidentally continue.
+
+        Returns:
+            The events, in order.
+        """
+        report = self.integrity()
+        if not report["valid"]:
+            corrupt = report.get("corrupt_lines") or []
+            if corrupt:
+                detail = "; ".join(
+                    f"line {entry.get('line', 0)}: {entry.get('error', '')}"
+                    for entry in corrupt
+                )
+                raise EventStoreError(
+                    f"the event log {self.path} is corrupt: {detail}"
+                )
+            raise EventStoreError(
+                f"the event log {self.path} has a broken hash chain at "
+                f"record {report.get('broken_at')}: {report.get('reason', '')}"
+            )
         records, _ = self._read_raw()
         return [record.to_dict() for record in records]
 
@@ -319,6 +436,37 @@ class JsonlEventStore:
         ]
 
     # ── integrity ────────────────────────────────────────────────────────
+    def _verify_chain(
+        self, records: List[EventRecord]
+    ) -> Tuple[Optional[int], str]:
+        """Verify the hash chain of *records*.
+
+        Returns ``(broken_at, reason)``. ``broken_at`` is the sequence
+        number of the first record that does not hold, or ``None`` when
+        the chain is intact.
+
+        This is the single implementation of the chain check: the
+        append path and :meth:`integrity` both use it, so the two can
+        never disagree about whether the log is intact.
+        """
+        previous = GENESIS_DIGEST
+        for record in records:
+            expected = compute_digest(record.to_dict())
+            if record.digest != expected:
+                return (
+                    record.sequence,
+                    f"the digest of record {record.sequence} does not match "
+                    "its content: the record was altered",
+                )
+            if record.previous_digest != previous:
+                return (
+                    record.sequence,
+                    f"record {record.sequence} does not follow the record "
+                    "before it: a record was removed or reordered",
+                )
+            previous = record.digest
+        return None, ""
+
     def _read_raw(self) -> Tuple[List[EventRecord], List[Dict[str, Any]]]:
         """Read the log, reporting the corrupt lines."""
         if not self.path.exists():
@@ -358,30 +506,13 @@ class JsonlEventStore:
             matches the record before it; ``broken_at`` is the sequence
             number of the first record that does not; ``corrupt_lines``
             lists the lines that did not parse.
+
+        REV-009-F004: the check is the same one the append path runs
+        before it extends the log, so the report and the refusal can
+        never disagree.
         """
         records, corrupt = self._read_raw()
-
-        broken_at: Optional[int] = None
-        broken_reason = ""
-        previous = GENESIS_DIGEST
-
-        for record in records:
-            expected = compute_digest(record.to_dict())
-            if record.digest != expected:
-                broken_at = record.sequence
-                broken_reason = (
-                    f"the digest of record {record.sequence} does not match "
-                    "its content: the record was altered"
-                )
-                break
-            if record.previous_digest != previous:
-                broken_at = record.sequence
-                broken_reason = (
-                    f"record {record.sequence} does not follow the record "
-                    "before it: a record was removed or reordered"
-                )
-                break
-            previous = record.digest
+        broken_at, broken_reason = self._verify_chain(records)
 
         return {
             "valid": broken_at is None and not corrupt,

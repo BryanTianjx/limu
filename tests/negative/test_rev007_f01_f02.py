@@ -205,14 +205,47 @@ def test_read_only_inspection_operation_needs_no_grant(tmp_path):
 
 
 def test_plan_needs_no_grant(tmp_path):
+    """A *pure* plan operation runs in PLAN mode without a grant.
+
+    REV-009-F001: the plan and the apply are distinct operation types.
+    The plan is declared pure in the trusted registry, so it may run
+    in PLAN mode without a grant -- and, crucially, a body that is not
+    pure may not (see
+    ``test_plan_refuses_a_write_operation``).
+    """
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
     executor = _executor(authorization, evidence)
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type="provider.deploy.plan",  # trusted pure operation
         mode=ExecutionMode.PLAN,
         target="target",
         body=body,
     )
     assert outcome.refused is False
+    assert body.calls == 1
+
+
+def test_plan_refuses_a_write_operation(tmp_path):
+    """REV-009-F001: PLAN cannot run a write operation.
+
+    This is the finding the review reported: PLAN skipped the grant
+    requirement *and* still executed the caller's body, so a plan
+    could perform a provider write. The mode contract now refuses the
+    pair before the body runs.
+    """
+    authorization = _service()
+    evidence = _evidence(tmp_path)
+    body = _CountingBody()
+    executor = _executor(authorization, evidence)
+    outcome = executor.run(
+        operation_type="test.apply",  # not a trusted pure operation
+        mode=ExecutionMode.PLAN,
+        target="target",
+        body=body,
+    )
+    assert outcome.refused is True
+    assert body.calls == 0
+    assert "mode" in outcome.error.lower()
+

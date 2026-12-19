@@ -17,7 +17,6 @@ and the CLI can do too.
 
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult
@@ -139,12 +138,16 @@ class MemAssure:
         # is never weaker than the Executor's own level. A BASIC
         # pipeline in a production deployment would be refused by the
         # Executor (REV-008-F03).
-        from memassure.core.contracts.isolation import DeploymentMode
+        from memassure.core.execution.deployment_mode import resolve_deployment_mode
         from memassure.core.execution.guards import build_default_pipeline
 
-        self._deployment_mode = DeploymentMode(
-            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
-        )
+        # REV-009-F002: the deployment mode comes from the deployment
+        # trust root (a protected configuration file), not from the
+        # process environment alone. The environment can raise the
+        # level but never lower it, so a child process cannot weaken a
+        # deployment the trusted root declared production.
+        self._deployment = resolve_deployment_mode()
+        self._deployment_mode = self._deployment.mode
         self.executor = Executor(
             authorization=self.authorization,
             evidence=self.evidence,

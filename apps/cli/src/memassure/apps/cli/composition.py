@@ -118,7 +118,6 @@ def _pending_request() -> Any:
     request-aware resolver reads it from the environment variable the
     CLI sets just before approving.
     """
-    import os
 
     request_id = os.environ.get("MEMASSURE_PENDING_REQUEST_ID", "")
     store = AuthorizationStore()
@@ -164,13 +163,17 @@ def build_executor(
     weaker pipeline than its own trusted configuration
     (REV-008-F03).
     """
-    from memassure.core.contracts.isolation import DeploymentMode
+    from memassure.core.execution.deployment_mode import resolve_deployment_mode
     from memassure.core.execution.guards import build_default_pipeline
 
     authorization = authorization or build_authorization_service(event_store=events)
-    deployment_mode = DeploymentMode(
-        os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
-    )
+    # REV-009-F002: the deployment mode comes from the deployment trust
+    # root (a protected configuration file), not from the process
+    # environment alone. The environment can raise the level but never
+    # lower it, so a child process cannot weaken a deployment the
+    # trusted root declared production.
+    deployment = resolve_deployment_mode()
+    deployment_mode = deployment.mode
     pipeline = build_default_pipeline(
         authorization=authorization,
         provider_id=provider_id,

@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -255,6 +254,11 @@ def file_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
     when the process dies -- a crashed holder must not wedge the grant
     forever.
 
+    REV-009-F009: the implementation now lives in
+    :mod:`memassure.core.contracts.file_lock`, which has a portable
+    fallback for platforms without ``fcntl``. The semantics here are
+    unchanged.
+
     Args:
         path: the lock file.
         timeout: how long to wait for the lock.
@@ -262,29 +266,10 @@ def file_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
     Raises:
         TimeoutError: when the lock cannot be acquired in time.
     """
-    import fcntl
+    from memassure.core.contracts.file_lock import file_lock as _file_lock
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
-    deadline = _now_ts() + timeout
-    try:
-        while True:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if _now_ts() >= deadline:
-                    raise TimeoutError(
-                        f"could not acquire the grant lock at {path} within "
-                        f"{timeout} seconds"
-                    ) from None
-                time.sleep(0.02)
+    with _file_lock(path, timeout=timeout):
         yield
-    finally:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-        finally:
-            os.close(handle)
 
 
 __all__ = [

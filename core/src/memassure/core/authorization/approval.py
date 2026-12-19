@@ -171,19 +171,44 @@ class FileApprovalProvider:
         return self._create_secret()
 
     def _create_secret(self) -> bytes:
-        """Create the secret file with restrictive permissions."""
+        """Create the secret file with restrictive permissions.
+
+        REV-009-F010: the file is created with ``O_EXCL`` and
+        ``O_NOFOLLOW``, so:
+
+        * an existing file is never overwritten -- a symlink or a file
+          that appeared between the existence check and the open
+          cannot be followed, and the key cannot be silently replaced;
+        * the mode is 0600 from the first byte, so the secret is never
+          briefly world-readable.
+
+        The previous implementation used ``O_TRUNC``, which meant a
+        race between the check and the open could truncate an existing
+        key, and a symlink at that path would be written through.
+        """
         secret = os.urandom(32)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        # O_NOFOLLOW: refuse to write through a symlink. It is not
+        # available on every platform, so it is added when present.
+        flags |= getattr(os, "O_NOFOLLOW", 0)
         try:
             self._secret_path.parent.mkdir(parents=True, exist_ok=True)
             # Create with 0600 from the start: a secret that is briefly
             # world-readable is a secret that is already leaked.
             fd = os.open(
                 self._secret_path,
-                os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                flags,
                 0o600,
             )
             with os.fdopen(fd, "wb") as handle:
                 handle.write(secret)
+        except FileExistsError as exc:
+            # Another process created the secret between the check and
+            # the open. Its secret is the real one; ours is discarded.
+            raise ApprovalError(
+                f"the approval secret at {self._secret_path} was created "
+                "concurrently by another process; refusing to replace it"
+            ) from exc
         except OSError as exc:
             raise ApprovalError(
                 f"the approval secret could not be created at "
@@ -297,6 +322,28 @@ def resolve_approver_principal(
     never enough; the confirmation is the MAC produced by
     ``auth confirm`` and binds the approval to this request.
 
+    REV-009-F003: the confirmation and the session are **two
+    independent facts**, and the trust level is the *conjunction* of
+    both -- it is never an elevation of one into the other:
+
+    * the confirmation proves *that this request was confirmed* -- it is
+      a keyed MAC over the request's challenge;
+    * the session proves *that a human is present* -- it comes from the
+      operating system's interactive-session check plus the
+      human-presence marker.
+
+    The previous implementation computed the final trust level from the
+    confirmation alone, so an ``UNTRUSTED`` principal (a non-interactive
+    agent session) with a valid MAC was elevated to
+    ``TRUSTED_SESSION`` and could approve. The confirmation says the
+    *request* was confirmed; it does not say the *executor* is a human
+    at a keyboard. A process that inherited a confirmation could
+    therefore approve.
+
+    Now the original principal's trust level is preserved and checked:
+    a confirmation can only *complete* a session trust level, never
+    create one.
+
     Args:
         request: the request being approved.
         provider: the approval provider. Defaults to the file-backed
@@ -332,15 +379,47 @@ def resolve_approver_principal(
         plan_digest=request.digest,
     )
 
-    trusted = False
+    confirmed = False
     reason = "the approval was not confirmed"
     if confirmation:
         expected = provider.mac_for(challenge)
         if hmac.compare_digest(confirmation, expected):
-            trusted = True
+            confirmed = True
             reason = "the operator confirmed this request's challenge"
         else:
             reason = "the confirmation does not match this request's challenge"
+
+    # ── REV-009-F003: the two halves, and only their conjunction ──
+    #
+    # The original trust level is *preserved and inspected*. A
+    # confirmation cannot lift an UNTRUSTED principal into a trusted
+    # session: the MAC proves the request was confirmed, not that the
+    # executor is a human at the keyboard.
+    original_level = principal.trust_level
+    session_trusted = original_level is TrustLevel.TRUSTED_SESSION
+
+    if confirmed and session_trusted:
+        level = TrustLevel.TRUSTED_SESSION
+    elif original_level is TrustLevel.UNTRUSTED:
+        # An untrusted session stays untrusted. The confirmation was
+        # valid, but the executor is not a trusted human session, so
+        # the result cannot approve anything.
+        level = TrustLevel.UNTRUSTED
+        reason = (
+            f"{reason}; but the executing session is not a trusted "
+            "interactive session "
+            f"(trust level {original_level.value}), so the confirmation "
+            "alone does not establish approval (REV-009-F003)"
+        )
+    else:
+        level = TrustLevel.TRUSTED_LOCAL
+        if confirmed:
+            reason = (
+                f"{reason}; but the executing session is "
+                f"{original_level.value}, not an interactive trusted "
+                "session, so the confirmation alone does not establish "
+                "approval (REV-009-F003)"
+            )
 
     uid = 0
     if principal.verification is not None:
@@ -348,16 +427,19 @@ def resolve_approver_principal(
     details = {
         "uid": uid,
         "challenge": challenge,
-        "confirmed": trusted,
+        "confirmed": confirmed,
+        # The *session* trust is recorded separately from the
+        # confirmation, so the audit shows which of the two facts was
+        # missing when an approval was refused.
+        "session_trusted": session_trusted,
+        "original_trust_level": original_level.value,
         "reason": reason,
     }
     return PrincipalIdentity(
         principal_id=principal.principal_id,
         display_name=principal.display_name,
         roles=principal.roles,
-        trust_level=(
-            TrustLevel.TRUSTED_SESSION if trusted else TrustLevel.TRUSTED_LOCAL
-        ),
+        trust_level=level,
         verification=VerificationContext(
             mechanism="os-user+approval-challenge",
             verified_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

@@ -1,6 +1,6 @@
 """Manifest schema validation and Hindsight External Bank lifecycle."""
 from __future__ import annotations
-import fcntl, hashlib, json, os, re, tempfile
+import hashlib, json, os, re, tempfile, time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -8,6 +8,17 @@ from pathlib import Path
 from typing import Any, Iterator, List, Optional
 from jsonschema import Draft202012Validator
 from .client import HindsightAPIError, HindsightClient
+
+# REV-009-F009: ``fcntl`` is POSIX-only, so importing it unconditionally
+# made this module unusable on native Windows. The flag is detected
+# instead, and the lock falls back to an atomic exclusive creation --
+# the portable equivalent.
+try:  # pragma: no cover - the branch depends on the platform
+    import fcntl
+    HAS_FCNTL = True
+except ImportError:  # pragma: no cover - the branch depends on the platform
+    fcntl = None  # type: ignore[assignment]
+    HAS_FCNTL = False
 
 # The repository root. This file lives at
 # ``providers/hindsight/src/memassure/providers/hindsight/banks.py``,
@@ -478,18 +489,55 @@ def state_lock(path: Path = STATE) -> Iterator[None]:
     The lock file and its directory are created 0600/0700 so the lock (and
     the state it guards) is not exposed to other accounts on the host
     (P2-6).
+
+    REV-009-F009: on a platform without ``fcntl`` the lock is taken by an
+    atomic exclusive creation of the same file instead. The winner creates
+    it; the others wait for it to be removed. The semantics are the same
+    (mutual exclusion, released on exit); the fallback is weaker in one
+    respect -- a lock file left behind by a crash makes the next acquirer
+    wait, which is the safe direction to fail.
     """
     lock_path = path.with_suffix(path.suffix + ".lock")
     ensure_state_dir(lock_path)
-    fd=os.open(lock_path, os.O_WRONLY|os.O_CREAT, LOCK_FILE_MODE)
-    with os.fdopen(fd,"w") as lf:
+    if HAS_FCNTL:
+        fd=os.open(lock_path, os.O_WRONLY|os.O_CREAT, LOCK_FILE_MODE)
+        with os.fdopen(fd,"w") as lf:
+            try: os.chmod(lock_path,LOCK_FILE_MODE)
+            except OSError: pass
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf, fcntl.LOCK_UN)
+        return
+
+    # Portable fallback: the lock is the existence of the file.
+    deadline = time.time() + 30.0
+    while True:
+        try:
+            fd = os.open(
+                lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, LOCK_FILE_MODE
+            )
+            break
+        except FileExistsError:
+            if time.time() >= deadline:
+                raise TimeoutError(
+                    f"could not acquire the provisioning lock at {lock_path} "
+                    "within 30 seconds; the lock file may be stale"
+                ) from None
+            time.sleep(0.02)
+    try:
         try: os.chmod(lock_path,LOCK_FILE_MODE)
         except OSError: pass
-        fcntl.flock(lf, fcntl.LOCK_EX)
+        yield
+    finally:
         try:
-            yield
+            os.close(fd)
         finally:
-            fcntl.flock(lf, fcntl.LOCK_UN)
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
 
 @dataclass
 class BankResult:
