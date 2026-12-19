@@ -1,0 +1,158 @@
+"""Shared HMAC key loading -- the single key root for anchors and MACs.
+
+REV-009-R5/R6: the evidence MAC (R5) and the checkpoint signature (R6)
+both need a 32-byte key that the *log/evidence writer* does not
+co-locate with the data it protects. Instead of each module re-implementing
+key loading (and each getting the 0600 / no-group-world / base64-hex
+rules slightly wrong), this module owns it once.
+
+The pattern is the one already used for isolation proofs
+(``MEMASSURE_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
+0600 file preferred over the environment, refused if group/world
+readable, base64 or hex encoded, with a short fingerprint so a key can
+be identified and rotated without guessing.
+
+Two invariants are enforced here and inherited by both users:
+
+1. The key file must not be group/world accessible, else the "secret"
+   is not a secret.
+2. The caller passes the *directory the data lives in*; if the key is
+   inside that directory, loading is refused, because whoever can write
+   the data can then also write/replace the key. This is the property
+   that makes an anchor or an evidence MAC meaningful rather than
+   theatre.
+
+The key is not logged, never returned in a payload, and only ever used
+to compute/verify an HMAC.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import os
+import stat
+from pathlib import Path
+from typing import Optional
+
+#: Environment variable holding the raw/base64/hex key.
+KEY_ENV = "MEMASSURE_ANCHOR_KEY"
+#: Path to a 0600 file holding the key (preferred over the environment).
+KEY_FILE_ENV = "MEMASSURE_ANCHOR_KEY_FILE"
+
+#: Key length in bytes (HMAC-SHA256 with a 32-byte key).
+KEY_BYTES = 32
+
+
+class KeyringError(RuntimeError):
+    """A key is configured but unusable (malformed, over-permissive, or co-located)."""
+
+
+def _decode_key(raw: str) -> bytes:
+    """Decode a 32-byte key from base64 or hex.
+
+    Raises:
+        KeyringError: not valid base64/hex, or not 32 bytes.
+    """
+    text = raw.strip()
+    try:
+        key = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        try:
+            key = bytes.fromhex(text)
+        except ValueError as exc:
+            raise KeyringError("anchor key must be base64 or hex") from exc
+    if len(key) != KEY_BYTES:
+        raise KeyringError(f"anchor key must be {KEY_BYTES} bytes, got {len(key)}")
+    return key
+
+
+def key_fingerprint(key: bytes) -> str:
+    """A short, non-reversible identifier for a key (for rotation/audit)."""
+    return hashlib.sha256(key).hexdigest()[:16]
+
+
+def load_key(
+    *,
+    key_path: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
+    environ: Optional[dict] = None,
+) -> Optional[bytes]:
+    """Load the 32-byte HMAC key, or return ``None`` when none is configured.
+
+    Args:
+        key_path: explicit key path. When ``None``, the path comes from
+            ``KEY_FILE_ENV`` (or is absent, meaning "no key configured").
+        data_dir: the directory the protected data lives in. When given,
+            the key must not be inside it -- otherwise the writer of the
+            data could also replace the key and the protection is void.
+        environ: the environment to read. Defaults to ``os.environ``.
+
+    Returns:
+        The 32-byte key, or ``None`` when no key is configured.
+
+    Raises:
+        KeyringError: a key is configured but malformed, over-permissive,
+            or co-located with the data directory.
+    """
+    env = os.environ if environ is None else environ
+    path = key_path
+    if path is None:
+        override = str(env.get(KEY_FILE_ENV, "")).strip()
+        path = Path(override) if override else None
+
+    if path is None:
+        raw = str(env.get(KEY_ENV, "")).strip()
+        if not raw:
+            return None
+        return _decode_key(raw)
+
+    path = Path(path)
+    try:
+        st = path.stat()
+    except OSError as exc:
+        raise KeyringError(f"the anchor key at {path} is unreadable: {exc}") from exc
+    if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise KeyringError(
+            f"the anchor key at {path} is group/world accessible; it must "
+            f"be mode 0600 (chmod 600 {path})"
+        )
+    if data_dir is not None:
+        try:
+            if path.resolve().parent == Path(data_dir).resolve():
+                raise KeyringError(
+                    f"the anchor key at {path} is inside the data directory "
+                    f"{data_dir}; the writer of that data could replace the "
+                    "key, so it must live elsewhere"
+                )
+        except OSError:
+            # If we cannot resolve it, refuse rather than guess.
+            raise KeyringError(
+                f"the anchor key at {path} could not be resolved against "
+                f"the data directory {data_dir}"
+            ) from None
+    return _decode_key(path.read_text(encoding="utf-8"))
+
+
+def mac(key: bytes, message: bytes) -> str:
+    """HMAC-SHA256 as lowercase hex."""
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def verify_mac(key: bytes, message: bytes, expected: str) -> bool:
+    """Constant-time HMAC comparison."""
+    return hmac.compare_digest(mac(key, message), expected or "")
+
+
+__all__ = [
+    "KEY_BYTES",
+    "KEY_ENV",
+    "KEY_FILE_ENV",
+    "KeyringError",
+    "key_fingerprint",
+    "load_key",
+    "mac",
+    "verify_mac",
+]
