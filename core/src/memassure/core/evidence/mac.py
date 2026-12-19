@@ -33,6 +33,13 @@ from memassure.core.contracts.keyring import (
     verify_mac as _verify_mac,
 )
 
+#: Environment variable holding the evidence MAC key (raw/base64/hex).
+#: Distinct from the anchor key (MEMASSURE_ANCHOR_KEY(_FILE)): the
+#: evidence MAC and the checkpoint anchor are separate trust domains
+#: and must not share one key (REV-009-R5/R6).
+EVIDENCE_MAC_KEY_ENV = "MEMASSURE_EVIDENCE_MAC_KEY"
+EVIDENCE_MAC_KEY_FILE_ENV = "MEMASSURE_EVIDENCE_MAC_KEY_FILE"
+
 #: Fields added by the MAC itself; never covered by the MAC.
 MAC_FIELDS = ("mac", "mac_key_id")
 
@@ -103,4 +110,11 @@ def verify_mac(
     return True, ""
 
 
-__all__ = ["MAC_FIELDS", "attach_mac", "compute_mac", "verify_mac"]
+__all__ = [
+    "MAC_FIELDS",
+    "EVIDENCE_MAC_KEY_ENV",
+    "EVIDENCE_MAC_KEY_FILE_ENV",
+    "attach_mac",
+    "compute_mac",
+    "verify_mac",
+]

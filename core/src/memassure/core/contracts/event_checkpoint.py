@@ -58,6 +58,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from memassure.core.contracts.keyring import (
+    KEY_ENV,
+    KEY_FILE_ENV,
     KeyringError,
     key_fingerprint,
     load_key,
@@ -131,6 +133,8 @@ class EventCheckpoint:
             self._anchor_key = load_key(
                 key_path=anchor_key_path,
                 data_dir=data_dir,
+                env_name=KEY_ENV,
+                file_env_name=KEY_FILE_ENV,
             )
         except KeyringError:
             raise
