@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.operation_types import MEMORY_E2E, PROVIDER_DEPLOY, TEST_READ
+from memassure.core.contracts.operation_types import PROVIDER_DEPLOY, TEST_READ
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import (
     AuthorizationDenied,
@@ -139,10 +139,10 @@ def test_neg_003_apply_through_a_non_cli_path_is_also_refused() -> None:
     executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.APPLY,
         target="target",
-        implementation_args={"result": lambda _op: {"checks": []}},  # pragma: no cover - must never run
+        implementation_args={"result": {"checks": []}},  # pragma: no cover - must never run
         scope=["deployment.apply"],
     )
     assert outcome.refused is True
@@ -152,13 +152,13 @@ def test_neg_003_apply_through_a_non_cli_path_is_also_refused() -> None:
 def test_neg_004_read_only_needs_no_mode_flag() -> None:
     """NEG-004: a read-only operation must not need a mode argument."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": lambda _op: {
+        implementation_args={"result": {
             "checks": [{"name": "x", "result": "PASS", "detail": ""}],
             "summary": {},
         }},
@@ -252,7 +252,7 @@ def test_neg_006_a_changed_plan_invalidates_the_grant() -> None:
 
     decision = service.claim(
         operation_id="op_test",
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         target_id="target",
         plan={"steps": ["one", "two"]},  # the plan changed
         scope=["deployment.apply"],
@@ -271,7 +271,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
 
     wrong_target = service.claim(
         operation_id="op_test",
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         target_id="other-target",
         plan={"steps": ["one"]},
         scope=["deployment.apply"],
@@ -281,7 +281,7 @@ def test_neg_007_target_and_scope_must_match() -> None:
 
     wrong_scope = service.claim(
         operation_id="op_test",
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         target_id="target",
         plan={"steps": ["one"]},
         scope=["memory.write"],
@@ -304,7 +304,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     service.consume(grant.grant_id)
     replay = service.claim(
         operation_id="op_test",
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         target_id="target",
         plan={"steps": ["one"]},
         scope=["deployment.apply"],
@@ -326,7 +326,7 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
     service2.revoke(grant2.grant_id, by="local-admin", reason="test")
     revoked = service2.claim(
         operation_id="op_test",
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         target_id="target",
         plan={"steps": ["one"]},
         scope=["deployment.apply"],
@@ -339,13 +339,13 @@ def test_neg_008_a_spent_or_expired_grant_cannot_be_replayed() -> None:
 def test_neg_009_a_refusal_is_never_recorded_as_success() -> None:
     """NEG-009: the evidence for a refusal must say FAIL, not PASS."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.APPLY,
         target="target",
-        implementation_args={"result": lambda _op: {"checks": []}},  # pragma: no cover
+        implementation_args={"result": {"checks": []}},  # pragma: no cover
         scope=["deployment.apply"],
     )
     assert outcome.context.status.value == "FAILED"
@@ -364,13 +364,13 @@ def test_neg_009_a_refusal_is_never_recorded_as_success() -> None:
 def test_neg_010_a_failing_check_never_yields_exit_zero() -> None:
     """NEG-010: Operation=SUCCEEDED with a FAIL check must not exit 0."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": lambda _op: {
+        implementation_args={"result": {
             "checks": [
                 {"name": "ok", "result": "PASS", "detail": ""},
                 {"name": "bad", "result": "FAIL", "detail": "it failed"},
@@ -395,13 +395,13 @@ def test_neg_011_warn_or_not_checked_never_yields_exit_zero() -> None:
 def test_neg_012_fail_and_refusal_both_keep_their_evidence() -> None:
     """NEG-012: a FAIL and a refusal must both be preserved."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
-        operation_type="test.mixed",
+        operation_type=TEST_READ,
         mode=ExecutionMode.APPLY,
         target="target",
-        implementation_args={"result": lambda _op: {  # pragma: no cover - the refusal comes first
+        implementation_args={"result": {  # pragma: no cover - the refusal comes first
             "checks": [{"name": "bad", "result": "FAIL", "detail": ""}],
         }},
         scope=["deployment.apply"],
@@ -420,13 +420,13 @@ def test_neg_013_an_unknown_check_result_is_rejected() -> None:
         CheckResult.coerce("MAYBE")
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": lambda _op: {
+        implementation_args={"result": {
             "checks": [{"name": "weird", "result": "MAYBE", "detail": ""}],
             "summary": {},
         }},
@@ -458,7 +458,7 @@ def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
     from memassure.core.application.integration import run_memory_e2e_test
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
     context = UseCaseContext(executor=executor, provider=_FakeProvider())
 
     # The fake provider proves nothing, so the write is refused --
@@ -481,13 +481,13 @@ def test_neg_015_a_production_target_needs_a_dedicated_approval() -> None:
 def test_neg_016_a_cleanup_failure_is_not_a_clean_pass() -> None:
     """NEG-016: a failed cleanup must not be reported as PASS."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": lambda _op: {
+        implementation_args={"result": {
             "checks": [
                 {"name": "e2e.write", "result": "PASS", "detail": ""},
                 {"name": "e2e.cleanup", "result": "FAIL", "detail": "cleanup failed"},
