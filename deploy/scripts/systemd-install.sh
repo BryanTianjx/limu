@@ -70,10 +70,18 @@ if [[ "$CREDENTIAL_CONFIGURED" == 1 ]]; then
   COMPOSE_FILES+=("$CRED_OVERRIDE")
 fi
 COMPOSE_ARGS=""
-for f in "${COMPOSE_FILES[@]}"; do COMPOSE_ARGS+=" -f $f"; done
+COMPOSE_ARG_ARRAY=()
+for f in "${COMPOSE_FILES[@]}"; do
+  COMPOSE_ARGS+=" -f $f"
+  COMPOSE_ARG_ARRAY+=(-f "$f")
+done
 
 command -v docker >/dev/null 2>&1 || { echo "Docker not found" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker daemon unavailable" >&2; exit 1; }
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARG_ARRAY[@]}" config >/dev/null || {
+  echo "Compose configuration is invalid; refusing to install the unit." >&2
+  exit 1
+}
 
 DOCKER_BIN="$(command -v docker)"
 mkdir -p "$UNIT_DIR"
