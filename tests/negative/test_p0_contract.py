@@ -23,6 +23,7 @@ Groups:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +55,7 @@ from memassure.core.policy import ExecutionPolicy, PolicyError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+
 def _test_handler(_operation, arguments, runtime):
     if arguments.get("record_execution") and isinstance(runtime, list):
         runtime.append("ran")
@@ -73,7 +75,6 @@ def _executor(authorization, evidence, *, runtime=None, handlers=None):
         implementation_registry=OperationImplementationRegistry(implementations),
         implementation_runtime=[] if runtime is None else runtime,
     )
-
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -142,7 +143,9 @@ def test_neg_003_apply_through_a_non_cli_path_is_also_refused() -> None:
         operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.APPLY,
         target="target",
-        implementation_args={"result": {"checks": []}},  # pragma: no cover - must never run
+        implementation_args={
+            "result": {"checks": []}
+        },  # pragma: no cover - must never run
         scope=["deployment.apply"],
     )
     assert outcome.refused is True
@@ -158,10 +161,12 @@ def test_neg_004_read_only_needs_no_mode_flag() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": {
-            "checks": [{"name": "x", "result": "PASS", "detail": ""}],
-            "summary": {},
-        }},
+        implementation_args={
+            "result": {
+                "checks": [{"name": "x", "result": "PASS", "detail": ""}],
+                "summary": {},
+            }
+        },
     )
     assert outcome.refused is False
     assert outcome.context.status.value == "SUCCEEDED"
@@ -375,13 +380,15 @@ def test_neg_010_a_failing_check_never_yields_exit_zero() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": {
-            "checks": [
-                {"name": "ok", "result": "PASS", "detail": ""},
-                {"name": "bad", "result": "FAIL", "detail": "it failed"},
-            ],
-            "summary": {},
-        }},
+        implementation_args={
+            "result": {
+                "checks": [
+                    {"name": "ok", "result": "PASS", "detail": ""},
+                    {"name": "bad", "result": "FAIL", "detail": "it failed"},
+                ],
+                "summary": {},
+            }
+        },
     )
     # A FAIL check means the operation did not succeed.
     assert outcome.context.status.value == "FAILED"
@@ -406,9 +413,11 @@ def test_neg_012_fail_and_refusal_both_keep_their_evidence() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.APPLY,
         target="target",
-        implementation_args={"result": {  # pragma: no cover - the refusal comes first
-            "checks": [{"name": "bad", "result": "FAIL", "detail": ""}],
-        }},
+        implementation_args={
+            "result": {  # pragma: no cover - the refusal comes first
+                "checks": [{"name": "bad", "result": "FAIL", "detail": ""}],
+            }
+        },
         scope=["deployment.apply"],
     )
     assert outcome.refused is True
@@ -431,10 +440,12 @@ def test_neg_013_an_unknown_check_result_is_rejected() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": {
-            "checks": [{"name": "weird", "result": "MAYBE", "detail": ""}],
-            "summary": {},
-        }},
+        implementation_args={
+            "result": {
+                "checks": [{"name": "weird", "result": "MAYBE", "detail": ""}],
+                "summary": {},
+            }
+        },
     )
     # The run must not report success for an unknown verdict.
     assert outcome.context.status.value != "SUCCEEDED"
@@ -507,13 +518,19 @@ def test_neg_016_a_cleanup_failure_is_not_a_clean_pass() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        implementation_args={"result": {
-            "checks": [
-                {"name": "e2e.write", "result": "PASS", "detail": ""},
-                {"name": "e2e.cleanup", "result": "FAIL", "detail": "cleanup failed"},
-            ],
-            "summary": {},
-        }},
+        implementation_args={
+            "result": {
+                "checks": [
+                    {"name": "e2e.write", "result": "PASS", "detail": ""},
+                    {
+                        "name": "e2e.cleanup",
+                        "result": "FAIL",
+                        "detail": "cleanup failed",
+                    },
+                ],
+                "summary": {},
+            }
+        },
     )
     assert int(exit_code(results=outcome.results)) == int(ExitCode.FAILURE)
 
@@ -556,10 +573,12 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
         REPO_ROOT / "core" / "src" / "memassure" / "core" / "execution" / "guards.py"
     ).read_text(encoding="utf-8")
     assert "authorization.claim(" in guards_source
-    # The body runs only after the guards.
-    assert executor_source.index("self.guards.run(guard_context)") < (
-        executor_source.index("result = implementation_handler(")
-    )
+    # The body runs only after the guards. Match the invocation, not a
+    # particular assignment spelling, so formatting cannot change the result.
+    guard_pos = executor_source.index("self.guards.run(guard_context)")
+    call_match = re.search(r"implementation_handler\(", executor_source[guard_pos:])
+    assert call_match, "implementation handler call not found"
+    assert guard_pos < guard_pos + call_match.start()
 
 
 def test_neg_021_the_use_case_result_is_entry_point_independent() -> None:
