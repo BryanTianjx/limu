@@ -46,7 +46,8 @@ from memassure.core.authorization import (
     resolve_local_principal,
 )
 from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
+from memassure.core.execution import Executor, OperationImplementationRegistry
+from memassure.core.application.runtime import ApplicationRuntime
 
 
 class MemAssure:
@@ -154,17 +155,6 @@ class MemAssure:
         # only when the default trust root does not exist.
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
-        self.executor = Executor(
-            authorization=self.authorization,
-            evidence=self.evidence,
-            events=self.events,
-            guards=build_default_pipeline(
-                authorization=self.authorization,
-                provider_id="hindsight",
-                deployment_mode=self._deployment_mode,
-            ),
-        )
-
         def default_provider_factory() -> Any:
             try:
                 from memassure.providers.hindsight.adapter import (
@@ -199,10 +189,46 @@ class MemAssure:
         except Exception:  # noqa: BLE001 - the provider may not be installed
             pass
 
+        selected_provider_factory = provider_factory or default_provider_factory
+        selected_operations_factory = operations_factory or default_operations_factory
+        runtime = ApplicationRuntime(
+            provider_factory=selected_provider_factory,
+            operations_factory=selected_operations_factory,
+            authorization=self.authorization,
+            deployment_mode=self._deployment_mode,
+        )
+
+        from memassure.core.application.provider import provider_implementations
+        from memassure.core.application.backup import backup_implementations
+        from memassure.core.application.deployment import deployment_implementations
+        from memassure.core.application.workflow import workflow_implementations
+        from memassure.core.application.doctor import doctor_implementations
+        from memassure.core.application.integration import integration_implementations
+
+        implementations = provider_implementations()
+        implementations.update(backup_implementations())
+        implementations.update(deployment_implementations())
+        implementations.update(workflow_implementations())
+        implementations.update(doctor_implementations())
+        implementations.update(integration_implementations())
+
+        self.executor = Executor(
+            authorization=self.authorization,
+            evidence=self.evidence,
+            events=self.events,
+            guards=build_default_pipeline(
+                authorization=self.authorization,
+                provider_id="hindsight",
+                deployment_mode=self._deployment_mode,
+            ),
+            implementation_registry=OperationImplementationRegistry(
+                implementations
+            ),
+            implementation_runtime=runtime,
+        )
+
         self._context = UseCaseContext(
             executor=self.executor,
-            provider_factory=provider_factory or default_provider_factory,
-            operations_factory=operations_factory or default_operations_factory,
             requested_by=requested_by,
             # The principal is the client principal: identified, and
             # never trusted to approve (MEMASSURE-AUD-002 F01).
@@ -212,6 +238,7 @@ class MemAssure:
                     authorization_channel
                 )
             ),
+            runtime=runtime,
         )
 
     # ── read-only inspections ────────────────────────────────────────────
