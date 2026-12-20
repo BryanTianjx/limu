@@ -88,7 +88,11 @@ echo "    ✓ docker and compose available"
 # ── 2. Configuration validation ─────────────────────────────────────────
 echo "==> [2/10] Configuration validation"
 cd "$COMPOSE_DIR"
-docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" config >/dev/null
+COMPOSE_ARGS=()
+for compose_file in "${COMPOSE_FILES[@]}"; do
+  COMPOSE_ARGS+=(-f "$compose_file")
+done
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" config >/dev/null
 echo "    ✓ compose configuration valid"
 
 # ── 3/4. Image digest resolution and signature verification ─────────────
@@ -156,8 +160,8 @@ fi
 
 # ── 6. Deployment ───────────────────────────────────────────────────────
 echo "==> [6/10] Deployment"
-docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" up -d
-docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" ps
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" up -d
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" ps
 
 # ── 7. Migration check ──────────────────────────────────────────────────
 echo "==> [7/10] Database migration check"
