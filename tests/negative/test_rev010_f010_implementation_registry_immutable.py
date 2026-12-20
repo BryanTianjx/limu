@@ -47,7 +47,8 @@ def test_registry_fails_closed_for_unknown_implementation_id():
 def test_registry_copies_input_mapping_and_cannot_be_mutated_after_creation():
     source = {"provider.inspect.v1": _handler}
     registry = OperationImplementationRegistry(source)
-    replacement = lambda _context, _arguments: {"summary": {"replaced": True}}
+    def replacement(_context, _arguments):
+        return {"summary": {"replaced": True}}
 
     source["provider.inspect.v1"] = replacement
 
