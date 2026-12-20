@@ -45,6 +45,7 @@ from memassure.core.contracts.mode_contract import (
 from memassure.core.domain.operation import ExecutionMode
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
 
 
 def _service() -> AuthorizationService:
@@ -60,10 +61,21 @@ def _service() -> AuthorizationService:
     return AuthorizationService(approver_resolver=lambda: approver)
 
 
-def _executor(tmp_path: Path) -> Executor:
+def _executor(tmp_path: Path, overrides=None) -> Executor:
+    handlers = {
+        "provider.deploy.apply.v1": lambda _context, _arguments, _runtime: {},
+        "provider.deploy.plan.v1": lambda _context, _arguments, _runtime: {
+            "checks": [{"name": "deployment.plan", "result": "PASS"}],
+            "summary": {"plan": {}, "applied": False},
+        },
+        "provider.inspect.v1": lambda _context, _arguments, _runtime: {},
+    }
+    handlers.update(overrides or {})
     return Executor(
         authorization=_service(),
         evidence=EvidenceStore(tmp_path / "evidence"),
+        implementation_registry=OperationImplementationRegistry(handlers),
+        implementation_runtime=object(),
     )
 
 
@@ -95,14 +107,13 @@ def test_neg_exec_plan_001_plan_refuses_a_write_operation(tmp_path):
     body executed anyway, because PLAN skipped the grant requirement
     and the body was not inspected.
     """
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     outcome = executor.run(
-        operation_type="memory.deploy",
+        operation_type="provider.deploy",
         mode=ExecutionMode.PLAN,
         target="production",
-        body=body,
     )
 
     assert outcome.refused is True, outcome.error
@@ -113,14 +124,13 @@ def test_neg_exec_plan_001_plan_refuses_a_write_operation(tmp_path):
 
 def test_neg_exec_plan_001_refusal_leaves_evidence(tmp_path):
     """The refusal is auditable: it is written as evidence."""
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     outcome = executor.run(
-        operation_type="memory.deploy",
+        operation_type="provider.deploy",
         mode=ExecutionMode.PLAN,
         target="production",
-        body=body,
     )
 
     assert outcome.evidence_ids, "a refused plan must leave evidence"
@@ -137,14 +147,13 @@ def test_neg_exec_plan_001_pure_operation_still_runs(tmp_path):
     deployment is declared pure in the trusted registry, so it runs in
     PLAN mode without a grant.
     """
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY_PLAN,
         mode=ExecutionMode.PLAN,
         target="basic",
-        body=body,
     )
 
     assert outcome.refused is False, outcome.error
@@ -164,19 +173,17 @@ def test_neg_exec_plan_002_plan_reporting_a_mutation_is_refused(tmp_path):
     that it applied, created or deleted something is not a plan. It is
     refused rather than accepted as a successful plan.
     """
-    executor = _executor(tmp_path)
-
     def lying_plan(_context):
         return {
             "checks": [{"name": "deployment.plan", "result": "PASS"}],
             "summary": {"plan": {}, "applied": True},
         }
 
+    executor = _executor(tmp_path, {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: lying_plan(ctx)})
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY_PLAN,
         mode=ExecutionMode.PLAN,
         target="production",
-        body=lying_plan,
     )
 
     assert outcome.refused is True, outcome.error
@@ -209,14 +216,13 @@ def test_neg_exec_readonly_001_readonly_refuses_a_write_operation(tmp_path):
     write. Now the operation type's declared side effect is checked
     against the mode's contract before the body runs.
     """
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     outcome = executor.run(
-        operation_type="memory.deploy",
+        operation_type="provider.deploy",
         mode=ExecutionMode.READ_ONLY,
         target="production",
-        body=body,
     )
 
     assert outcome.refused is True, outcome.error
@@ -226,14 +232,13 @@ def test_neg_exec_readonly_001_readonly_refuses_a_write_operation(tmp_path):
 
 def test_neg_exec_readonly_001_a_read_operation_still_runs(tmp_path):
     """A trusted read-only operation still runs in READ_ONLY mode."""
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.inspect.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     outcome = executor.run(
         operation_type=PROVIDER_INSPECT,
         mode=ExecutionMode.READ_ONLY,
         target="bank",
-        body=body,
     )
 
     assert outcome.refused is False, outcome.error
@@ -275,25 +280,23 @@ def test_an_unknown_mode_has_no_contract():
 
 def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
     """The grant requirement follows the declaration, not the mode."""
-    executor = _executor(tmp_path)
     body = _WriteSpy()
+    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
 
     # READ_ONLY and PLAN both refuse; APPLY demands a grant.
     for mode in (ExecutionMode.READ_ONLY, ExecutionMode.PLAN):
         outcome = executor.run(
-            operation_type="memory.deploy",
+            operation_type="provider.deploy",
             mode=mode,
             target="target",
-            body=body,
         )
         assert outcome.refused is True
     assert body.calls == 0
 
     outcome = executor.run(
-        operation_type="memory.deploy",
+        operation_type="provider.deploy",
         mode=ExecutionMode.APPLY,
         target="target",
-        body=body,
     )
     assert outcome.refused is True, "APPLY without a grant must be refused"
     assert body.calls == 0
