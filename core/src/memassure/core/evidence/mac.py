@@ -39,6 +39,7 @@ from memassure.core.contracts.keyring import (
 #: and must not share one key (REV-009-R5/R6).
 EVIDENCE_MAC_KEY_ENV = "MEMASSURE_EVIDENCE_MAC_KEY"
 EVIDENCE_MAC_KEY_FILE_ENV = "MEMASSURE_EVIDENCE_MAC_KEY_FILE"
+EVIDENCE_MAC_KEYRING_FILE_ENV = "MEMASSURE_EVIDENCE_MAC_KEYRING_FILE"
 
 #: Fields added by the MAC itself; never covered by the MAC.
 MAC_FIELDS = ("mac", "mac_key_id")
@@ -114,6 +115,7 @@ __all__ = [
     "MAC_FIELDS",
     "EVIDENCE_MAC_KEY_ENV",
     "EVIDENCE_MAC_KEY_FILE_ENV",
+    "EVIDENCE_MAC_KEYRING_FILE_ENV",
     "attach_mac",
     "compute_mac",
     "verify_mac",
