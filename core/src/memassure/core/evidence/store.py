@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.contracts.store import atomic_write_text
 from memassure.core.domain.check import CheckResult
-from memassure.core.contracts.keyring import KeyringError, key_fingerprint, load_keyring
+from memassure.core.contracts.keyring import KeyringError, load_keyring
 from memassure.core.evidence.mac import verify_mac
 from memassure.core.evidence.redaction import (
     RedactionLevel,
