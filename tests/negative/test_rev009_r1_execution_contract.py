@@ -551,6 +551,7 @@ def test_rev010_f017_environment_cannot_establish_production_trust_root(
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config
     )
+    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
 
     with pytest.raises(
