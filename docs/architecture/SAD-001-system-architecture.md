@@ -480,7 +480,7 @@ memassure/                                  # 仓库根（本目录）
 ## 16. 未决架构问题
 
 1. Rust/Python 具体边界及 IPC/FFI/子进程通信方式。
-2. Plugin Manifest 与宿主原生格式映射。
+2. ~~Plugin Manifest 与宿主原生格式映射。~~ **已有设计草案**（2026-12-20）：`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`（Proposed）给出内部 Manifest 契约、宿主原生映射表、三层权限模型与生命周期；仍待评审签署，且未验证宿主侧运行时行为。
 3. 事件和证据的保留、完整性与清理策略。
 4. MCP 本地运行的权限与网络策略。
 5. CLI、MCP、SDK 的错误码和契约版本策略。

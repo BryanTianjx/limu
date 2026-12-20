@@ -65,6 +65,7 @@ memassure doctor
 memassure env audit --output json
 memassure provider inspect
 memassure provider diagnose --status-code 401
+memassure provider banks
 memassure workflow audit --output json
 memassure report generate --out ./acceptance
 ```
@@ -140,6 +141,9 @@ Host Plugin ─┘                                   │
 > entry points are the CLI, the Python SDK, the MCP Server and the Skills.
 > Host integration today goes through Skills and the MCP/CLI surfaces, not a
 > native plugin adapter. See `docs/audits/MEMASSURE-AUD-002-...md` (F19).
+> The plugin *interface* is defined but still `Proposed`
+> (`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`); no plugin code
+> exists yet.
 
 The layering is enforced by
 `tests/architecture/test_layer_dependencies.py` and the data-driven matrix

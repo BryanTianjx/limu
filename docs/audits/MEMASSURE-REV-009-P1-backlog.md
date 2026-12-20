@@ -18,7 +18,7 @@
 | R6 | Checkpoint 外部签名/外部锚定（F-004 尾部删除防绕过） | P1 | **已实施** `ab6d689`：截断/伪造/无 MAC/外部锚点不一致/回退全覆盖 |
 | R7 | 完整架构依赖矩阵（F-011 边界 + #7 原始范围） | P1 | **已实施** `ab6d689`：8 测试，实树 0 违规 |
 | O1 | `read_for_operation` 用宽松 `read()`（F-008 调用点未同步） | P1（小） | **已实施** `ab6d689`（改严格 `read_events()`） |
-| O2 | F-012 Host Plugin：README 展示但无独立 Distribution | P2 | **文档纠正已实施**（README + DELIVERY-CAPABILITY-STATUS）；原生 Plugin 未实现，ADR-014 仍 Proposed（接口未完全定），需产品取舍 |
+| O2 | F-012 Host Plugin：README 展示但无独立 Distribution | P2 | **接口已定**（`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`，Proposed）；原生 Plugin 未实现。前置缺口 M1-03/M1-04/M1-05 已立项 |
 | O3 | 远端 CI 以新 commit 重新取证 | 阻断级验收 | 已 push（见 §8）；远端 Run 结果待取证 |
 
 R5/R6 共享密钥根与 HMAC 模式（已有 `MEMASSURE_ISOLATION_PROOF_KEY` 既成范式），合并一个补丁面、一次测试运行。
@@ -92,6 +92,13 @@ R7 纯测试/架构约束，不碰运行时安全路径，可独立验证。
 
 README 展示 Host Plugin，但五个 Distribution 无独立 Plugin Distribution。**不在本轮强行实现**（可能超出首期范围，且需宿主侧接口定义）。处理方式：在架构/交付文档中明确"已实现能力 / 通过 Skills 实现的宿主集成 / 未完成的原生 Plugin Adapter"三分，不把规划写成交付；若用户要实现，另立项（需先定宿主插件接口）。本轮只做文档纠正与一个"不过声"的文档测试（可选）。
 
+> **2026-12-20 更新**：宿主插件**接口已定**——`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`（Proposed）定义了内部 Manifest 契约、调用契约、三层权限模型、生命周期、兼容矩阵与 8 项验证测试形状，并基于本机 Hermes 的真实插件契约（`plugin.yaml` / `register(ctx)` / capability 授予模型）而非假设。
+>
+> 原生 Plugin **仍未实现**，且实现依赖三个已立项的前置缺口（见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`）：
+> - **M1-03** 核心层缺与入口无关的组合根工厂（CLI/SDK 各自装配，插件需要第三处复用入口）；
+> - **M1-04** 插件路径的授权证明（第四条入口路径，当前无覆盖）；
+> - **M1-06** 能力 → Use Case 的受信注册表（Manifest 的 `provides[].use_case` 需要受信事实源校验）。
+
 ---
 
 ## 6. O3 — 远端 CI 取证（阻断级）
@@ -111,3 +118,21 @@ README 展示 Host Plugin，但五个 Distribution 无独立 Plugin Distribution
 ## 8. 执行顺序
 
 R5+R6+O1（一个补丁面：密钥根 + MAC/签名 + 严格读）→ 测试 → R7（矩阵）→ 测试 → O2 文档 → 汇总台账 → 请求 push 授权做 CI 取证。
+
+---
+
+## 9. 覆盖项（非缺陷）：逐内部 Use Case 的运行时矩阵（M1-02）
+
+**类型**：覆盖面补齐，不是缺陷修复。优先级 P1。依赖 M1-01（已完成，否则矩阵会红）。
+
+**原因**：现有测试对 Use Case 的覆盖是**入口点抽样**（CLI 测 doctor、MCP 测 inspect_provider、SDK 测 doctor）。没有任何测试枚举全部内部 Use Case 并断言其运行时行为——这个抽样盲区正是 M1-01 藏身之处（三个 workflow 无人调用，于是无人发现它被拒绝）。
+
+**立项内容**（完整设计见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md` §M1-02，摘要）：
+
+- 新建数据驱动矩阵 `tests/architecture/use_case_matrix.py` + 断言测试 `tests/negative/test_use_case_runtime_matrix.py`。
+- 清单 16 个（实测）：13 个入口级 Use Case + 3 个 workflow；`build_report` 不走 Executor，单列。
+- 逐行断言：声明的 `operation_type` 与实际 `executor.run` 一致；副作用型无 grant 必须 `refused` 且留 evidence；非副作用型不因缺 grant 被拒；`produces_evidence` 行须留下对应 `operation_id` 的证据；结果键集合与 `tests/test_entrypoint_consistency.py` 共用 `REQUIRED_KEYS`。
+- 断言器自身反向自测：合成未声明 operation_type → 必须被拒；合成"声明无副作用但申请 grant" → 断言器必须报错（证明不是空转）。
+- 验收：覆盖 ≥ 16；每行至少有一条独立负向测试（不止矩阵一行）；断言器可自检。
+
+**与 M1-05 的协同（重要）**：M1-05 的 `T-M1-05c`（注册表完整性守卫）与本矩阵**共用同一份 Use Case 清单**，应一起落地，否则"清单"会有两份事实源。两者都要求"新增 Use Case 时同步清单，否则测试失败"——这是矩阵的价值所在，也是它能防止 M1-01 类缺陷复发的机制。
