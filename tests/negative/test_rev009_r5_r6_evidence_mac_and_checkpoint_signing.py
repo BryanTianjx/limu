@@ -465,3 +465,97 @@ def test_rev010_f018_external_anchor_outside_log_directory_is_allowed(tmp_path):
         external_anchor_path=external,
     )
     assert checkpoint.external_anchor_path == external
+
+
+
+def _keyring_document(active_key: bytes, retired_keys: tuple[bytes, ...] = ()) -> dict:
+    from memassure.core.contracts.keyring import key_fingerprint
+
+    keys = (active_key, *retired_keys)
+    return {
+        "active_key_id": key_fingerprint(active_key),
+        "keys": {key_fingerprint(key): key.hex() for key in keys},
+    }
+
+
+def test_rev010_f019_evidence_verifies_records_signed_by_retired_key(
+    tmp_path, monkeypatch
+):
+    """Rotation retains historical verification while signing with the new key."""
+    from memassure.core.contracts.keyring import key_fingerprint
+
+    old_key = b"o" * 32
+    new_key = b"n" * 32
+    keyring_path = tmp_path / "evidence-keyring.json"
+    evidence_dir = tmp_path / "evidence"
+    keyring_path.write_text(
+        json.dumps(_keyring_document(old_key)), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
+
+    old_store = EvidenceStore(evidence_dir)
+    old_record_path = old_store.write(
+        old_store.build(
+            operation_id="before-rotation",
+            evidence_type="environment",
+            subject="provider",
+            status=CheckResult.PASS,
+        )
+    )
+
+    keyring_path.write_text(
+        json.dumps(_keyring_document(new_key, (old_key,))), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    rotated_store = EvidenceStore(evidence_dir)
+    assert rotated_store.verify(old_record_path)["authenticity"] == "ok"
+
+    new_record_path = rotated_store.write(
+        rotated_store.build(
+            operation_id="after-rotation",
+            evidence_type="environment",
+            subject="provider",
+            status=CheckResult.PASS,
+        )
+    )
+    new_record = json.loads(new_record_path.read_text(encoding="utf-8"))
+    assert new_record["mac_key_id"] == key_fingerprint(new_key)
+    assert rotated_store.verify(new_record_path)["authenticity"] == "ok"
+
+
+def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
+    tmp_path, monkeypatch
+):
+    """A rotated anchor key verifies old checkpoints and signs new tails."""
+    from memassure.core.contracts.keyring import key_fingerprint
+
+    old_key = b"a" * 32
+    new_key = b"b" * 32
+    keyring_path = tmp_path / "anchor-keyring.json"
+    log_path = tmp_path / "logs" / "events.jsonl"
+    keyring_path.write_text(
+        json.dumps(_keyring_document(old_key)), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    monkeypatch.setenv("MEMASSURE_ANCHOR_KEYRING_FILE", str(keyring_path))
+
+    original = EventCheckpoint(log_path)
+    original.write(tail_digest="1" * 64, sequence=1)
+
+    keyring_path.write_text(
+        json.dumps(_keyring_document(new_key, (old_key,))), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    rotated = EventCheckpoint(log_path)
+    mismatch, report = rotated.verify(tail_digest="1" * 64, sequence=1)
+    assert mismatch is None
+    assert report["anchor_mac_valid"] is True
+
+    rotated.write(tail_digest="2" * 64, sequence=2)
+    document = rotated.read()
+    assert document is not None
+    assert document["anchor_key_id"] == key_fingerprint(new_key)
+    mismatch, report = rotated.verify(tail_digest="2" * 64, sequence=2)
+    assert mismatch is None
+    assert report["anchor_mac_valid"] is True
