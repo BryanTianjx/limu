@@ -37,7 +37,6 @@ from memassure.core.contracts.operation_types import (
     PROVIDER_INSPECT,
 )
 from memassure.core.contracts.mode_contract import (
-    ModeContract,
     ModeContractViolation,
     SideEffect,
     assert_body_is_plannable,
