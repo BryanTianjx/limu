@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.contracts.store import atomic_write_text
 from memassure.core.domain.check import CheckResult
-from memassure.core.contracts.keyring import KeyringError, load_key
+from memassure.core.contracts.keyring import KeyringError, key_fingerprint, load_keyring
 from memassure.core.evidence.mac import verify_mac
 from memassure.core.evidence.redaction import (
     RedactionLevel,
@@ -159,14 +159,16 @@ class EvidenceStore:
         from memassure.core.evidence.mac import (
             EVIDENCE_MAC_KEY_ENV,
             EVIDENCE_MAC_KEY_FILE_ENV,
+            EVIDENCE_MAC_KEYRING_FILE_ENV,
         )
 
         try:
-            self._mac_key = load_key(
+            self._mac_key, self._mac_keys = load_keyring(
                 key_path=mac_key_path,
                 data_dir=self.directory,
-                env_name=EVIDENCE_MAC_KEY_ENV,
-                file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
+                keyring_file_env_name=EVIDENCE_MAC_KEYRING_FILE_ENV,
+                key_env_name=EVIDENCE_MAC_KEY_ENV,
+                key_file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
             )
         except KeyringError:
             raise
@@ -179,7 +181,7 @@ class EvidenceStore:
     @property
     def has_authenticity_key(self) -> bool:
         """Whether evidence records are authenticated with an HMAC key."""
-        return self._mac_key is not None
+        return self._mac_key is not None and bool(self._mac_keys)
 
     # ── building ─────────────────────────────────────────────────────────
     def build(
@@ -370,7 +372,14 @@ class EvidenceStore:
             else "record_hash mismatch (record was modified)",
         }
         if self._mac_key is not None:
-            ok, reason = verify_mac(record, self._mac_key)
+            key_id = record.get("mac_key_id")
+            verification_key = self._mac_keys.get(key_id)
+            if verification_key is None:
+                ok, reason = False, (
+                    f"no retained evidence MAC key matches key id {key_id!r}"
+                )
+            else:
+                ok, reason = verify_mac(record, verification_key)
             result["authenticity"] = "ok" if ok else "failed"
             result["mac_valid"] = ok
             if not ok:
