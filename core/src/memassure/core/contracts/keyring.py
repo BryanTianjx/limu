@@ -32,6 +32,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import os
 import stat
 from pathlib import Path
@@ -152,6 +153,78 @@ def load_key(
     return _decode_key(path.read_text(encoding="utf-8"))
 
 
+
+def load_keyring(
+    *,
+    keyring_path: Optional[Path] = None,
+    key_path: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
+    environ: Optional[dict] = None,
+    keyring_file_env_name: str,
+    key_env_name: str,
+    key_file_env_name: str,
+) -> tuple[Optional[bytes], dict[str, bytes]]:
+    """Load an active key and retained historical keys.
+
+    The JSON document has active_key_id and a keys mapping. Each key id
+    must equal the SHA-256 fingerprint of its decoded 32-byte key.
+    """
+    env = os.environ if environ is None else environ
+    configured = keyring_path or str(env.get(keyring_file_env_name, "")).strip()
+    if not configured:
+        active = load_key(
+            key_path=key_path,
+            data_dir=data_dir,
+            environ=env,
+            env_name=key_env_name,
+            file_env_name=key_file_env_name,
+        )
+        return active, ({key_fingerprint(active): active} if active else {})
+
+    path = Path(configured)
+    try:
+        st = path.stat()
+    except OSError as exc:
+        raise KeyringError(f"the keyring at {path} is unreadable: {exc}") from exc
+    if st.st_mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
+        raise KeyringError(
+            f"the keyring at {path} has unsafe group/world permissions; "
+            "use 0600 or root-owned 0640 with a dedicated service group"
+        )
+    if data_dir is not None:
+        try:
+            resolved_path = path.resolve(strict=True)
+            resolved_data = Path(data_dir).resolve(strict=True)
+            if resolved_path == resolved_data or resolved_data in resolved_path.parents:
+                raise KeyringError(
+                    f"the keyring at {path} is inside the protected data directory"
+                )
+        except OSError as exc:
+            raise KeyringError(
+                f"the keyring at {path} could not be resolved against {data_dir}"
+            ) from exc
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise KeyringError(f"the keyring at {path} is not valid JSON: {exc}") from exc
+    if not isinstance(document, dict) or not isinstance(document.get("keys"), dict):
+        raise KeyringError("keyring must contain an object-valued 'keys' mapping")
+    keys: dict[str, bytes] = {}
+    for key_id, encoded in document["keys"].items():
+        if not isinstance(key_id, str) or not isinstance(encoded, str):
+            raise KeyringError("keyring ids and encoded keys must be strings")
+        key = _decode_key(encoded)
+        if key_fingerprint(key) != key_id:
+            raise KeyringError(
+                f"keyring id {key_id!r} does not match its key fingerprint"
+            )
+        keys[key_id] = key
+    active_id = document.get("active_key_id")
+    if not isinstance(active_id, str) or active_id not in keys:
+        raise KeyringError("keyring active_key_id must reference a key in 'keys'")
+    return keys[active_id], keys
+
+
 def mac(key: bytes, message: bytes) -> str:
     """HMAC-SHA256 as lowercase hex."""
     return hmac.new(key, message, hashlib.sha256).hexdigest()
@@ -169,6 +242,7 @@ __all__ = [
     "KeyringError",
     "key_fingerprint",
     "load_key",
+    "load_keyring",
     "mac",
     "verify_mac",
 ]
