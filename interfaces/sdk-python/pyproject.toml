@@ -8,6 +8,8 @@ name = "memassure"
 version = "0.1.0"
 description = "MemAssure Python SDK"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "memassure-core",
 ]
