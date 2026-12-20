@@ -126,6 +126,7 @@ class Executor:
         guards: Optional[GuardPipeline] = None,
         require_audit_trail: Optional[bool] = None,
         implementation_registry: Optional[OperationImplementationRegistry] = None,
+        implementation_runtime: Optional[Any] = None,
     ) -> None:
         """Create the executor.
 
@@ -251,6 +252,12 @@ class Executor:
         # It is injected only by the trusted composition root; run() never
         # accepts an implementation or a handler from the caller.
         self._implementation_registry = implementation_registry
+        self._implementation_runtime = implementation_runtime
+        if implementation_registry is not None and implementation_runtime is None:
+            raise ValueError(
+                "a trusted implementation runtime is required when the "
+                "implementation registry is enabled (REV-010-F010)"
+            )
 
     def _trusted_pipeline(
         self, candidate: GuardPipeline, authorization
@@ -806,7 +813,11 @@ class Executor:
                 )
         try:
             if implementation_handler is not None:
-                result = implementation_handler(context, dict(implementation_args or {})) or {}
+                result = implementation_handler(
+                    context,
+                    dict(implementation_args or {}),
+                    self._implementation_runtime,
+                ) or {}
             else:
                 # Temporary compatibility path; removed after all application
                 # use cases and tests migrate to trusted implementation IDs.
