@@ -1,4 +1,5 @@
 """Small HTTP client for Hindsight External REST endpoints."""
+
 from __future__ import annotations
 
 import json
@@ -58,7 +59,13 @@ class ApiKeyAuth(AuthAdapter):
 
 def _is_loopback(host: str) -> bool:
     host = host.lower()
-    return host in {"localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"} or host.startswith("127.")
+    return host in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "[::1]",
+        "0.0.0.0",
+    } or host.startswith("127.")
 
 
 def validate_base_url(url: str, allow_insecure: bool = False) -> None:
@@ -80,9 +87,14 @@ def validate_base_url(url: str, allow_insecure: bool = False) -> None:
 
 
 class HindsightClient:
-    def __init__(self, base_url: str = DEFAULT_API_URL, tenant: str = DEFAULT_TENANT,
-                 timeout: float = 60.0, auth: Optional[AuthAdapter] = None,
-                 allow_insecure: bool = False) -> None:
+    def __init__(
+        self,
+        base_url: str = DEFAULT_API_URL,
+        tenant: str = DEFAULT_TENANT,
+        timeout: float = 60.0,
+        auth: Optional[AuthAdapter] = None,
+        allow_insecure: bool = False,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.tenant = tenant
         self.timeout = timeout
@@ -94,8 +106,13 @@ class HindsightClient:
         tenant = urllib.parse.quote(self.tenant, safe="")
         return f"/v1/{tenant}/banks/{bank}{suffix}"
 
-    def _request(self, method: str, path: str, payload: Optional[Dict[str, Any]] = None,
-                 timeout: Optional[float] = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+    ) -> Any:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(f"{self.base_url}{path}", data=data, method=method)
         req.add_header("Content-Type", "application/json")
@@ -111,7 +128,9 @@ class HindsightClient:
                 f"{method} {path} -> HTTP {exc.code}: {detail}", status_code=exc.code
             ) from exc
         except urllib.error.URLError as exc:
-            raise HindsightAPIError(f"{method} {path} -> connection failed: {exc.reason}") from exc
+            raise HindsightAPIError(
+                f"{method} {path} -> connection failed: {exc.reason}"
+            ) from exc
         if not body.strip():
             return None
         try:
@@ -135,11 +154,17 @@ class HindsightClient:
         return bool(isinstance(doc, dict) and doc.get("status") == "healthy")
 
     def list_banks(self) -> List[Dict[str, Any]]:
-        doc = self._request("GET", f"/v1/{urllib.parse.quote(self.tenant, safe='')}/banks")
+        doc = self._request(
+            "GET", f"/v1/{urllib.parse.quote(self.tenant, safe='')}/banks"
+        )
         return list(doc.get("banks", [])) if isinstance(doc, dict) else []
 
     def bank_ids(self) -> List[str]:
-        return [b["bank_id"] for b in self.list_banks() if isinstance(b, dict) and b.get("bank_id")]
+        return [
+            b["bank_id"]
+            for b in self.list_banks()
+            if isinstance(b, dict) and b.get("bank_id")
+        ]
 
     def get_bank(self, bank_id: str) -> Dict[str, Any]:
         """Read one bank.
@@ -165,9 +190,14 @@ class HindsightClient:
                 return False
             raise
 
-    def create_bank(self, bank_id: str, mission: str = "",
-                    disposition: Optional[Dict[str, int]] = None,
-                    purpose: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
+    def create_bank(
+        self,
+        bank_id: str,
+        mission: str = "",
+        disposition: Optional[Dict[str, int]] = None,
+        purpose: str = "",
+        tags: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         """Create (or update) a bank.
 
         ``purpose`` and ``tags`` are the manifest's declaration of what the
@@ -187,8 +217,13 @@ class HindsightClient:
             payload["tags"] = list(tags)
         return self._request("PUT", self._bank_path(bank_id), payload)
 
-    def update_bank(self, bank_id: str, mission: str = "",
-                    purpose: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
+    def update_bank(
+        self,
+        bank_id: str,
+        mission: str = "",
+        purpose: str = "",
+        tags: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         """Reconcile a bank's server-managed fields.
 
         Only ``mission`` is a server-managed field in Hindsight 1.3.0;
@@ -203,18 +238,22 @@ class HindsightClient:
         return self._request("PATCH", self._bank_path(bank_id), payload)
 
     def count_memories(self, bank_id: str) -> int:
-        doc = self._request("GET", self._bank_path(
-            bank_id, "/memories/list?limit=1&offset=0"
-        ))
+        doc = self._request(
+            "GET", self._bank_path(bank_id, "/memories/list?limit=1&offset=0")
+        )
         return int(doc.get("total", 0)) if isinstance(doc, dict) else 0
 
-    def list_memories(self, bank_id: str, limit: int = 100, offset: int = 0) -> Dict[str, Any]:
-        return self._request("GET", self._bank_path(
-            bank_id, f"/memories/list?limit={limit}&offset={offset}"
-        ))
+    def list_memories(
+        self, bank_id: str, limit: int = 100, offset: int = 0
+    ) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            self._bank_path(bank_id, f"/memories/list?limit={limit}&offset={offset}"),
+        )
 
-    def update_memory(self, bank_id: str, memory_id: str,
-                      payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def update_memory(
+        self, bank_id: str, memory_id: str, payload: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         """Update one memory unit.
 
         The upstream exposes no per-id hard delete, so a "delete" is a
@@ -226,27 +265,44 @@ class HindsightClient:
         Having this on the client means the probe cleanup does not have
         to re-implement the tenant / path / auth handling.
         """
-        return self._request("PATCH", self._bank_path(
-            bank_id, f"/memories/{urllib.parse.quote(str(memory_id), safe='')}"
-        ), payload or {})
+        return self._request(
+            "PATCH",
+            self._bank_path(
+                bank_id, f"/memories/{urllib.parse.quote(str(memory_id), safe='')}"
+            ),
+            payload or {},
+        )
 
-    def retain(self, bank_id: str, content: str, context: str = "general",
-               tags: Optional[List[str]] = None, async_: bool = False,
-               timeout: float = 900.0) -> Dict[str, Any]:
+    def retain(
+        self,
+        bank_id: str,
+        content: str,
+        context: str = "general",
+        tags: Optional[List[str]] = None,
+        async_: bool = False,
+        timeout: float = 900.0,
+    ) -> Dict[str, Any]:
         item: Dict[str, Any] = {"content": content, "context": context}
         if tags:
             item["tags"] = tags
         payload: Dict[str, Any] = {"items": [item]}
         if async_:
             payload["async"] = True
-        return self._request("POST", self._bank_path(bank_id, "/memories"),
-                              payload, timeout=timeout)
+        return self._request(
+            "POST", self._bank_path(bank_id, "/memories"), payload, timeout=timeout
+        )
 
     def recall(self, bank_id: str, query: str, budget: str = "mid") -> Dict[str, Any]:
-        return self._request("POST", self._bank_path(bank_id, "/memories/recall"),
-                             {"query": query, "budget": budget}, timeout=180)
+        return self._request(
+            "POST",
+            self._bank_path(bank_id, "/memories/recall"),
+            {"query": query, "budget": budget},
+            timeout=180,
+        )
 
-    def recall_timed(self, bank_id: str, query: str, budget: str = "mid") -> Dict[str, Any]:
+    def recall_timed(
+        self, bank_id: str, query: str, budget: str = "mid"
+    ) -> Dict[str, Any]:
         """Recall plus the client-side wall-clock latency of the call.
 
         The upstream ``/memories/recall`` response does not carry a duration
@@ -258,7 +314,9 @@ class HindsightClient:
         started = time.monotonic()
         response = self.recall(bank_id, query, budget=budget)
         elapsed = time.monotonic() - started
-        result: Dict[str, Any] = dict(response) if isinstance(response, dict) else {"response": response}
+        result: Dict[str, Any] = (
+            dict(response) if isinstance(response, dict) else {"response": response}
+        )
         result["client_latency"] = {
             "seconds": round(elapsed, 4),
             "budget": budget,
@@ -267,9 +325,15 @@ class HindsightClient:
         return result
 
     # ── P2-8: token consumption and LLM call latency ─────────────────────
-    def llm_requests(self, bank_id: str, limit: int = 50, offset: int = 0,
-                     operation: Optional[str] = None, scope: Optional[str] = None,
-                     status: Optional[str] = None) -> Dict[str, Any]:
+    def llm_requests(
+        self,
+        bank_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        operation: Optional[str] = None,
+        scope: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Raw LLM request records (token counts, durations) for one bank.
 
         The upstream exposes this via the ``llm_trace`` feature
@@ -282,18 +346,25 @@ class HindsightClient:
         "not exposed", not as a failure.
         """
         query = f"limit={limit}&offset={offset}"
-        for key, value in (("operation", operation), ("scope", scope), ("status", status)):
+        for key, value in (
+            ("operation", operation),
+            ("scope", scope),
+            ("status", status),
+        ):
             if value:
                 query += f"&{key}={urllib.parse.quote(str(value))}"
         return self._request("GET", self._bank_path(bank_id, f"/llm-requests?{query}"))
 
-    def llm_request_stats(self, bank_id: str, period: str = "7d",
-                          split_by: Optional[str] = None) -> Dict[str, Any]:
+    def llm_request_stats(
+        self, bank_id: str, period: str = "7d", split_by: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Aggregated LLM token totals for one bank over a time period."""
         query = f"period={urllib.parse.quote(period)}"
         if split_by:
             query += f"&split_by={urllib.parse.quote(split_by)}"
-        return self._request("GET", self._bank_path(bank_id, f"/llm-requests/stats?{query}"))
+        return self._request(
+            "GET", self._bank_path(bank_id, f"/llm-requests/stats?{query}")
+        )
 
     def token_usage(self, bank_id: str, period: str = "7d") -> Dict[str, Any]:
         """Token consumption for one bank, aggregated over ``period``.
@@ -351,8 +422,11 @@ class HindsightClient:
                 }
             raise
         items = entries.get("items") if isinstance(entries, dict) else None
-        durations = [i.get("duration_ms") for i in (items or [])
-                     if isinstance(i.get("duration_ms"), (int, float))]
+        durations = [
+            i.get("duration_ms")
+            for i in (items or [])
+            if isinstance(i.get("duration_ms"), (int, float))
+        ]
         if not durations:
             return {
                 "available": False,
@@ -372,10 +446,17 @@ class HindsightClient:
 
     def operation(self, bank_id: str, operation_id: str) -> Dict[str, Any]:
         operation = urllib.parse.quote(operation_id, safe="")
-        return self._request("GET", self._bank_path(bank_id, f"/operations/{operation}"))
+        return self._request(
+            "GET", self._bank_path(bank_id, f"/operations/{operation}")
+        )
 
-    def wait_operation(self, bank_id: str, operation_id: str, poll_seconds: float = 15,
-                       max_seconds: float = 1800) -> Dict[str, Any]:
+    def wait_operation(
+        self,
+        bank_id: str,
+        operation_id: str,
+        poll_seconds: float = 15,
+        max_seconds: float = 1800,
+    ) -> Dict[str, Any]:
         deadline = time.monotonic() + max_seconds
         last: Dict[str, Any] = {}
         while time.monotonic() < deadline:

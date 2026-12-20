@@ -15,6 +15,7 @@ So this module only reads what already exists:
 If there is no evidence for a check, the report says ``NOT_CHECKED``.
 It does not go and look.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -194,7 +195,9 @@ def render_markdown(report: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def write_report(report: Dict[str, Any], directory: Path, *, stem: str = "report") -> Path:
+def write_report(
+    report: Dict[str, Any], directory: Path, *, stem: str = "report"
+) -> Path:
     """Write a report as JSON and Markdown into *directory*."""
     from memassure.core.contracts.store import atomic_write_text
     from memassure.core.evidence.redaction import redact_mapping
@@ -233,8 +236,7 @@ def _residual_risks(
     if overall is CheckResult.NOT_CHECKED:
         risks.append("no check produced a definitive result")
     untested = [
-        e.component for e in matrix.entries
-        if e.state is not CompatibilityState.TESTED
+        e.component for e in matrix.entries if e.state is not CompatibilityState.TESTED
     ]
     if untested:
         risks.append(

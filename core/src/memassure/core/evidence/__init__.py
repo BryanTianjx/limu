@@ -3,6 +3,7 @@
 Two responsibilities, kept together because they are the same concern:
 what leaves the process, and the proof of what left it.
 """
+
 from __future__ import annotations
 
 from .redaction import (

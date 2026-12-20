@@ -24,6 +24,7 @@ They also pin the tree's own state: mypy must be clean and the bandit
 scan must report no HIGH severity finding. Without that, a blocking
 gate would be a permanently red pipeline rather than a gate.
 """
+
 from __future__ import annotations
 
 import re
@@ -146,13 +147,10 @@ def test_neg_ci_001_no_step_ends_in_a_blanket_or_true() -> None:
                 offenders.append(f"{name}: {stripped}")
     # The only tolerated occurrence is the full bandit report, which is
     # explicitly a non-gating artifact.
-    tolerated = [
-        o for o in offenders if "bandit-report-full.json" in o
-    ]
+    tolerated = [o for o in offenders if "bandit-report-full.json" in o]
     unexpected = [o for o in offenders if o not in tolerated]
-    assert not unexpected, (
-        "these CI steps swallow their exit status: "
-        + "; ".join(unexpected)
+    assert not unexpected, "these CI steps swallow their exit status: " + "; ".join(
+        unexpected
     )
 
 
@@ -190,8 +188,7 @@ def test_neg_ci_001b_the_bandit_gate_blocks_on_high_severity() -> None:
     )
     gates = [r for r in runs if "--severity-level high" in r]
     assert len(gates) == 1, (
-        "exactly one bandit run may gate the build, found "
-        f"{len(gates)}: {gates}"
+        f"exactly one bandit run may gate the build, found {len(gates)}: {gates}"
     )
     gate = gates[0]
     assert "--exit-zero" not in gate, (
@@ -200,9 +197,7 @@ def test_neg_ci_001b_the_bandit_gate_blocks_on_high_severity() -> None:
     assert "bandit-report.json" in gate, (
         "the gating scan does not write the gating report"
     )
-    assert "|| true" not in gate, (
-        "the gating scan swallows its exit status"
-    )
+    assert "|| true" not in gate, "the gating scan swallows its exit status"
 
 
 def test_neg_ci_001b_the_full_report_run_does_not_gate() -> None:
@@ -224,9 +219,7 @@ def test_neg_ci_001b_the_full_report_run_does_not_gate() -> None:
         "the full report must use bandit's --exit-zero so that it "
         "does not fail the job without swallowing the exit status"
     )
-    assert "|| true" not in report, (
-        "the full report must not swallow its exit status"
-    )
+    assert "|| true" not in report, "the full report must not swallow its exit status"
     assert "--severity-level" not in report, (
         "the full report must not be severity-filtered: its purpose "
         "is to keep the MEDIUM and LOW findings reviewable"
@@ -260,9 +253,7 @@ def test_neg_ci_002_the_type_check_blocks() -> None:
     """NEG-CI-002: mypy's exit status must be the gate."""
     body = _step("Run mypy")
     assert "mypy" in body, "the type check does not run mypy"
-    assert "|| true" not in body, (
-        "the type check swallows its exit status"
-    )
+    assert "|| true" not in body, "the type check swallows its exit status"
 
 
 # ── NEG-CI-003: the dependency audit blocks ─────────────────────────────
@@ -272,9 +263,7 @@ def test_neg_ci_003_the_dependency_audit_blocks() -> None:
     """NEG-CI-003: a known vulnerability must fail the pipeline."""
     body = _step("Audit dependencies")
     assert "uv audit" in body, "the dependency audit does not run"
-    assert "|| true" not in body, (
-        "the dependency audit swallows its exit status"
-    )
+    assert "|| true" not in body, "the dependency audit swallows its exit status"
 
 
 # ── NEG-CI-004: the security scan blocks ────────────────────────────────
@@ -295,9 +284,7 @@ def test_neg_ci_004_the_security_scan_blocks() -> None:
 def test_neg_ci_005_the_coverage_threshold_is_enforced() -> None:
     """NEG-CI-005: a coverage gate must have a threshold."""
     body = _step("Enforce the core coverage threshold")
-    assert "--fail-under" in body, (
-        "the coverage gate has no threshold"
-    )
+    assert "--fail-under" in body, "the coverage gate has no threshold"
     match = re.search(r"--fail-under=(\d+)", body)
     assert match, "the coverage threshold is not a number"
     assert 0 < int(match.group(1)) <= 100, (
@@ -323,7 +310,7 @@ def test_neg_ci_007_each_distribution_gets_its_own_virtualenv() -> None:
             f"{dist} is not installed into a virtual environment of its own"
         )
     # The venv path is derived per distribution, not fixed.
-    assert '/tmp/pkg-${dist}' in body, (
+    assert "/tmp/pkg-${dist}" in body, (
         "the virtual environment path is not derived per distribution"
     )
     # The dependency resolution has to run for real: --no-deps would
@@ -374,9 +361,7 @@ def test_neg_ci_007_each_distribution_is_smoke_checked_in_its_own_venv() -> None
         "MemAssure",
         "MemAssureMCPServer",
     ):
-        assert symbol in body, (
-            f"the smoke check does not exercise {symbol}"
-        )
+        assert symbol in body, f"the smoke check does not exercise {symbol}"
 
 
 def test_neg_ci_007_the_namespace_check_uses_a_per_order_directory() -> None:
@@ -408,9 +393,7 @@ def test_neg_ci_007_the_namespace_check_uses_a_per_order_directory() -> None:
         "memassure.sdk",
         "memassure.mcp",
     ):
-        assert module in body, (
-            f"the namespace check does not import {module}"
-        )
+        assert module in body, f"the namespace check does not import {module}"
 
 
 # ── NEG-CI-006: the tree is clean enough for the gates to be green ─────
@@ -500,11 +483,7 @@ def test_neg_ci_006_the_security_scan_has_no_high_finding() -> None:
         + (result.stdout or result.stderr)[-2000:]
     )
     report = json.loads(Path("/tmp/_neg_ci_bandit.json").read_text())
-    high = [
-        r for r in report.get("results", [])
-        if r.get("issue_severity") == "HIGH"
-    ]
-    assert not high, (
-        "the tree carries HIGH severity findings: "
-        + "; ".join(f"{r['filename']}:{r['line_number']}" for r in high)
+    high = [r for r in report.get("results", []) if r.get("issue_severity") == "HIGH"]
+    assert not high, "the tree carries HIGH severity findings: " + "; ".join(
+        f"{r['filename']}:{r['line_number']}" for r in high
     )

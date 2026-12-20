@@ -99,8 +99,8 @@ def test_r5_tampered_and_rehashed_is_refused_by_mac(tmp_path):
     path.write_text(json.dumps(record))
 
     result = store.verify(path)
-    assert result["integrity"] == "ok"          # hash still matches
-    assert result["authenticity"] == "failed"   # MAC catches it
+    assert result["integrity"] == "ok"  # hash still matches
+    assert result["authenticity"] == "failed"  # MAC catches it
     assert result["valid"] is False
 
 
@@ -183,7 +183,6 @@ def test_r5_over_permissive_key_is_refused(tmp_path):
         EvidenceStore(tmp_path / "evidence", mac_key_path=key)
 
 
-
 def test_r5_dedicated_group_read_key_is_allowed(tmp_path):
     """A root-provisioned 0640 key may be read by its service group."""
     key = _write_key(tmp_path / "keys" / "service.key")
@@ -202,7 +201,6 @@ def test_r5_final_symlink_key_path_is_refused(tmp_path):
         pytest.skip("symlink creation is unavailable on this platform")
     with pytest.raises(KeyringError):
         EvidenceStore(tmp_path / "evidence", mac_key_path=alias)
-
 
 
 def test_r5_key_path_given_but_unreadable_is_refused(tmp_path):
@@ -268,7 +266,10 @@ def test_r6_truncated_log_with_signed_checkpoint_is_refused(tmp_path):
                 "status": "ok",
             }
         )
-    assert "refusing" in str(excinfo.value).lower() or "truncat" in str(excinfo.value).lower()
+    assert (
+        "refusing" in str(excinfo.value).lower()
+        or "truncat" in str(excinfo.value).lower()
+    )
 
 
 def test_r6_forged_checkpoint_without_valid_mac_is_refused(tmp_path):
@@ -293,7 +294,10 @@ def test_r6_forged_checkpoint_without_valid_mac_is_refused(tmp_path):
                 "status": "ok",
             }
         )
-    assert "anchor" in str(excinfo.value).lower() or "refusing" in str(excinfo.value).lower()
+    assert (
+        "anchor" in str(excinfo.value).lower()
+        or "refusing" in str(excinfo.value).lower()
+    )
 
 
 def test_r6_unsigned_checkpoint_with_key_configured_is_refused(tmp_path):
@@ -318,7 +322,10 @@ def test_r6_unsigned_checkpoint_with_key_configured_is_refused(tmp_path):
                 "status": "ok",
             }
         )
-    assert "anchor" in str(excinfo.value).lower() or "refusing" in str(excinfo.value).lower()
+    assert (
+        "anchor" in str(excinfo.value).lower()
+        or "refusing" in str(excinfo.value).lower()
+    )
 
 
 def test_r6_external_anchor_mismatch_is_refused(tmp_path):
@@ -327,9 +334,7 @@ def test_r6_external_anchor_mismatch_is_refused(tmp_path):
     log = tmp_path / "data" / "events.jsonl"
     log.parent.mkdir()
     external = tmp_path / "out" / "anchor.json"
-    store = JsonlEventStore(
-        log, anchor_key_path=key, external_anchor_path=external
-    )
+    store = JsonlEventStore(log, anchor_key_path=key, external_anchor_path=external)
     store.append(
         {
             "event": "e",
@@ -356,7 +361,10 @@ def test_r6_external_anchor_mismatch_is_refused(tmp_path):
                 "status": "ok",
             }
         )
-    assert "external" in str(excinfo.value).lower() or "refusing" in str(excinfo.value).lower()
+    assert (
+        "external" in str(excinfo.value).lower()
+        or "refusing" in str(excinfo.value).lower()
+    )
 
 
 def test_r6_external_anchor_legitimate_passes(tmp_path):
@@ -365,9 +373,7 @@ def test_r6_external_anchor_legitimate_passes(tmp_path):
     log = tmp_path / "data" / "events.jsonl"
     log.parent.mkdir()
     external = tmp_path / "out" / "anchor.json"
-    store = JsonlEventStore(
-        log, anchor_key_path=key, external_anchor_path=external
-    )
+    store = JsonlEventStore(log, anchor_key_path=key, external_anchor_path=external)
     for i in range(3):
         store.append(
             {
@@ -432,7 +438,10 @@ def test_r6_no_key_legacy_behaviour_preserved(tmp_path):
                 "status": "ok",
             }
         )
-    assert "refusing" in str(excinfo.value).lower() or "checkpoint" in str(excinfo.value).lower()
+    assert (
+        "refusing" in str(excinfo.value).lower()
+        or "checkpoint" in str(excinfo.value).lower()
+    )
 
 
 def test_rev010_f012_nested_key_inside_data_directory_is_refused(tmp_path):
@@ -489,7 +498,6 @@ def test_rev010_f018_external_anchor_outside_log_directory_is_allowed(tmp_path):
     assert checkpoint.external_anchor_path == external
 
 
-
 def _keyring_document(active_key: bytes, retired_keys: tuple[bytes, ...] = ()) -> dict:
     from memassure.core.contracts.keyring import key_fingerprint
 
@@ -510,9 +518,7 @@ def test_rev010_f019_evidence_verifies_records_signed_by_retired_key(
     new_key = b"n" * 32
     keyring_path = tmp_path / "evidence-keyring.json"
     evidence_dir = tmp_path / "evidence"
-    keyring_path.write_text(
-        json.dumps(_keyring_document(old_key)), encoding="utf-8"
-    )
+    keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
 
@@ -556,9 +562,7 @@ def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
     new_key = b"b" * 32
     keyring_path = tmp_path / "anchor-keyring.json"
     log_path = tmp_path / "logs" / "events.jsonl"
-    keyring_path.write_text(
-        json.dumps(_keyring_document(old_key)), encoding="utf-8"
-    )
+    keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
     monkeypatch.setenv("MEMASSURE_ANCHOR_KEYRING_FILE", str(keyring_path))
 
@@ -583,16 +587,13 @@ def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
     assert report["anchor_mac_valid"] is True
 
 
-
 def test_rev010_f019_removed_retired_key_fails_closed(tmp_path, monkeypatch):
     """Removing a compromised retired key revokes historical verification."""
     old_key = b"x" * 32
     new_key = b"y" * 32
     keyring_path = tmp_path / "evidence-keyring.json"
     evidence_dir = tmp_path / "evidence"
-    keyring_path.write_text(
-        json.dumps(_keyring_document(old_key)), encoding="utf-8"
-    )
+    keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
 
@@ -607,16 +608,13 @@ def test_rev010_f019_removed_retired_key_fails_closed(tmp_path, monkeypatch):
     )
 
     # The old key is deliberately omitted from the new keyring.
-    keyring_path.write_text(
-        json.dumps(_keyring_document(new_key)), encoding="utf-8"
-    )
+    keyring_path.write_text(json.dumps(_keyring_document(new_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
     rotated = EvidenceStore(evidence_dir)
     result = rotated.verify(record_path)
     assert result["authenticity"] == "failed"
     assert result["valid"] is False
     assert "no retained evidence MAC key" in result["reason"]
-
 
 
 def test_rev010_f017_key_file_must_be_outside_service_uid_write_boundary(
@@ -627,15 +625,9 @@ def test_rev010_f017_key_file_must_be_outside_service_uid_write_boundary(
 
     key = _write_key(tmp_path / "keys" / "service.key")
     st = key.stat()
-    monkeypatch.setattr(
-        keyring_module.os, "geteuid", lambda: st.st_uid
-    )
-    monkeypatch.setattr(
-        keyring_module.os, "access", lambda *_args: False
-    )
+    monkeypatch.setattr(keyring_module.os, "geteuid", lambda: st.st_uid)
+    monkeypatch.setattr(keyring_module.os, "access", lambda *_args: False)
     assert keyring_module.is_host_protected_file(key) is False
 
-    monkeypatch.setattr(
-        keyring_module.os, "geteuid", lambda: st.st_uid + 1000
-    )
+    monkeypatch.setattr(keyring_module.os, "geteuid", lambda: st.st_uid + 1000)
     assert keyring_module.is_host_protected_file(key) is True

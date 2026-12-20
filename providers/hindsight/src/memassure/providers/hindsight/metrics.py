@@ -30,6 +30,7 @@ This module therefore also answers three questions the audit raises:
 Hardware facts come from the standard library only (``os.cpu_count``,
 ``os.sched_getaffinity``, ``/proc/meminfo``) — no ``psutil``.
 """
+
 from __future__ import annotations
 
 import os
@@ -69,7 +70,7 @@ INTERESTING = {
 # README "性能调优（可选）" section, measured 2026-11-30 on a 4 vCPU / 8 GiB
 # host with sensenova-6.8-flash-lite + a local hs-rerank-1 reranker.
 BASELINE_CPU_CORES = 4
-BASELINE_MEMORY_BYTES = 8 * 1024 ** 3
+BASELINE_MEMORY_BYTES = 8 * 1024**3
 BASELINE_SOURCE = (
     "README『性能调优（可选）』实测节（2026-11-30，4 vCPU / 8 GiB，"
     "sensenova-6.8-flash-lite + 本地 hs-rerank-1）"
@@ -79,7 +80,9 @@ BASELINE_SOURCE = (
 # reranker knobs were applied (recall 49s -> 10s, rerank phase 76.9s -> 9.2s).
 # It is a single-workload observation, not a general SLO.
 REFERENCE_RECALL_P50_SECONDS = 10.0
-REFERENCE_RECALL_SOURCE = "README 实测：开启三项 reranker 调优后 recall 49s→10s（单次工作负载观测值，非 SLO）"
+REFERENCE_RECALL_SOURCE = (
+    "README 实测：开启三项 reranker 调优后 recall 49s→10s（单次工作负载观测值，非 SLO）"
+)
 
 VERDICT_BELOW = "below_baseline"
 VERDICT_AT = "at_baseline"
@@ -159,7 +162,7 @@ def parse_metrics(text: str) -> List[MetricSample]:
         if not name_match:
             continue
         name = name_match.group("name")
-        rest = line[name_match.end():].strip()
+        rest = line[name_match.end() :].strip()
         labels: Dict[str, str] = {}
         if rest.startswith("{"):
             depth = 0
@@ -188,7 +191,7 @@ def parse_metrics(text: str) -> List[MetricSample]:
             if end < 0:
                 continue
             labels = _split_labels(rest[1:end])
-            rest = rest[end + 1:].strip()
+            rest = rest[end + 1 :].strip()
         if not rest:
             continue
         try:
@@ -202,7 +205,9 @@ def parse_metrics(text: str) -> List[MetricSample]:
 class MetricsAdapter:
     """Fetches and summarises the server's Prometheus metrics."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:8888", timeout: float = 15.0) -> None:
+    def __init__(
+        self, base_url: str = "http://127.0.0.1:8888", timeout: float = 15.0
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
@@ -244,6 +249,7 @@ class MetricsAdapter:
 
 # ── P2-8: hardware identification and baseline comparison ─────────────
 
+
 @dataclass
 class HardwareProfile:
     """Measured hardware of the host the toolkit runs on."""
@@ -259,8 +265,9 @@ class HardwareProfile:
             "cpu_affinity": self.cpu_affinity,
             "memory_total_bytes": self.memory_total_bytes,
             "memory_total_gib": (
-                round(self.memory_total_bytes / (1024 ** 3), 2)
-                if self.memory_total_bytes else None
+                round(self.memory_total_bytes / (1024**3), 2)
+                if self.memory_total_bytes
+                else None
             ),
             "sources": dict(self.sources),
         }
@@ -319,8 +326,12 @@ def hardware_profile() -> HardwareProfile:
     }
     if affinity is not None:
         sources["cpu_affinity"] = "os.sched_getaffinity(0)"
-    return HardwareProfile(cpu_cores=cores, memory_total_bytes=memory,
-                           cpu_affinity=affinity, sources=sources)
+    return HardwareProfile(
+        cpu_cores=cores,
+        memory_total_bytes=memory,
+        cpu_affinity=affinity,
+        sources=sources,
+    )
 
 
 def _verdict(measured: Optional[float], baseline: float) -> str:
@@ -345,9 +356,11 @@ def _combine_verdicts(verdicts: List[str]) -> str:
     return VERDICT_AT
 
 
-def hardware_baseline(profile: Optional[HardwareProfile] = None,
-                      cpu_cores: Optional[int] = None,
-                      memory_total_bytes: Optional[int] = None) -> Dict[str, Any]:
+def hardware_baseline(
+    profile: Optional[HardwareProfile] = None,
+    cpu_cores: Optional[int] = None,
+    memory_total_bytes: Optional[int] = None,
+) -> Dict[str, Any]:
     """Compare this host against the project's measured tuning baseline.
 
     ``cpu_cores`` / ``memory_total_bytes`` override the detected values;
@@ -361,15 +374,17 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
     """
     detected = profile or hardware_profile()
     cores = cpu_cores if cpu_cores is not None else detected.cpu_cores
-    memory = memory_total_bytes if memory_total_bytes is not None else detected.memory_total_bytes
+    memory = (
+        memory_total_bytes
+        if memory_total_bytes is not None
+        else detected.memory_total_bytes
+    )
     # The overrides must also show up in the reported measurement, otherwise
     # the report would claim one machine and recommend for another.
     measured = detected.to_dict()
     measured["cpu_cores"] = cores
     measured["memory_total_bytes"] = memory
-    measured["memory_total_gib"] = (
-        round(memory / (1024 ** 3), 2) if memory else None
-    )
+    measured["memory_total_gib"] = round(memory / (1024**3), 2) if memory else None
 
     resources: List[Dict[str, Any]] = [
         {
@@ -379,9 +394,9 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
             "unit": "logical cores",
             "verdict": _verdict(cores, BASELINE_CPU_CORES),
             "detail": (
-                f"调优基线为 {BASELINE_CPU_CORES} vCPU；"
-                f"本机 {cores} vCPU。"
-                if cores is not None else "无法读取 CPU 核数。"
+                f"调优基线为 {BASELINE_CPU_CORES} vCPU；本机 {cores} vCPU。"
+                if cores is not None
+                else "无法读取 CPU 核数。"
             ),
         },
         {
@@ -391,9 +406,10 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
             "unit": "bytes",
             "verdict": _verdict(memory, BASELINE_MEMORY_BYTES),
             "detail": (
-                f"调优基线为 {BASELINE_MEMORY_BYTES // (1024 ** 3)} GiB；"
-                f"本机 {round(memory / (1024 ** 3), 2)} GiB。"
-                if memory is not None else "无法读取内存总量。"
+                f"调优基线为 {BASELINE_MEMORY_BYTES // (1024**3)} GiB；"
+                f"本机 {round(memory / (1024**3), 2)} GiB。"
+                if memory is not None
+                else "无法读取内存总量。"
             ),
         },
     ]
@@ -419,7 +435,7 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
         "baseline": {
             "cpu_cores": BASELINE_CPU_CORES,
             "memory_bytes": BASELINE_MEMORY_BYTES,
-            "memory_gib": BASELINE_MEMORY_BYTES // (1024 ** 3),
+            "memory_gib": BASELINE_MEMORY_BYTES // (1024**3),
             "source": BASELINE_SOURCE,
         },
         "measured": measured,
@@ -429,6 +445,7 @@ def hardware_baseline(profile: Optional[HardwareProfile] = None,
 
 
 # ── P2-8: configuration recommendation (advisory, never writes) ────────
+
 
 def read_env_values(path: Path) -> Dict[str, str]:
     """Parse a ``.env``-style file into a dict (comments and blanks ignored).
@@ -462,10 +479,12 @@ def _round_pow2(value: float) -> int:
     return result
 
 
-def recommend_configuration(profile: Optional[HardwareProfile] = None,
-                            cpu_cores: Optional[int] = None,
-                            memory_total_bytes: Optional[int] = None,
-                            env_path: Optional[Path] = None) -> Dict[str, Any]:
+def recommend_configuration(
+    profile: Optional[HardwareProfile] = None,
+    cpu_cores: Optional[int] = None,
+    memory_total_bytes: Optional[int] = None,
+    env_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     """Recommend tuning values for the measured hardware — **without writing**.
 
     The audit asked for "配置推荐与回滚". Applying a configuration change to
@@ -482,8 +501,9 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
     concurrency with CPU. Timeouts and ``reasoning_effort`` are model-bound,
     not host-bound, so they do not scale.
     """
-    baseline = hardware_baseline(profile, cpu_cores=cpu_cores,
-                                 memory_total_bytes=memory_total_bytes)
+    baseline = hardware_baseline(
+        profile, cpu_cores=cpu_cores, memory_total_bytes=memory_total_bytes
+    )
     measured = baseline["measured"]
     cores = measured["cpu_cores"]
     memory = measured["memory_total_bytes"]
@@ -493,8 +513,7 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
     factors = [f for f in (cpu_factor, mem_factor) if f is not None]
     scale = min(factors) if factors else 1.0
 
-    at_baseline = (cores == BASELINE_CPU_CORES
-                   and memory == BASELINE_MEMORY_BYTES)
+    at_baseline = cores == BASELINE_CPU_CORES and memory == BASELINE_MEMORY_BYTES
     confidence = "measured" if at_baseline else "extrapolated"
 
     candidates = min(300, max(50, _round_to(150 * scale, 25)))
@@ -504,9 +523,13 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
     retain_concurrent = consolidation_concurrent
     reflect_concurrent = int(max(1, min(8, (cores or BASELINE_CPU_CORES) // 2)))
     cpu_limit = max(1, min(BASELINE_CPU_CORES, cores or BASELINE_CPU_CORES))
-    memory_limit_gib = max(1, min(BASELINE_MEMORY_BYTES // (1024 ** 3),
-                                  int(memory // (1024 ** 3)) if memory else
-                                  BASELINE_MEMORY_BYTES // (1024 ** 3)))
+    memory_limit_gib = max(
+        1,
+        min(
+            BASELINE_MEMORY_BYTES // (1024**3),
+            int(memory // (1024**3)) if memory else BASELINE_MEMORY_BYTES // (1024**3),
+        ),
+    )
 
     recommendations: List[Dict[str, Any]] = [
         {
@@ -514,25 +537,31 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
             "recommended": str(candidates),
             "baseline": "150",
             "upstream_default": "300",
-            "rationale": ("本地 cross-encoder 在 CPU 上逐条打分，候选上限是延迟主因"
-                          f"（基线实测 300→150 使 rerank 阶段 76.9s→9.2s）。"
-                          f"按硬件比例 ×{scale:.2f} 缩放，下限 50、上限 300。"),
+            "rationale": (
+                "本地 cross-encoder 在 CPU 上逐条打分，候选上限是延迟主因"
+                f"（基线实测 300→150 使 rerank 阶段 76.9s→9.2s）。"
+                f"按硬件比例 ×{scale:.2f} 缩放，下限 50、上限 300。"
+            ),
         },
         {
             "env_var": "HINDSIGHT_API_RERANKER_LOCAL_BATCH_SIZE",
             "recommended": str(batch_size),
             "baseline": "16",
             "upstream_default": "32",
-            "rationale": ("批大小是 CPU 密集内核，按核数缩放（基线 4 vCPU 时为 16，"
-                          "实测 -18% 延迟）。"),
+            "rationale": (
+                "批大小是 CPU 密集内核，按核数缩放（基线 4 vCPU 时为 16，"
+                "实测 -18% 延迟）。"
+            ),
         },
         {
             "env_var": "HINDSIGHT_API_RERANKER_MAX_TOKENS_PER_CANDIDATE",
             "recommended": "256",
             "baseline": "256",
             "upstream_default": "unlimited",
-            "rationale": ("打分前截断超长候选，与硬件无关：保持 256 可同时省内存与时间，"
-                          "继续下调会损失召回精度。"),
+            "rationale": (
+                "打分前截断超长候选，与硬件无关：保持 256 可同时省内存与时间，"
+                "继续下调会损失召回精度。"
+            ),
         },
         {
             "env_var": "HINDSIGHT_API_RERANKER_LOCAL_BUCKET_BATCHING",
@@ -546,9 +575,11 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
             "recommended": "none",
             "baseline": "none",
             "upstream_default": "unset",
-            "rationale": ("模型行为而非硬件行为：默认开启扩展思考的模型会把超时预算耗在推理"
-                          "token 上（基线实测 consolidation 58.6s 失败 → 6.4s）。"
-                          "注意 MiniMax-CN 拒绝 none，必须按成员覆盖为 low。"),
+            "rationale": (
+                "模型行为而非硬件行为：默认开启扩展思考的模型会把超时预算耗在推理"
+                "token 上（基线实测 consolidation 58.6s 失败 → 6.4s）。"
+                "注意 MiniMax-CN 拒绝 none，必须按成员覆盖为 low。"
+            ),
         },
         {
             "env_var": "HINDSIGHT_API_LLM_MAX_CONCURRENT",
@@ -583,8 +614,10 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
             "recommended": "300",
             "baseline": "300",
             "upstream_default": "900",
-            "rationale": ("超时由模型延迟而非主机算力决定，不随硬件缩放；"
-                          "基线按 p99×3 定档（consolidation 180 / retain 120 / reflect 60）。"),
+            "rationale": (
+                "超时由模型延迟而非主机算力决定，不随硬件缩放；"
+                "基线按 p99×3 定档（consolidation 180 / retain 120 / reflect 60）。"
+            ),
         },
         {
             "env_var": "HINDSIGHT_CPUS_LIMIT",
@@ -613,10 +646,12 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
 
     caveats = [
         "本报告只输出建议，不会写入 .env 或任何配置文件。",
-        ("recommendations.confidence = measured 表示该组数值来自 2026-11-30 的 4 vCPU / 8 GiB 实测；"
-         if at_baseline else
-         "recommendations.confidence = extrapolated 表示本机硬件不同于实测基线，"
-         "数值由缩放模型推导，未经本机实测——审计要求的『跨硬件实测基线』仍需在本机跑 benchmark 确认；"),
+        (
+            "recommendations.confidence = measured 表示该组数值来自 2026-11-30 的 4 vCPU / 8 GiB 实测；"
+            if at_baseline
+            else "recommendations.confidence = extrapolated 表示本机硬件不同于实测基线，"
+            "数值由缩放模型推导，未经本机实测——审计要求的『跨硬件实测基线』仍需在本机跑 benchmark 确认；"
+        ),
         "候选上限调小会牺牲召回精度；召回质量与延迟需一起衡量（本仓库的召回质量评估见 toolkit/scripts/memory_quality_eval.py）。",
     ]
 
@@ -633,8 +668,9 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
         "rollback": {
             "required": False,
             "reason": "本工具不写入配置，因此不产生需要回滚的改动。",
-            "previous_values": {item["env_var"]: item["current"]
-                                for item in recommendations},
+            "previous_values": {
+                item["env_var"]: item["current"] for item in recommendations
+            },
             "procedure": (
                 "若运维已手工应用建议：先备份 .env（cp .env .env.bak.manual-<ts>），"
                 "再按 previous_values 还原对应变量（值为 null 表示该变量此前未设置，"
@@ -647,8 +683,10 @@ def recommend_configuration(profile: Optional[HardwareProfile] = None,
 
 # ── P2-8: recall latency and token consumption ────────────────────────
 
-def _histogram_quantile(buckets: List[Tuple[float, float]], count: float,
-                        quantile: float) -> Optional[float]:
+
+def _histogram_quantile(
+    buckets: List[Tuple[float, float]], count: float, quantile: float
+) -> Optional[float]:
     """Prometheus-style quantile over cumulative ``(le, cumulative)`` buckets."""
     if count <= 0 or not buckets:
         return None
@@ -726,8 +764,9 @@ def recall_latency(samples: List[MetricSample]) -> Dict[str, Any]:
         "source": "hindsight_http_duration_seconds{endpoint=.../memories/recall}",
         "requests": count,
         "mean_seconds": round(total / count, 4) if count else None,
-        "quantiles_seconds": {k: (round(v, 4) if v is not None else None)
-                              for k, v in quantiles.items()},
+        "quantiles_seconds": {
+            k: (round(v, 4) if v is not None else None) for k, v in quantiles.items()
+        },
         "reference": {
             "p50_seconds": REFERENCE_RECALL_P50_SECONDS,
             "source": REFERENCE_RECALL_SOURCE,
@@ -766,8 +805,11 @@ def recall_phase_latency(samples: List[MetricSample]) -> Dict[str, Any]:
         phase: {
             "observations": counts[phase],
             "total_seconds": round(sums.get(phase, 0.0), 4),
-            "mean_seconds": (round(sums.get(phase, 0.0) / counts[phase], 4)
-                              if counts[phase] else None),
+            "mean_seconds": (
+                round(sums.get(phase, 0.0) / counts[phase], 4)
+                if counts[phase]
+                else None
+            ),
         }
         for phase in sorted(counts)
     }
@@ -824,9 +866,11 @@ def token_usage(samples: List[MetricSample]) -> Dict[str, Any]:
     }
 
 
-def combine_quality_and_latency(quality: Optional[Dict[str, Any]] = None,
-                                 latency: Optional[Dict[str, Any]] = None,
-                                 token: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def combine_quality_and_latency(
+    quality: Optional[Dict[str, Any]] = None,
+    latency: Optional[Dict[str, Any]] = None,
+    token: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Judge recall quality *and* recall latency together.
 
     Audit P2-8 asks for the two to be weighed together, because the
@@ -855,16 +899,21 @@ def combine_quality_and_latency(quality: Optional[Dict[str, Any]] = None,
     if recall_rate is None:
         notes.append("没有召回质量测量，无法确认延迟收益没有牺牲召回精度")
     elif recall_rate < 1.0:
-        notes.append(f"召回率 {recall_rate} < 1.0：降低候选上限已经损失了召回质量，"
-                     "延迟收益不能单独采信")
+        notes.append(
+            f"召回率 {recall_rate} < 1.0：降低候选上限已经损失了召回质量，"
+            "延迟收益不能单独采信"
+        )
     if quality_seconds is not None and latency_p50 is not None:
-        notes.append(f"质量评估的 recall 平均耗时 {quality_seconds}s 与 "
-                     f"Prometheus p50 {latency_p50}s 来自不同负载，仅供对照")
+        notes.append(
+            f"质量评估的 recall 平均耗时 {quality_seconds}s 与 "
+            f"Prometheus p50 {latency_p50}s 来自不同负载，仅供对照"
+        )
 
     if recall_rate is None:
         verdict = "unknown"
-    elif recall_rate >= 1.0 and (latency_p50 is None or
-                                  latency_p50 <= REFERENCE_RECALL_P50_SECONDS):
+    elif recall_rate >= 1.0 and (
+        latency_p50 is None or latency_p50 <= REFERENCE_RECALL_P50_SECONDS
+    ):
         verdict = "good"
     elif recall_rate >= 1.0:
         verdict = "quality_ok_latency_high"
@@ -900,10 +949,12 @@ def combine_quality_and_latency(quality: Optional[Dict[str, Any]] = None,
     }
 
 
-def performance_report(base_url: str = "http://127.0.0.1:8888",
-                       profile: Optional[HardwareProfile] = None,
-                       timeout: float = 15.0,
-                       quality: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def performance_report(
+    base_url: str = "http://127.0.0.1:8888",
+    profile: Optional[HardwareProfile] = None,
+    timeout: float = 15.0,
+    quality: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Hardware baseline + measured recall latency + token consumption."""
     report: Dict[str, Any] = {
         "report_version": "1.0",
@@ -928,7 +979,8 @@ def performance_report(base_url: str = "http://127.0.0.1:8888",
     report["recall_phase_latency"] = recall_phase_latency(samples)
     report["token_usage"] = token_usage(samples)
     report["quality_and_latency"] = combine_quality_and_latency(
-        quality, report["recall_latency"], report["token_usage"])
+        quality, report["recall_latency"], report["token_usage"]
+    )
     return report
 
 

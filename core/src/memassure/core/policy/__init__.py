@@ -15,6 +15,7 @@ Two policies are implemented:
   and governance state (ownership / exclusions / recording policy) are
   distinct, and only the third is enforced locally.
 """
+
 from __future__ import annotations
 
 import re
@@ -87,7 +88,9 @@ class ExecutionPolicy:
                 "refusing to write (ADR-020)"
             )
 
-    def assert_production_target(self, target: str, *, specially_approved: bool) -> None:
+    def assert_production_target(
+        self, target: str, *, specially_approved: bool
+    ) -> None:
         """Refuse a production target unless it was separately approved.
 
         Raises:

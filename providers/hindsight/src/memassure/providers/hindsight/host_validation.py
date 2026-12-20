@@ -28,6 +28,7 @@ Retirement is a *soft delete* (``PATCH .../memories/{id}`` with
 in the bank for audit and can be restored. The upstream API has no per-id
 hard-delete endpoint, so a soft delete is the only available "delete".
 """
+
 from __future__ import annotations
 
 import urllib.parse
@@ -70,13 +71,18 @@ class Stage:
     evidence: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"name": self.name, "ok": self.ok, "detail": self.detail,
-                "evidence": self.evidence}
+        return {
+            "name": self.name,
+            "ok": self.ok,
+            "detail": self.detail,
+            "evidence": self.evidence,
+        }
 
 
 @dataclass
 class ClientValidation:
     """Result of a full client integration validation."""
+
     client: str
     stages: List[Stage] = field(default_factory=list)
 
@@ -101,8 +107,9 @@ class ClientValidation:
         }
 
 
-def _resolve_probe_mode(probe_mode: Any = None,
-                        skip_write_test: bool = False) -> ProbeMode:
+def _resolve_probe_mode(
+    probe_mode: Any = None, skip_write_test: bool = False
+) -> ProbeMode:
     """Normalise the probe policy.
 
     ``probe_mode`` wins when given. ``skip_write_test=True`` is the legacy
@@ -138,8 +145,7 @@ def _is_probe_item(item: Any) -> bool:
     return PROBE_MARKER.lower() in text.lower()
 
 
-def _invalidate_memory(api: Any, bank_id: str, memory_id: str,
-                       reason: str) -> Any:
+def _invalidate_memory(api: Any, bank_id: str, memory_id: str, reason: str) -> Any:
     """Soft-delete one memory unit (reversible, kept for audit).
 
     The upstream API exposes no per-id hard delete, so retirement is
@@ -157,16 +163,16 @@ def _invalidate_memory(api: Any, bank_id: str, memory_id: str,
         tenant = urllib.parse.quote(getattr(api, "tenant", "default"), safe="")
         bank = urllib.parse.quote(bank_id, safe="")
         memory = urllib.parse.quote(memory_id, safe="")
-        return request("PATCH",
-                       f"/v1/{tenant}/banks/{bank}/memories/{memory}",
-                       payload)
+        return request("PATCH", f"/v1/{tenant}/banks/{bank}/memories/{memory}", payload)
     raise HindsightAPIError(
         f"cannot retire probe memory {memory_id}: client {type(api).__name__} "
-        f"offers no update_memory/_request entry point")
+        f"offers no update_memory/_request entry point"
+    )
 
 
-def cleanup_probe_memories(api: Any, bank_id: str,
-                           reason: str = "hindsight-deploy validation probe cleanup") -> Dict[str, Any]:
+def cleanup_probe_memories(
+    api: Any, bank_id: str, reason: str = "hindsight-deploy validation probe cleanup"
+) -> Dict[str, Any]:
     """Retire every probe memory this toolkit wrote into *bank_id*.
 
     Only memories carrying :data:`PROBE_TAG` (or the distinctive probe text)
@@ -175,8 +181,9 @@ def cleanup_probe_memories(api: Any, bank_id: str,
     found: List[Dict[str, Any]] = []
     for page in range(PROBE_MAX_PAGES):
         try:
-            doc = api.list_memories(bank_id, limit=PROBE_PAGE_SIZE,
-                                    offset=page * PROBE_PAGE_SIZE)
+            doc = api.list_memories(
+                bank_id, limit=PROBE_PAGE_SIZE, offset=page * PROBE_PAGE_SIZE
+            )
         except TypeError:
             doc = api.list_memories(bank_id)
         items = doc.get("items") or [] if isinstance(doc, dict) else []
@@ -217,10 +224,15 @@ def cleanup_probe_memories(api: Any, bank_id: str,
     }
 
 
-def validate_client(client_name: str, api_url: str, bank_id: Optional[str] = None,
-                    timeout: float = 120.0, allow_insecure: bool = False,
-                    skip_write_test: bool = False,
-                    probe_mode: Any = None) -> ClientValidation:
+def validate_client(
+    client_name: str,
+    api_url: str,
+    bank_id: Optional[str] = None,
+    timeout: float = 120.0,
+    allow_insecure: bool = False,
+    skip_write_test: bool = False,
+    probe_mode: Any = None,
+) -> ClientValidation:
     """Run the full validation chain for one client.
 
     ``probe_mode`` is one of :class:`ProbeMode` (``read-only`` — the
@@ -236,21 +248,30 @@ def validate_client(client_name: str, api_url: str, bank_id: Optional[str] = Non
     try:
         adapter = get_adapter(client_name, api_url)
         config_report = adapter.verify()
-        result.add("config", bool(config_report.get("ok")),
-                   "client configuration points at Hindsight",
-                   config=config_report)
+        result.add(
+            "config",
+            bool(config_report.get("ok")),
+            "client configuration points at Hindsight",
+            config=config_report,
+        )
     except Exception as exc:  # noqa: BLE001 - report verbatim
         result.add("config", False, f"adapter error: {exc}")
 
     # ── 2. API health ────────────────────────────────────────────────────
     try:
-        api = HindsightClient(base_url=api_url, timeout=timeout,
-                              allow_insecure=allow_insecure)
+        api = HindsightClient(
+            base_url=api_url, timeout=timeout, allow_insecure=allow_insecure
+        )
         health = api.health()
         healthy = isinstance(health, dict) and health.get("status") == "healthy"
-        result.add("api_health", healthy,
-                   f"status={(health or {}).get('status') if isinstance(health, dict) else 'unknown'}",
-                   database=(health or {}).get("database") if isinstance(health, dict) else None)
+        result.add(
+            "api_health",
+            healthy,
+            f"status={(health or {}).get('status') if isinstance(health, dict) else 'unknown'}",
+            database=(health or {}).get("database")
+            if isinstance(health, dict)
+            else None,
+        )
     except HindsightAPIError as exc:
         result.add("api_health", False, str(exc)[:200])
         return result
@@ -267,8 +288,9 @@ def validate_client(client_name: str, api_url: str, bank_id: Optional[str] = Non
     # ── 4. Tool discovery ────────────────────────────────────────────────
     try:
         tools = mcp_tools(api_url, session_id)
-        result.add("tool_discovery", bool(tools), f"{len(tools)} tools",
-                   tools=tools[:20])
+        result.add(
+            "tool_discovery", bool(tools), f"{len(tools)} tools", tools=tools[:20]
+        )
     except Exception as exc:  # noqa: BLE001 - report verbatim
         result.add("tool_discovery", False, str(exc)[:200])
         return result
@@ -290,38 +312,60 @@ def validate_client(client_name: str, api_url: str, bank_id: Optional[str] = Non
     try:
         recalled = api.recall(target_bank, "hindsight deployment connectivity probe")
         results = recalled.get("results", []) if isinstance(recalled, dict) else []
-        result.add("recall", True, f"{len(results)} results from {target_bank}",
-                   result_count=len(results))
+        result.add(
+            "recall",
+            True,
+            f"{len(results)} results from {target_bank}",
+            result_count=len(results),
+        )
     except HindsightAPIError as exc:
         result.add("recall", False, str(exc)[:200])
 
     # ── 7. Probe stage — read-only unless explicitly asked otherwise ────
     if mode is ProbeMode.READ_ONLY:
-        result.add("retain", True, "skipped (read-only mode — nothing was written)",
-                   probe_mode=mode.value, wrote=False)
+        result.add(
+            "retain",
+            True,
+            "skipped (read-only mode — nothing was written)",
+            probe_mode=mode.value,
+            wrote=False,
+        )
         return result
 
     if mode is ProbeMode.WRITE:
         marker = f"{PROBE_MARKER} {uuid.uuid4().hex[:12]}"
         try:
-            api.retain(target_bank, marker, context="deployment-connectivity-probe",
-                       tags=[PROBE_TAG])
-            result.add("retain", True, "marker written",
-                       probe_mode=mode.value, wrote=True,
-                       note=f"a probe memory was written to {target_bank}; it is "
-                            f"tagged '{PROBE_TAG}' and can be retired with "
-                            f"'hindsight-deploy validate --cleanup-probes'")
+            api.retain(
+                target_bank,
+                marker,
+                context="deployment-connectivity-probe",
+                tags=[PROBE_TAG],
+            )
+            result.add(
+                "retain",
+                True,
+                "marker written",
+                probe_mode=mode.value,
+                wrote=True,
+                note=f"a probe memory was written to {target_bank}; it is "
+                f"tagged '{PROBE_TAG}' and can be retired with "
+                f"'hindsight-deploy validate --cleanup-probes'",
+            )
         except HindsightAPIError as exc:
-            result.add("retain", False, str(exc)[:200], probe_mode=mode.value,
-                       wrote=False)
+            result.add(
+                "retain", False, str(exc)[:200], probe_mode=mode.value, wrote=False
+            )
         return result
 
     # cleanup mode
     try:
         summary = cleanup_probe_memories(api, target_bank)
         ok = not summary["errors"]
-        detail = (f"{len(summary['invalidated'])} of {summary['found']} probe(s) retired"
-                  if ok else f"{len(summary['errors'])} probe(s) could not be retired")
+        detail = (
+            f"{len(summary['invalidated'])} of {summary['found']} probe(s) retired"
+            if ok
+            else f"{len(summary['errors'])} probe(s) could not be retired"
+        )
         result.add("cleanup", ok, detail, probe_mode=mode.value, **summary)
     except HindsightAPIError as exc:
         result.add("cleanup", False, str(exc)[:200], probe_mode=mode.value)
@@ -329,5 +373,12 @@ def validate_client(client_name: str, api_url: str, bank_id: Optional[str] = Non
     return result
 
 
-__all__ = ["validate_client", "ClientValidation", "Stage", "ProbeMode",
-           "cleanup_probe_memories", "PROBE_TAG", "PROBE_MARKER"]
+__all__ = [
+    "validate_client",
+    "ClientValidation",
+    "Stage",
+    "ProbeMode",
+    "cleanup_probe_memories",
+    "PROBE_TAG",
+    "PROBE_MARKER",
+]

@@ -34,6 +34,7 @@ The connection URL is reported in **redacted** form: the password and the
 host are never printed. The report says whether a URL was configured and
 where it came from, not what it contained.
 """
+
 from __future__ import annotations
 
 from enum import Enum
@@ -129,7 +130,8 @@ def describe_database_boundary(mode: str = "basic") -> Dict[str, Any]:
 
     if not compose_file or not compose_file.is_file():
         result["external_database_notes"] = (
-            "compose file unavailable; the boundary could not be traced")
+            "compose file unavailable; the boundary could not be traced"
+        )
         return result
 
     services = _compose_services(compose_file)
@@ -154,7 +156,8 @@ def describe_database_boundary(mode: str = "basic") -> Dict[str, Any]:
         if result["connection_url_keys"]:
             result["connection_url_source"] = (
                 "compose environment interpolation "
-                f"({', '.join(result['connection_url_keys'])})")
+                f"({', '.join(result['connection_url_keys'])})"
+            )
             result["external_database_overridable"] = True
 
     # The API service is where the URL is actually consumed.
@@ -163,10 +166,12 @@ def describe_database_boundary(mode: str = "basic") -> Dict[str, Any]:
         keys = _database_url_keys(api_config)
         if keys:
             result["connection_url_keys"] = sorted(
-                set(result["connection_url_keys"]) | set(keys))
+                set(result["connection_url_keys"]) | set(keys)
+            )
             result["connection_url_source"] = (
                 "compose environment interpolation "
-                f"({', '.join(result['connection_url_keys'])})")
+                f"({', '.join(result['connection_url_keys'])})"
+            )
             result["external_database_overridable"] = True
 
     # The bundled service initialises the extension itself; an external
@@ -182,18 +187,21 @@ def describe_database_boundary(mode: str = "basic") -> Dict[str, Any]:
             "连接 URL 由环境变量插值得到，原则上可以指向外部 PostgreSQL；"
             "但仓库当前没有针对外部数据库的集成测试证据，"
             "因此该路径标记为未验证，不得作为已支持能力对外承诺。"
-            "外部数据库必须自行提供 vector 扩展，且需要独立的凭据与 TLS 配置。")
+            "外部数据库必须自行提供 vector 扩展，且需要独立的凭据与 TLS 配置。"
+        )
     else:
         result["external_database_verification"] = "NOT CHECKED"
         result["external_database_support_status"] = SupportStatus.UNSUPPORTED.value
         result["external_database_notes"] = (
             "该模式没有暴露可覆盖的数据库连接 URL：数据库由 Compose 内置服务"
-            "管理，无法指向客户已有的外部 PostgreSQL。")
+            "管理，无法指向客户已有的外部 PostgreSQL。"
+        )
 
     result["safe_summary"] = redact_text(
         f"mode={mode} bundled={result['bundled_database']} "
         f"overridable={result['external_database_overridable']} "
-        f"verification={result['external_database_verification']}")
+        f"verification={result['external_database_verification']}"
+    )
     return result
 
 

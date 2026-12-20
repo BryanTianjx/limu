@@ -15,6 +15,7 @@ The wire protocol is deliberately minimal and versioned:
 Every response carries the same result shape as the CLI's JSON output,
 because they come from the same use cases (NEG-021).
 """
+
 from __future__ import annotations
 
 import json

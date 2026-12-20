@@ -15,6 +15,7 @@ These tests assert:
   any host-specific credential path is supplied via an environment variable
   with a safe empty default.
 """
+
 from __future__ import annotations
 
 import re
@@ -30,23 +31,32 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 #: fine; secret *values* are not.
 SECRET_PATTERNS = [
     re.compile(
-        r'(?i)(api[_-]?key|secret|password|passwd|token|access[_-]?key)\s*[:=]\s*'
+        r"(?i)(api[_-]?key|secret|password|passwd|token|access[_-]?key)\s*[:=]\s*"
         r'["\']?(?!None|""|\'\'|null|\$\{|replace)[A-Za-z0-9+/=]{8,}["\']?'
     ),
-    re.compile(r'(?i)(sk-[A-Za-z0-9]{20,})'),
-    re.compile(r'(?i)(ghp_[A-Za-z0-9]{20,})'),
-    re.compile(r'(?i)(eyJ[A-Za-z0-9+/=]{20,}\.[A-Za-z0-9+/=]{20,})'),  # JWT-like
+    re.compile(r"(?i)(sk-[A-Za-z0-9]{20,})"),
+    re.compile(r"(?i)(ghp_[A-Za-z0-9]{20,})"),
+    re.compile(r"(?i)(eyJ[A-Za-z0-9+/=]{20,}\.[A-Za-z0-9+/=]{20,})"),  # JWT-like
 ]
 
 #: Patterns that indicate a hardcoded personal host path.
 PERSONAL_PATH_PATTERNS = [
-    re.compile(r'/home/(administrator|bryan|root|ubuntu|ec2-user)/'),
-    re.compile(r'/Users/[A-Za-z0-9._-]+/'),
-    re.compile(r'C:\\\\Users\\\\'),
+    re.compile(r"/home/(administrator|bryan|root|ubuntu|ec2-user)/"),
+    re.compile(r"/Users/[A-Za-z0-9._-]+/"),
+    re.compile(r"C:\\\\Users\\\\"),
 ]
 
 #: File extensions to scan.
-SCAN_EXTENSIONS = (".py", ".md", ".json", ".yaml", ".yml", ".toml", ".sh", ".env.example")
+SCAN_EXTENSIONS = (
+    ".py",
+    ".md",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".sh",
+    ".env.example",
+)
 
 #: Paths to skip (test files that intentionally contain secret patterns as
 #  negative-test fixtures, and the redaction module itself).
@@ -84,6 +94,7 @@ def _should_skip(path: Path) -> bool:
 
 
 # ── NEG-REPO-001 ─────────────────────────────────────────────────────────
+
 
 def test_neg_repo_001_no_secret_patterns_in_committed_files() -> None:
     """NEG-REPO-001: no secret or credential values in committed files.
@@ -126,7 +137,7 @@ def test_neg_repo_001_no_secret_patterns_in_committed_files() -> None:
 
 def test_neg_repo_001_no_jwt_or_bearer_tokens_in_docs() -> None:
     """NEG-REPO-001: no JWTs or bearer tokens in documentation."""
-    token_pattern = re.compile(r'(?i)(bearer\s+|jwt\s+)?[A-Za-z0-9+/=]{40,}')
+    token_pattern = re.compile(r"(?i)(bearer\s+|jwt\s+)?[A-Za-z0-9+/=]{40,}")
     for path in REPO_ROOT.rglob("*.md"):
         if _should_skip(path):
             continue
@@ -141,7 +152,7 @@ def test_neg_repo_001_no_jwt_or_bearer_tokens_in_docs() -> None:
             if "/" in line or ".py" in line:
                 continue
             # Skip git commit SHAs (40 hex chars) — references, not tokens.
-            if re.search(r'\b[0-9a-f]{40}\b', line):
+            if re.search(r"\b[0-9a-f]{40}\b", line):
                 continue
             if token_pattern.search(line):
                 # Allow long base64 strings that are clearly hashes/digests,
@@ -155,6 +166,7 @@ def test_neg_repo_001_no_jwt_or_bearer_tokens_in_docs() -> None:
 
 
 # ── NEG-REPO-002 ─────────────────────────────────────────────────────────
+
 
 def test_neg_repo_002_no_hardcoded_personal_host_paths_in_compose() -> None:
     """NEG-REPO-002: deploy/compose files must not hardcode personal host
@@ -192,7 +204,10 @@ def test_neg_repo_002_no_auth_json_or_credentials_committed() -> None:
         matches = [
             m
             for m in matches
-            if not any(p in (".venv", ".git", "node_modules") for p in m.relative_to(REPO_ROOT).parts)
+            if not any(
+                p in (".venv", ".git", "node_modules")
+                for p in m.relative_to(REPO_ROOT).parts
+            )
         ]
         assert not matches, (
             f"credential file committed: {matches[0].relative_to(REPO_ROOT)}"

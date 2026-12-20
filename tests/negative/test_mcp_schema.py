@@ -15,6 +15,7 @@ The server now validates every tool call against its declared input
 schema *before* the handler runs. A schema failure is a usage error:
 the application and the provider are never reached.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -37,6 +38,7 @@ def _schema(name: str) -> Dict[str, Any]:
 
 # ── NEG-MCP-001 ─────────────────────────────────────────────────────────
 
+
 def test_neg_mcp_001_a_string_boolean_is_not_coerced() -> None:
     """NEG-MCP-001: ``write_probe="false"`` must be rejected, not coerced.
 
@@ -57,6 +59,7 @@ def test_neg_mcp_001_a_string_boolean_is_not_coerced() -> None:
 
 
 # ── NEG-MCP-002 ─────────────────────────────────────────────────────────
+
 
 def test_neg_mcp_002_extra_fields_are_rejected() -> None:
     """NEG-MCP-002: an undeclared field is refused when the schema says
@@ -83,9 +86,7 @@ def test_neg_mcp_002_extra_fields_are_rejected() -> None:
 
     # An extra field is rejected.
     with pytest.raises(ToolError) as excinfo:
-        _validate_input(
-            {"grant_id": "grant_x", "bogus": 1}, strict
-        )
+        _validate_input({"grant_id": "grant_x", "bogus": 1}, strict)
     assert "undeclared" in str(excinfo.value).lower()
 
 
@@ -95,9 +96,7 @@ def test_neg_mcp_002_wrong_enum_is_rejected() -> None:
 
     schema = {
         "type": "object",
-        "properties": {
-            "mode": {"type": "string", "enum": ["basic", "production"]}
-        },
+        "properties": {"mode": {"type": "string", "enum": ["basic", "production"]}},
         "required": ["mode"],
     }
 
@@ -113,13 +112,12 @@ def test_neg_mcp_002_wrong_nested_type_is_rejected() -> None:
     server = _server()
     # check_llm is a boolean; passing a string must be refused.
     with pytest.raises(ToolError) as excinfo:
-        server.call_tool(
-            "inspect_environment", {"check_llm": "yes"}
-        )
+        server.call_tool("inspect_environment", {"check_llm": "yes"})
     assert "boolean" in str(excinfo.value).lower()
 
 
 # ── NEG-MCP-003 ─────────────────────────────────────────────────────────
+
 
 def test_neg_mcp_003_schema_failure_reaches_no_handler() -> None:
     """NEG-MCP-003: a schema failure is a usage error, not an operation.

@@ -124,9 +124,7 @@ class EventCheckpoint:
                 checked on verify, giving a second, independent anchor.
         """
         self.log_path = Path(log_path)
-        self.path = self.log_path.with_name(
-            self.log_path.name + CHECKPOINT_SUFFIX
-        )
+        self.path = self.log_path.with_name(self.log_path.name + CHECKPOINT_SUFFIX)
         self.external_anchor_path = (
             Path(external_anchor_path) if external_anchor_path else None
         )
@@ -410,14 +408,18 @@ class EventCheckpoint:
                     ext_provided = external.get("anchor_mac")
                     external_key_id = external.get("anchor_key_id")
                     external_key = self._anchor_keys.get(external_key_id)
-                    if not ext_provided or external_key is None or not verify_mac(
-                        external_key,
-                        _anchor_payload(
-                            self.log_path,
-                            external.get("sequence", -1),
-                            external.get("tail_digest", ""),
-                        ),
-                        ext_provided,
+                    if (
+                        not ext_provided
+                        or external_key is None
+                        or not verify_mac(
+                            external_key,
+                            _anchor_payload(
+                                self.log_path,
+                                external.get("sequence", -1),
+                                external.get("tail_digest", ""),
+                            ),
+                            ext_provided,
+                        )
                     ):
                         reasons.append(
                             "the external anchor MAC does not verify; refusing"

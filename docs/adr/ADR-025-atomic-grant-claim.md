@@ -12,9 +12,9 @@ ADR-019 规定「支持撤销、过期和防重放」，但没有规定**防重�
 实现最初采用「先 validate，副作用后再 consume」：
 
 ```python
-decision = service.validate(...)   # 两个进程都能通过
-result = body()                    # 两个进程都执行了副作用
-service.consume(grant_id)          # 事后才记账
+decision = service.validate(...)  # 两个进程都能通过
+result = body()  # 两个进程都执行了副作用
+service.consume(grant_id)  # 事后才记账
 ```
 
 这是一个典型的 validate-then-act 竞争：两个进程可以同时通过一次性 Grant 的校验，

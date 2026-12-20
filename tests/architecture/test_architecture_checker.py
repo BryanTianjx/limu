@@ -19,6 +19,7 @@ detector finds the dynamic import forms, that it does not fire on
 legitimate code, and that the layer rules actually reject a file that
 reaches a forbidden module dynamically.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -143,8 +144,7 @@ def test_neg_arch_003_the_layer_rule_rejects_a_dynamic_import(tmp_path) -> None:
         tmp_path, ("memassure.providers", "memassure.integrations")
     )
     assert problems, (
-        "the layering rule did not flag a dynamic import of a forbidden "
-        "module"
+        "the layering rule did not flag a dynamic import of a forbidden module"
     )
     assert problems[0][1] == "memassure.providers.hindsight.adapter"
 
@@ -158,9 +158,7 @@ def test_neg_arch_003_the_core_rule_rejects_a_dunder_import(tmp_path) -> None:
         """,
     )
     problems = CHECKER._violations(tmp_path, ("memassure.providers",))
-    assert problems, (
-        "the core rule did not flag a __import__ of a provider"
-    )
+    assert problems, "the core rule did not flag a __import__ of a provider"
 
 
 # ── NEG-ARCH-004: no false positives on legitimate code ────────────────

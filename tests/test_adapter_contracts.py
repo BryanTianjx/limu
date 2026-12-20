@@ -13,6 +13,7 @@ They run against the upstream modules directly, with no deployment
 needed: the assertions are about the contract between the adapter and
 the upstream data, not about a live system.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -107,8 +108,8 @@ def test_the_adapter_derives_the_backup_id_from_the_directory() -> None:
 def test_the_adapter_derives_the_integrity_verdict_from_both_checks() -> None:
     """The integrity verdict is the conjunction of the two checks."""
     source = _source_of(ops_module.HindsightOperations.verify_backup)
-    assert 'checksum_ok' in source
-    assert 'manifest_ok' in source
+    assert "checksum_ok" in source
+    assert "manifest_ok" in source
 
 
 def test_the_adapter_lifts_the_cleanup_stage_out_of_the_stages() -> None:

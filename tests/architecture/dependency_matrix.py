@@ -154,7 +154,9 @@ def find_violations(
         for imported in _imports(path):
             if not imported.startswith("memassure."):
                 continue
-            if any(imported == f or imported.startswith(f + ".") for f in rule.forbidden):
+            if any(
+                imported == f or imported.startswith(f + ".") for f in rule.forbidden
+            ):
                 if path.name in allowed:
                     continue
                 violations.append((display, imported))

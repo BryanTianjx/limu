@@ -4,13 +4,17 @@ All executable logic is held by trusted handlers. Isolation proofs and
 production approvals are passed through Executor metadata so the guard pipeline
 can validate them before a handler is invoked.
 """
+
 from __future__ import annotations
 
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
-from memassure.core.contracts.operation_types import AGENT_VALIDATE_CONNECTION, MEMORY_E2E
+from memassure.core.contracts.operation_types import (
+    AGENT_VALIDATE_CONNECTION,
+    MEMORY_E2E,
+)
 from memassure.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     DeploymentMode,
@@ -25,8 +29,17 @@ from memassure.core.domain.operation import ExecutionMode
 E2E_SCOPE = ("memory.write", "memory.read", "memory.cleanup")
 CRITICAL_E2E_STAGES = frozenset(
     {
-        "isolation", "write", "write_probe", "read_back", "readback",
-        "verify", "verification", "retain", "recall", "cleanup", "security",
+        "isolation",
+        "write",
+        "write_probe",
+        "read_back",
+        "readback",
+        "verify",
+        "verification",
+        "retain",
+        "recall",
+        "cleanup",
+        "security",
     }
 )
 E2E_ADVISORY_STAGES = frozenset(
@@ -99,9 +112,7 @@ def _handle_validate_agent_connection(
                 f"host={info.host_id} version={info.version or 'unknown'}",
             )
         )
-        host_checks = adapter.check_integration(
-            endpoint or identity.get("api_url", "")
-        )
+        host_checks = adapter.check_integration(endpoint or identity.get("api_url", ""))
     except Exception as exc:  # noqa: BLE001 - host adapters are external
         checks.append(check("host.discovered", CheckResult.NOT_CHECKED, str(exc)))
     for item in host_checks:
@@ -186,9 +197,7 @@ def _handle_memory_e2e(
         authorization_store=authorization_store,
         operation_id=operation.operation_id,
         scope=list(E2E_SCOPE),
-        plan_digest=plan_digest(
-            build_e2e_plan(bank_id, host, write_probe, cleanup)
-        ),
+        plan_digest=plan_digest(build_e2e_plan(bank_id, host, write_probe, cleanup)),
         deployment_mode=runtime.deployment_mode,
     )
     if not isolation_decision.allowed:

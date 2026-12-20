@@ -3,6 +3,7 @@
 Executable operation handlers are module-owned trusted implementations. Public
 use cases submit only structured business arguments to Executor.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -18,7 +19,9 @@ from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
 
-def _handle_inspect_environment(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_inspect_environment(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     provider = runtime.provider
     check_llm = bool(args.get("check_llm", False))
     health = provider.health(check_llm=check_llm)
@@ -47,7 +50,9 @@ def _handle_inspect_environment(_op: Any, args: Dict[str, Any], runtime: Any) ->
     }
 
 
-def _handle_inspect_provider(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_inspect_provider(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     provider = runtime.provider
     identity = provider.identity()
     health = provider.health(check_llm=bool(args.get("check_llm", False)))
@@ -55,7 +60,9 @@ def _handle_inspect_provider(_op: Any, args: Dict[str, Any], runtime: Any) -> Di
     checks = [
         check(
             "provider.identity",
-            CheckResult.PASS if identity.get("status") != "unreachable" else CheckResult.FAIL,
+            CheckResult.PASS
+            if identity.get("status") != "unreachable"
+            else CheckResult.FAIL,
             f"provider_id={identity.get('provider_id', '')} "
             f"version={identity.get('api_version', 'unknown')}",
         ),
@@ -71,7 +78,9 @@ def _handle_inspect_provider(_op: Any, args: Dict[str, Any], runtime: Any) -> Di
     }
 
 
-def _handle_diagnose_provider(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_diagnose_provider(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     provider = runtime.provider
     status_code = args.get("status_code")
     body_text = str(args.get("body_text", ""))
@@ -114,9 +123,7 @@ def _handle_inspect_memory_banks(
 ) -> Dict[str, Any]:
     banks = runtime.provider.list_banks()
     return {
-        "checks": [
-            check("provider.banks", CheckResult.PASS, f"{len(banks)} bank(s)")
-        ],
+        "checks": [check("provider.banks", CheckResult.PASS, f"{len(banks)} bank(s)")],
         "summary": {"banks": [bank.to_dict() for bank in banks]},
     }
 
@@ -194,9 +201,7 @@ def inspect_memory_banks(context: UseCaseContext) -> UseCaseResult:
     return _to_result(outcome)
 
 
-def _handle_test_read(
-    _op: Any, args: Dict[str, Any], _runtime: Any
-) -> Dict[str, Any]:
+def _handle_test_read(_op: Any, args: Dict[str, Any], _runtime: Any) -> Dict[str, Any]:
     """Minimal pure/read handler for the core's explicit test operation."""
     return {
         "checks": [check("test.read", CheckResult.PASS, "test read handler executed")],

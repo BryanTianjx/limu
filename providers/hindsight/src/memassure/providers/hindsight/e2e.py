@@ -195,9 +195,7 @@ class MemoryLoopResult:
         # Any executed (not not_checked) stage that failed => FAIL.
         # An executed stage with not_checked=True and ok=False is still
         # treated as not executed (the marker takes precedence).
-        executed_stages = [
-            s for s in self.stages if not s.not_checked
-        ]
+        executed_stages = [s for s in self.stages if not s.not_checked]
         if any(not s.ok for s in executed_stages):
             return LoopStatus.FAIL
 

@@ -15,7 +15,9 @@ from typing import Any, Dict, List, Tuple
 PROTOCOL_VERSION = "2024-11-05"
 
 
-def _post(url: str, payload: Dict[str, Any], session_id: str = "") -> Tuple[int, Dict[str, str], str]:
+def _post(
+    url: str, payload: Dict[str, Any], session_id: str = ""
+) -> Tuple[int, Dict[str, str], str]:
     """POST a JSON-RPC request and return (status, headers, body)."""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
@@ -70,7 +72,9 @@ def mcp_tools(base_url: str, session_id: str) -> List[str]:
     payload = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
     _, _, body = _post(url, payload, session_id)
     doc = _parse_sse(body)
-    return [t.get("name") for t in doc.get("result", {}).get("tools", []) if t.get("name")]
+    return [
+        t.get("name") for t in doc.get("result", {}).get("tools", []) if t.get("name")
+    ]
 
 
 def mcp_call(
@@ -102,8 +106,11 @@ def mcp_text(result: Dict[str, Any]) -> str:
     content = result.get("result", {}).get("content") if "result" in result else None
     if not isinstance(content, list):
         return ""
-    chunks = [str(item.get("text", "")) for item in content
-              if isinstance(item, dict) and item.get("type") == "text"]
+    chunks = [
+        str(item.get("text", ""))
+        for item in content
+        if isinstance(item, dict) and item.get("type") == "text"
+    ]
     return "\n".join(chunk for chunk in chunks if chunk)
 
 
@@ -121,8 +128,15 @@ def mcp_json(result: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── P2-8: recall latency and token consumption over MCP ────────────────
 
-def mcp_recall_timed(base_url: str, session_id: str, bank_id: str, query: str,
-                     budget: str = "mid", call_id: int = 3) -> Dict[str, Any]:
+
+def mcp_recall_timed(
+    base_url: str,
+    session_id: str,
+    bank_id: str,
+    query: str,
+    budget: str = "mid",
+    call_id: int = 3,
+) -> Dict[str, Any]:
     """Run the MCP ``recall`` tool and measure the client-side latency.
 
     The MCP ``recall`` tool returns the same payload as the REST endpoint:
@@ -162,5 +176,12 @@ def mcp_recall_results(payload: Dict[str, Any]) -> list:
     return list(results) if isinstance(results, list) else []
 
 
-__all__ = ["mcp_handshake", "mcp_tools", "mcp_call", "mcp_text", "mcp_json",
-           "mcp_recall_timed", "mcp_recall_results"]
+__all__ = [
+    "mcp_handshake",
+    "mcp_tools",
+    "mcp_call",
+    "mcp_text",
+    "mcp_json",
+    "mcp_recall_timed",
+    "mcp_recall_results",
+]

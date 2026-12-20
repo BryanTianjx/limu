@@ -12,6 +12,7 @@ that is up in one call and down in the next must not make the test
 flaky. What must match is the set of keys, the check vocabulary and the
 exit-code derivation.
 """
+
 from __future__ import annotations
 
 import json
@@ -58,12 +59,14 @@ def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
     executor = Executor(
         authorization=AuthorizationService(),
         evidence=store,
-        implementation_registry=OperationImplementationRegistry({
-            "provider.inspect.v1": lambda _context, _arguments, _runtime: {
-                "checks": [{"name": "a", "result": "PASS", "detail": ""}],
-                "summary": {"k": "v"},
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "provider.inspect.v1": lambda _context, _arguments, _runtime: {
+                    "checks": [{"name": "a", "result": "PASS", "detail": ""}],
+                    "summary": {"k": "v"},
+                }
             }
-        }),
+        ),
         implementation_runtime=object(),
     )
 
@@ -128,9 +131,7 @@ def test_an_unauthorized_mcp_apply_is_refused() -> None:
     from memassure.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
-    payload = server.call_tool(
-        "run_memory_e2e_test", {"bank_id": "memassure-e2e-test"}
-    )
+    payload = server.call_tool("run_memory_e2e_test", {"bank_id": "memassure-e2e-test"})
     assert payload["refused"] is True
     assert payload["exit_code"] == 3
 
@@ -173,9 +174,7 @@ def test_the_mcp_stdio_transport_answers_the_handshake() -> None:
     server.serve(stdin=stdin, stdout=stdout)
 
     responses = [
-        json.loads(line)
-        for line in stdout.getvalue().splitlines()
-        if line.strip()
+        json.loads(line) for line in stdout.getvalue().splitlines() if line.strip()
     ]
     assert len(responses) == 3
     assert responses[0]["result"]["protocolVersion"]

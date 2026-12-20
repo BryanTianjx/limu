@@ -15,6 +15,7 @@ The conversions are deliberate:
   outcome is carried separately, so a cleanup failure cannot be hidden
   behind an otherwise successful run.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -70,14 +71,16 @@ class HindsightOperations:
         for artifact in manager.list_backups():
             data = artifact.to_dict()
             directory = str(data.get("directory", ""))
-            out.append({
-                "backup_id": Path(directory).name if directory else "",
-                "path": str(data.get("artifact", "")),
-                "directory": directory,
-                "checksum": data.get("checksum"),
-                "size_bytes": data.get("size_bytes", 0),
-                "restore_verified": bool(data.get("restore_verified", False)),
-            })
+            out.append(
+                {
+                    "backup_id": Path(directory).name if directory else "",
+                    "path": str(data.get("artifact", "")),
+                    "directory": directory,
+                    "checksum": data.get("checksum"),
+                    "size_bytes": data.get("size_bytes", 0),
+                    "restore_verified": bool(data.get("restore_verified", False)),
+                }
+            )
         return out
 
     def verify_backups(self) -> List[Dict[str, Any]]:
@@ -105,8 +108,11 @@ class HindsightOperations:
         report["reason"] = str(
             report.get("checksum_error", "")
             or report.get("manifest_error", "")
-            or ("checksum and manifest agree" if report["valid"]
-                else "the backup did not verify")
+            or (
+                "checksum and manifest agree"
+                if report["valid"]
+                else "the backup did not verify"
+            )
         )
         report["restore_verified"] = bool(report.get("restore_verified", False))
         return report
@@ -257,9 +263,7 @@ class HindsightOperations:
         """Classify an observed provider failure."""
         from .health import run_diagnostics
 
-        items = run_diagnostics(
-            mode=self.mode, status_code=status_code, body=body
-        )
+        items = run_diagnostics(mode=self.mode, status_code=status_code, body=body)
         return [item.to_dict() for item in items]
 
 

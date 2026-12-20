@@ -18,6 +18,7 @@ Two rules are inherited from the upstream toolkit and must not be lost:
 The paths are resolved relative to the installed distribution, so a
 wheel install still finds its ``deploy/`` tree.
 """
+
 from __future__ import annotations
 
 import os

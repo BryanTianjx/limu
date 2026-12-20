@@ -282,8 +282,7 @@ class JsonlEventStore:
                 raise EventStoreError(
                     f"the event log {self.path} is corrupt: "
                     + "; ".join(
-                        f"line {entry['line']}: {entry['error']}"
-                        for entry in corrupt
+                        f"line {entry['line']}: {entry['error']}" for entry in corrupt
                     )
                     + ". Refusing to append to a broken audit trail "
                     "(REV-009-F004); repair or restore the log first."
@@ -441,9 +440,7 @@ class JsonlEventStore:
                     f"line {entry.get('line', 0)}: {entry.get('error', '')}"
                     for entry in corrupt
                 )
-                raise EventStoreError(
-                    f"the event log {self.path} is corrupt: {detail}"
-                )
+                raise EventStoreError(f"the event log {self.path} is corrupt: {detail}")
             raise EventStoreError(
                 f"the event log {self.path} has a broken hash chain at "
                 f"record {report.get('broken_at')}: {report.get('reason', '')}"
@@ -468,9 +465,7 @@ class JsonlEventStore:
         ]
 
     # ── integrity ────────────────────────────────────────────────────────
-    def _verify_chain(
-        self, records: List[EventRecord]
-    ) -> Tuple[Optional[int], str]:
+    def _verify_chain(self, records: List[EventRecord]) -> Tuple[Optional[int], str]:
         """Verify the hash chain of *records*.
 
         Returns ``(broken_at, reason)``. ``broken_at`` is the sequence

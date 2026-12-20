@@ -34,7 +34,10 @@ from memassure.core.domain.operation import ExecutionMode
 
 def _sdk_module() -> Path:
     """The SDK source file."""
-    return Path(__file__).resolve().parents[4] / "interfaces/sdk-python/src/memassure/sdk/__init__.py"
+    return (
+        Path(__file__).resolve().parents[4]
+        / "interfaces/sdk-python/src/memassure/sdk/__init__.py"
+    )
 
 
 def test_f011_the_sdk_builds_the_executor_from_injected_ports(tmp_path):
@@ -62,9 +65,17 @@ def test_f011_the_sdk_builds_the_executor_from_injected_ports(tmp_path):
     # What this test pins is that the factory is the only place the
     # four components are tied together, and it ties them together.
     context = UseCaseContext(
-        executor=Executor(authorization=AuthorizationService(store=store), evidence=evidence, events=events),
-        provider_factory=lambda: pytest.fail("provider must not be touched for this test"),
-        operations_factory=lambda: pytest.fail("operations must not be touched for this test"),
+        executor=Executor(
+            authorization=AuthorizationService(store=store),
+            evidence=evidence,
+            events=events,
+        ),
+        provider_factory=lambda: pytest.fail(
+            "provider must not be touched for this test"
+        ),
+        operations_factory=lambda: pytest.fail(
+            "operations must not be touched for this test"
+        ),
         requested_by="test",
         principal=None,
         identity_provider=None,
@@ -101,9 +112,13 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
         events=None,  # deliberately no audit trail
         guards=None,
         require_audit_trail=True,  # the production requirement
-        implementation_registry=OperationImplementationRegistry({
-            "provider.deploy.apply.v1": lambda _context, _arguments, _runtime: {"ok": True}
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "provider.deploy.apply.v1": lambda _context, _arguments, _runtime: {
+                    "ok": True
+                }
+            }
+        ),
         implementation_runtime=object(),
     )
 
@@ -121,4 +136,7 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
 
     assert outcome.refused is True
     assert calls == [], "a write must not run its body"
-    assert "mode" in (outcome.error or "").lower() or "audit" in (outcome.error or "").lower()
+    assert (
+        "mode" in (outcome.error or "").lower()
+        or "audit" in (outcome.error or "").lower()
+    )

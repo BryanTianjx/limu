@@ -169,13 +169,13 @@ REV-009 §6.4 的判断针对的是 **F-011 的原始诉求**（"SDK 入口的�
 ```python
 @dataclass(frozen=True)
 class UseCaseSpec:
-    use_case: str                  # 稳定标识
-    callable: str                 # "module:function"
-    operation_type: str           # 必须与 executor.run 传入的一致
-    mode: str                     # read_only | plan | apply | isolated_test
-    side_effecting: bool          # 期望的副作用等级
-    requires_grant: bool          # 无 grant 时是否必须被拒
-    produces_evidence: bool       # 是否必须留下 evidence
+    use_case: str  # 稳定标识
+    callable: str  # "module:function"
+    operation_type: str  # 必须与 executor.run 传入的一致
+    mode: str  # read_only | plan | apply | isolated_test
+    side_effecting: bool  # 期望的副作用等级
+    requires_grant: bool  # 无 grant 时是否必须被拒
+    produces_evidence: bool  # 是否必须留下 evidence
 ```
 
 **矩阵必须覆盖全部内部 Use Case**。本轮实测识别出的清单（13 个入口级 + 3 个 workflow = 16）：

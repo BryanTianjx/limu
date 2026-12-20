@@ -19,12 +19,10 @@ def test_every_known_operation_has_a_unique_trusted_implementation_id():
     assert len(ids) == len(set(ids))
 
 
-
 def test_application_composition_registers_every_known_implementation():
     implementations = application_implementations()
 
     assert set(implementations) == set(DEFAULT_IMPLEMENTATION_IDS.values())
-
 
 
 def test_operation_spec_carries_its_trusted_implementation_identity():
@@ -45,9 +43,10 @@ def test_unregistered_operation_has_no_implementation_and_fails_closed():
 def test_implementation_identity_is_not_derived_from_operation_type():
     registry = default_operation_registry()
 
-    assert registry.implementation_id("provider.deploy.plan") == "provider.deploy.plan.v1"
-    assert registry.implementation_id("provider.deploy") == "provider.deploy.apply.v1"
     assert (
-        registry.implementation_id("provider.deploy.plan")
-        != registry.implementation_id("provider.deploy")
+        registry.implementation_id("provider.deploy.plan") == "provider.deploy.plan.v1"
     )
+    assert registry.implementation_id("provider.deploy") == "provider.deploy.apply.v1"
+    assert registry.implementation_id(
+        "provider.deploy.plan"
+    ) != registry.implementation_id("provider.deploy")

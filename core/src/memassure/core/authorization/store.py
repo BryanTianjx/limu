@@ -59,6 +59,7 @@ class CorruptStoreError(AuthorizationStoreError):
 class SchemaMismatchError(AuthorizationStoreError):
     """The authorization store schema version is not the one expected."""
 
+
 #: Where the authorization store lives by default.
 DEFAULT_STORE_PATH = Path.home() / ".config" / "memassure" / "authorization.json"
 

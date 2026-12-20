@@ -106,8 +106,6 @@ def key_fingerprint(key: bytes) -> str:
     return hashlib.sha256(key).hexdigest()[:16]
 
 
-
-
 def is_host_protected_file(path: Optional[Path]) -> bool:
     """Whether a file is outside the service UID's write boundary."""
     if path is None or not hasattr(os, "geteuid"):
@@ -212,10 +210,7 @@ def load_key(
             # evidence/keys/mac.key is just as replaceable by the data
             # writer as evidence/mac.key (REV-010-F012).
             resolved_data = Path(data_dir).resolve(strict=False)
-            if (
-                resolved_key == resolved_data
-                or resolved_data in resolved_key.parents
-            ):
+            if resolved_key == resolved_data or resolved_data in resolved_key.parents:
                 raise KeyringError(
                     f"the key at {path} is inside the data directory "
                     f"{data_dir}; the writer of that data could replace the "
@@ -228,7 +223,6 @@ def load_key(
                 f"the data directory {data_dir}"
             ) from None
     return _decode_key(raw)
-
 
 
 def load_keyring(

@@ -106,9 +106,7 @@ def _exclusive_create_lock(path: Path, timeout: float) -> Iterator[None]:
     descriptor = -1
     while True:
         try:
-            descriptor = os.open(
-                str(path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600
-            )
+            descriptor = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
             break
         except FileExistsError:
             if _now_ts() >= deadline:

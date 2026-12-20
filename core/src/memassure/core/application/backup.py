@@ -3,12 +3,17 @@
 Integrity verification, backup creation and isolated restore drills are
 implemented by trusted handlers registered at the application composition root.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
-from memassure.core.contracts.operation_types import BACKUP_CREATE, BACKUP_VERIFY, RESTORE_DRILL
+from memassure.core.contracts.operation_types import (
+    BACKUP_CREATE,
+    BACKUP_VERIFY,
+    RESTORE_DRILL,
+)
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
@@ -16,7 +21,9 @@ BACKUP_SCOPE = ("backup.read", "backup.write")
 RESTORE_SCOPE = ("backup.read", "restore.write")
 
 
-def _handle_verify_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_verify_backup(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     operations = runtime.operations
     target = args.get("target")
     mode = str(args.get("mode", "basic"))
@@ -67,7 +74,9 @@ def _handle_verify_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[
     return {"checks": checks, "summary": summary}
 
 
-def _handle_create_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_create_backup(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     artifact = runtime.operations.create_backup(label=args.get("label"))
     return {
         "checks": [
@@ -84,7 +93,9 @@ def _handle_create_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[
     }
 
 
-def _handle_test_restore(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+def _handle_test_restore(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
     target = str(args["target"])
     container_name = str(args.get("container_name", "hindsight-restore-drill"))
     result = runtime.operations.test_restore(target, container_name=container_name)

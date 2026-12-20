@@ -18,6 +18,7 @@ These tests assert that at *every* level:
 * the CLI, the SDK and the MCP server produce the *same* redaction
   (NEG-RED-004).
 """
+
 from __future__ import annotations
 
 import json
@@ -52,9 +53,7 @@ SECRETS = (
 def _assert_no_secret(text: str, *, label: str) -> None:
     """Assert that no known secret survives in *text*."""
     for secret in SECRETS:
-        assert secret not in text, (
-            f"{label} leaked {secret!r}: {text}"
-        )
+        assert secret not in text, f"{label} leaked {secret!r}: {text}"
     assert not contains_secret(text), (
         f"{label} still holds something that looks like a secret: {text}"
     )
@@ -107,9 +106,7 @@ def test_neg_red_001_a_password_containing_at_sign_is_removed_in_full() -> None:
     """
     out = redact_text("postgresql://admin:S3cr3tP@ss@db.internal:5432/hindsight")
     assert "S3cr3tP" not in out
-    assert "ss" not in out.replace("***", ""), (
-        f"part of the password survived: {out}"
-    )
+    assert "ss" not in out.replace("***", ""), f"part of the password survived: {out}"
 
 
 def test_neg_red_001_a_url_without_a_password_is_still_protected() -> None:
@@ -219,6 +216,7 @@ def test_neg_red_003_the_provider_error_type_cleans_its_excerpt() -> None:
 
 # ── NEG-RED-004 ─────────────────────────────────────────────────────────
 
+
 def test_neg_red_004_the_cli_sdk_and_mcp_redact_identically() -> None:
     """NEG-RED-004: the three entry points share one redaction boundary.
 
@@ -274,8 +272,12 @@ def test_neg_red_004_the_cli_sdk_and_mcp_redact_identically() -> None:
     assert sdk == core, f"the SDK differs from the core: {sdk} != {core}"
 
     # And none of them holds a secret.
-    for name, rendered in (("the CLI", cli), ("the MCP server", mcp),
-                           ("the SDK", sdk), ("the core", core)):
+    for name, rendered in (
+        ("the CLI", cli),
+        ("the MCP server", mcp),
+        ("the SDK", sdk),
+        ("the core", core),
+    ):
         _assert_no_secret(json.dumps(rendered), label=name)
 
 
@@ -297,9 +299,7 @@ def test_neg_red_004_the_evidence_store_writes_a_redacted_payload() -> None:
             subject="redaction",
             status=CheckResult.PASS,
             payload={
-                "database_url": (
-                    "postgresql://admin:S3cr3tP@ss@db:5432/hindsight"
-                ),
+                "database_url": ("postgresql://admin:S3cr3tP@ss@db:5432/hindsight"),
                 "token": "ghp_abcdefghijklmnop",
             },
         )
@@ -321,6 +321,7 @@ def test_neg_red_004_the_report_renderer_uses_the_same_boundary() -> None:
 
 
 # ── the level separation itself ─────────────────────────────────────────
+
 
 def test_the_off_level_only_relaxes_the_incidental_scrubbing() -> None:
     """OFF relaxes the home-path scrubbing, and nothing else."""

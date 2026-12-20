@@ -6,6 +6,7 @@ contracts layer: the execution layer needs it to build the grant, and
 the authorization layer needs it to verify the grant. Neither layer
 imports the other for it.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -20,9 +21,7 @@ def plan_digest(plan: Any) -> str:
     approved for a plan matches the plan that is applied -- even when
     the request and the apply happen in different processes.
     """
-    canonical = json.dumps(
-        plan, sort_keys=True, ensure_ascii=False, default=str
-    )
+    canonical = json.dumps(plan, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
