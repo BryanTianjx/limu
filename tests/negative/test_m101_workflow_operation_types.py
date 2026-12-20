@@ -205,15 +205,9 @@ def _context(tmp_path) -> UseCaseContext:
         authorization=authorization,
         deployment_mode=DeploymentMode.BASIC,
     )
-    from memassure.core.application.provider import provider_implementations
-    from memassure.core.application.backup import backup_implementations
-    from memassure.core.application.deployment import deployment_implementations
-    from memassure.core.application.workflow import workflow_implementations
+    from memassure.core.application.implementations import application_implementations
 
-    implementations = provider_implementations()
-    implementations.update(backup_implementations())
-    implementations.update(deployment_implementations())
-    implementations.update(workflow_implementations())
+    implementations = application_implementations()
     executor = Executor(
         authorization=authorization,
         evidence=store,
