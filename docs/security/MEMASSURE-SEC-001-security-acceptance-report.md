@@ -263,7 +263,7 @@ total=2 pass=2 fail=0
 | ID | 风险 | 等级 | 说明 |
 |----|------|------|------|
 | SEC-001-R1 | ~~CI 流水线维度的 G0 未复现~~ | — | **已关闭**：runs 43–48 全部 success，59 Gate 步骤 59 PASS / 0 FAIL |
-| SEC-001-R2 | 2 个 skipped 测试未核实 | P2 | `tests/negative/` 报告 2 skipped，跳过原因未逐条核实。跳过 = 未执行，不计入 PASS。 |
+| SEC-001-R2 | ~~2 个 skipped 测试未核实~~ | — | **已关闭**：跳过原因查明为 `test_ci_gate.py:402/440` —— `mypy` / `bandit` 未安装在本地解释器（`_tool_available()` 探测）。安装后重跑：`uv run --with mypy --with bandit pytest tests/negative/test_ci_gate.py` → **14 passed, 0 skipped**。CI 中 Job 89/93 亦分别执行了这两个 Gate。 |
 | SEC-001-R3 | 单 OS 账户内无进程级隔离 | P2（已声明） | ADR-028 明确声明该威胁模型：同账户内的代码可读操作员文件。Approval 机制移除的是**环境继承式**授权权，不是同账户恶意代码。 |
 | SEC-001-R4 | ~~真实 Provider 组合下的隔离证明未在 CI 中验证~~ | — | **已关闭**：Job 86 `live-hindsight` 对真实 Hindsight 完成 health/list/create/cleanup，exit 0 |
 | SEC-001-R5 | ~~供应链 / 漏洞扫描与 G0 的联动未验证~~ | — | **已关闭**：Job 92 `uv-audit`、Job 93 `bandit-high`/`bandit-full`、Job 94 `secret-scan`、Job 91 `supply-chain` 全部 exit 0 |
@@ -307,7 +307,7 @@ total=2 pass=2 fail=0
 
 代码与测试层面的 G0 全部通过，**P0 安全缺陷为零**；真实 Forgejo CI 流水线（runs 43–48，12 Job，59 Gate 步骤）已全部 success，**CI 流水线维度的证据缺口已关闭**。
 
-剩余项 SEC-001-R2（2 个 skipped 测试）与 SEC-001-R3（同账户威胁模型）为已记录、不阻断的残余风险。
+剩余项 SEC-001-R3（同账户威胁模型）与 SEC-001-R6（`/etc/hosts` 持久性）为已记录、不阻断的残余风险。
 
 ## 9. 后续
 
