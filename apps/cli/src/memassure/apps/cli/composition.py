@@ -236,11 +236,13 @@ def build_context(
     from memassure.core.application.backup import backup_implementations
     from memassure.core.application.deployment import deployment_implementations
     from memassure.core.application.workflow import workflow_implementations
+    from memassure.core.application.doctor import doctor_implementations
 
     implementations = provider_implementations()
     implementations.update(backup_implementations())
     implementations.update(deployment_implementations())
     implementations.update(workflow_implementations())
+    implementations.update(doctor_implementations())
 
     authorization = build_authorization_service()
     evidence = build_evidence_store()
