@@ -316,6 +316,10 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", raising=False)
+    from memassure.core.evidence import store as evidence_store_module
+    monkeypatch.setattr(
+        evidence_store_module, "is_host_protected_file", lambda _path: True
+    )
 
     with pytest.raises(ValueError, match="requires an authenticated event store"):
         Executor(
@@ -390,6 +394,10 @@ def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeyp
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
+    from memassure.core.evidence import store as evidence_store_module
+    monkeypatch.setattr(
+        evidence_store_module, "is_host_protected_file", lambda _path: True
+    )
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEY_FILE", raising=False)
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
@@ -420,6 +428,14 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
+    from memassure.core.evidence import store as evidence_store_module
+    from memassure.core.contracts import event_checkpoint as checkpoint_module
+    monkeypatch.setattr(
+        evidence_store_module, "is_host_protected_file", lambda _path: True
+    )
+    monkeypatch.setattr(
+        checkpoint_module, "is_host_protected_file", lambda _path: True
+    )
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
 
     executor = Executor(
