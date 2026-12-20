@@ -3,13 +3,13 @@
 REV-009-R5/R6: the evidence MAC (R5) and the checkpoint signature (R6)
 both need a 32-byte key that the *log/evidence writer* does not
 co-locate with the data it protects. Instead of each module re-implementing
-key loading (and each getting the 0600 / no-group-world / base64-hex
+key loading (and each getting the restrictive permission / base64-hex
 rules slightly wrong), this module owns it once.
 
 The pattern is the one already used for isolation proofs
 (``MEMASSURE_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
-0600 file preferred over the environment, refused if group/world
-writable (group read is allowed only for a dedicated service group), base64 or hex encoded, with a short fingerprint so a key can
+0600 file preferred over the environment, or root-owned 0640 for a
+dedicated service group; refused if group/world writable (group read is allowed only for a dedicated service group), base64 or hex encoded, with a short fingerprint so a key can
 be identified and rotated without guessing.
 
 Two invariants are enforced here and inherited by both users:
@@ -121,7 +121,7 @@ def load_key(
             data could also replace the key and the protection is void.
         environ: the environment to read. Defaults to ``os.environ``.
         env_name: environment variable holding the raw key.
-        file_env_name: environment variable pointing at a 0600 key file.
+        file_env_name: environment variable pointing at a 0600 or dedicated-group 0640 key file.
 
     Returns:
         The 32-byte key, or ``None`` when no key is configured.
