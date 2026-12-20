@@ -51,10 +51,13 @@ if [[ "${HERMES_AUTH_JSON_HOST+x}" ]]; then
     echo "Hermes credential file does not exist: $HERMES_AUTH_JSON_HOST" >&2
     exit 1
   }
-  [[ "$HERMES_AUTH_JSON_HOST" != *[[:space:]]* && "$HERMES_AUTH_JSON_HOST" != *\\"* && "$HERMES_AUTH_JSON_HOST" != *\\\\* && "$HERMES_AUTH_JSON_HOST" != *%* ]] || {
+  if [[ "$HERMES_AUTH_JSON_HOST" == *[[:space:]]* ||
+        "$HERMES_AUTH_JSON_HOST" == *\"* ||
+        "$HERMES_AUTH_JSON_HOST" == *\\* ||
+        "$HERMES_AUTH_JSON_HOST" == *%* ]]; then
     echo "Hermes credential path contains unsupported systemd characters." >&2
     exit 1
-  }
+  fi
   # systemd does not inherit arbitrary variables from the installer shell.
   CREDENTIAL_ENV_LINE="Environment=HERMES_AUTH_JSON_HOST=$HERMES_AUTH_JSON_HOST"
   CREDENTIAL_CONFIGURED=1
