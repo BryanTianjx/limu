@@ -145,8 +145,18 @@ MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
 ```
 
 The key files must be outside their respective evidence and event-log
-directories. Protect them with host-level ownership and access controls,
-back them up securely, and document rotation/recovery procedures.
+directories. In production, provision them under a host-owned directory
+that the service account can read but cannot modify (for example,
+root-owned `/etc/memassure`, mode `0750`, with a dedicated read-only
+service group; key files root-owned `0640`). The production deployment
+trust root at `/etc/memassure/deployment.json` follows the same rule:
+it must be owned by a different host principal, and neither it nor any
+parent directory may be writable by the service UID. A user-owned
+`0600` file is not a production trust root. Run the service as an
+unprivileged account, not root.
+
+Back up the key material securely and document rotation/recovery
+procedures.
 
 For rotation, use keyring files instead of the single-key variables:
 
