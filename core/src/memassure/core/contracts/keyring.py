@@ -125,14 +125,23 @@ def load_key(
         )
     if data_dir is not None:
         try:
-            if path.resolve().parent == Path(data_dir).resolve():
+            # Resolve both paths (including symlinks) and reject every
+            # descendant, not only an immediate child. A key at
+            # evidence/keys/mac.key is just as replaceable by the data
+            # writer as evidence/mac.key (REV-010-F012).
+            resolved_key = path.resolve(strict=True)
+            resolved_data = Path(data_dir).resolve(strict=True)
+            if (
+                resolved_key == resolved_data
+                or resolved_data in resolved_key.parents
+            ):
                 raise KeyringError(
                     f"the key at {path} is inside the data directory "
                     f"{data_dir}; the writer of that data could replace the "
                     "key, so it must live elsewhere"
                 )
         except OSError:
-            # If we cannot resolve it, refuse rather than guess.
+            # If we cannot resolve either path, refuse rather than guess.
             raise KeyringError(
                 f"the key at {path} could not be resolved against "
                 f"the data directory {data_dir}"
