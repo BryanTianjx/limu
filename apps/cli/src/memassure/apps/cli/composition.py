@@ -172,6 +172,12 @@ def build_executor(
     # environment alone. The environment can raise the level but never
     # lower it, so a child process cannot weaken a deployment the
     # trusted root declared production.
+    #
+    # M1-08: the environment could also name *where* the trust root
+    # lives (``MEMASSURE_DEPLOYMENT_CONFIG``), which replaced it rather
+    # than lowering the level -- the same effect by a different route.
+    # That variable is now a fallback, consulted only when the default
+    # trust root does not exist.
     deployment = resolve_deployment_mode()
     deployment_mode = deployment.mode
     pipeline = build_default_pipeline(

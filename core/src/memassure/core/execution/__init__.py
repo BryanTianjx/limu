@@ -172,6 +172,12 @@ class Executor:
         # level but never lower it, so an agent that can set
         # ``MEMASSURE_DEPLOYMENT_MODE=basic`` for a child process cannot
         # weaken a deployment the trusted root declared production.
+        #
+        # M1-08: the environment could also name *where* the trust root
+        # lives (``MEMASSURE_DEPLOYMENT_CONFIG``), which replaced it
+        # rather than lowering the level -- the same effect by a
+        # different route. That variable is now a fallback, consulted
+        # only when the default trust root does not exist.
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
         # REV-009-F004: the audit-trail requirement is a property of

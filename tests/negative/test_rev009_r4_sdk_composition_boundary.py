@@ -80,23 +80,26 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
     the Executor must be visible from the SDK entry point, not only in
     the Executor's own tests. A production SDK executor with no event
     store must refuse a write before it runs the body.
-    """
-    import os
 
+    M1-08: the production level is now requested explicitly, through
+    ``require_audit_trail=True``, instead of through the
+    ``MEMASSURE_DEPLOYMENT_CONFIG`` environment variable. That variable
+    may no longer *replace* the trust root -- it is a fallback for a
+    deployment that has no default trust root at all -- so relying on it
+    here would make the test's meaning depend on whether the machine
+    running it happens to have a default trust root installed.
+    """
     from memassure.core.authorization import AuthorizationService
     from memassure.core.contracts.event_store import JsonlEventStore
     from memassure.core.evidence.store import EvidenceStore
     from memassure.core.execution import Executor
-
-    os.environ["MEMASSURE_DEPLOYMENT_CONFIG"] = str(tmp_path / "deployment.json")
-    (tmp_path / "deployment.json").write_text("production", encoding="utf-8")
-    os.chmod(tmp_path / "deployment.json", 0o600)
 
     executor = Executor(
         authorization=AuthorizationService(),
         evidence=EvidenceStore(tmp_path / "evidence"),
         events=None,  # deliberately no audit trail
         guards=None,
+        require_audit_trail=True,  # the production requirement
     )
 
     calls: list[int] = []
