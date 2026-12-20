@@ -194,7 +194,7 @@ def load_keyring(
     if data_dir is not None:
         try:
             resolved_path = path.resolve(strict=True)
-            resolved_data = Path(data_dir).resolve(strict=True)
+            resolved_data = Path(data_dir).resolve(strict=False)
             if resolved_path == resolved_data or resolved_data in resolved_path.parents:
                 raise KeyringError(
                     f"the keyring at {path} is inside the protected data directory"
