@@ -15,11 +15,13 @@ jobs:
     runs-on: integration-latest
     steps:
       - name: Checkout
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
           rm -rf /tmp/memassure-checkout
-          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
-          git -C /tmp/memassure-checkout fetch --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
+          git -C /tmp/memassure-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
           git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
           find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           cp -a /tmp/memassure-checkout/. .
@@ -52,11 +54,13 @@ jobs:
     runs-on: integration-latest
     steps:
       - name: Checkout
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
           rm -rf /tmp/memassure-checkout
-          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
-          git -C /tmp/memassure-checkout fetch --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
+          git -C /tmp/memassure-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
           git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
           find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           cp -a /tmp/memassure-checkout/. .
