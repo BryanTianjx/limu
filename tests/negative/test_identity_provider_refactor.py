@@ -34,6 +34,7 @@ from memassure.core.contracts.isolation import (
 )
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, ExecutionMode
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.execution.guards import build_default_pipeline
 
 
@@ -60,6 +61,18 @@ def _pid(principal_id: str, roles: list, trust: TrustLevel) -> PrincipalIdentity
     )
 
 
+def _executor(authorization, evidence):
+    return Executor(
+        authorization=authorization,
+        evidence=evidence,
+        guards=build_default_pipeline(authorization=authorization),
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": lambda _context, _arguments, _runtime: {"ok": True},
+        }),
+        implementation_runtime=object(),
+    )
+
+
 def _granted_executor(tmp_path, *, principal_provider=None):
     authorization = AuthorizationService(
         approver_resolver=lambda: _pid(
@@ -82,10 +95,8 @@ def _granted_executor(tmp_path, *, principal_provider=None):
     grant_id = authorization.approve(
         request.request_id, confirmation=authorization.confirmation_for(request)
     ).grant_id
-    executor = Executor(
-        authorization=authorization,
-        evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
-        guards=build_default_pipeline(authorization=authorization),
+    executor = _executor(
+        authorization, EvidenceStore(Path(tmp_path) / "evidence.jsonl")
     )
     return executor, grant_id, operation_id
 
@@ -110,7 +121,6 @@ def _run(executor, grant_id, operation_id, *, principal=None, principal_provider
                 boundary=IsolationBoundary.DEDICATED_TEST_BANK,
             )
         },
-        body=lambda _op: {"ok": True},
     )
 
 
@@ -212,10 +222,8 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
     grant_id = authorization.approve(
         request.request_id, confirmation=authorization.confirmation_for(request)
     ).grant_id
-    executor = Executor(
-        authorization=authorization,
-        evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
-        guards=build_default_pipeline(authorization=authorization),
+    executor = _executor(
+        authorization, EvidenceStore(Path(tmp_path) / "evidence.jsonl")
     )
     forged = _pid("forger", [PrincipalRole.APPROVER], TrustLevel.UNTRUSTED)
     context = UseCaseContext(
@@ -237,6 +245,5 @@ def test_use_case_context_provider_feeds_grant_required_execution(tmp_path):
                 boundary=IsolationBoundary.DEDICATED_TEST_BANK,
             )
         },
-        body=lambda _op: {"ok": True},
     )
     assert outcome.refused is False
