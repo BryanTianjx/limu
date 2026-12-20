@@ -469,7 +469,9 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
     monkeypatch.setattr(
         deployment_module.os,
         "access",
-        lambda path, mode: Path(path) == config.parent and mode == deployment_module.os.W_OK,
+        lambda path, mode: (
+            Path(path) == config.parent and mode == deployment_module.os.W_OK
+        ),
     )
 
     with pytest.raises(
