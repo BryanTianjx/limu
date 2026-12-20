@@ -178,6 +178,10 @@ def _read_trusted_config(path: Path) -> Optional[DeploymentMode]:
     """
     if not path.exists():
         return None
+    if path.is_symlink():
+        raise DeploymentConfigError(
+            f"the deployment configuration at {path} must not be a symlink"
+        )
     try:
         mode = path.stat().st_mode
     except OSError as exc:
@@ -248,12 +252,13 @@ def _validate_production_trust_root(path: Path, st: os.stat_result) -> None:
             f"production trust root {path} must be owned by a different "
             "host principal than the MemAssure service user (REV-010-F017)"
         )
-    if os.access(path, os.W_OK):
+    resolved_path = path.resolve(strict=True)
+    if os.access(resolved_path, os.W_OK):
         raise DeploymentConfigError(
             f"production trust root {path} is writable by the service user "
             "(REV-010-F017)"
         )
-    for directory in (path.parent, *path.parent.parents):
+    for directory in (resolved_path.parent, *resolved_path.parent.parents):
         if os.access(directory, os.W_OK):
             raise DeploymentConfigError(
                 f"production trust-root directory {directory} is writable "
