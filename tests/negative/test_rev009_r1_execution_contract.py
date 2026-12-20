@@ -302,8 +302,8 @@ def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
 
 def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch):
     """REV-010-F011: explicit False cannot weaken production enforcement."""
+    import pytest
     from memassure.core.execution import deployment_mode as deployment_module
-    from memassure.core.contracts.operation_types import PROVIDER_DEPLOY
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -311,24 +311,15 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
     )
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
 
-    executor = Executor(
-        authorization=_service(),
-        evidence=EvidenceStore(tmp_path / "evidence"),
-        events=None,
-        require_audit_trail=False,
-    )
-    body = _WriteSpy()
-    outcome = executor.run(
-        operation_type=PROVIDER_DEPLOY,
-        mode=ExecutionMode.APPLY,
-        target="production",
-        body=body,
-    )
-
-    assert outcome.refused is True
-    assert "no event store" in outcome.error
-    assert body.calls == 0
+    with pytest.raises(ValueError, match="requires an authenticated event store"):
+        Executor(
+            authorization=_service(),
+            evidence=EvidenceStore(tmp_path / "evidence"),
+            events=None,
+            require_audit_trail=False,
+        )
 
 
 def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
@@ -346,4 +337,77 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
         events=None,
         require_audit_trail=True,
     )
+    assert executor._require_audit_trail is True
+
+
+
+def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch):
+    """Production must not start with integrity-only evidence records."""
+    import pytest
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY", raising=False)
+    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY_FILE", raising=False)
+
+    with pytest.raises(ValueError, match="evidence MAC key"):
+        Executor(
+            authorization=_service(),
+            evidence=EvidenceStore(tmp_path / "evidence"),
+            events=None,
+        )
+
+
+def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeypatch):
+    """A plain hash-chain event store is insufficient in production."""
+    import pytest
+    from memassure.core.contracts.event_store import JsonlEventStore
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
+    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY_FILE", raising=False)
+
+    with pytest.raises(ValueError, match="checkpoint anchor MAC key"):
+        Executor(
+            authorization=_service(),
+            evidence=EvidenceStore(tmp_path / "evidence"),
+            events=JsonlEventStore(tmp_path / "events" / "operations.jsonl"),
+        )
+
+
+def test_rev010_f016_production_accepts_separately_authenticated_stores(
+    tmp_path, monkeypatch
+):
+    """Both evidence and checkpoint authenticity keys are mandatory."""
+    from memassure.core.contracts.event_store import JsonlEventStore
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
+
+    executor = Executor(
+        authorization=_service(),
+        evidence=EvidenceStore(tmp_path / "evidence"),
+        events=JsonlEventStore(tmp_path / "events" / "operations.jsonl"),
+        require_audit_trail=False,
+    )
+
     assert executor._require_audit_trail is True
