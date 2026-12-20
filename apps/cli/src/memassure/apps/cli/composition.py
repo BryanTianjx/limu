@@ -233,6 +233,10 @@ def build_context(
         operations_factory=operations_factory,
     )
     from memassure.core.application.provider import provider_implementations
+    from memassure.core.application.backup import backup_implementations
+
+    implementations = provider_implementations()
+    implementations.update(backup_implementations())
 
     authorization = build_authorization_service()
     evidence = build_evidence_store()
@@ -243,7 +247,7 @@ def build_context(
         events=events,
         provider_id="hindsight",
         implementation_registry=OperationImplementationRegistry(
-            provider_implementations()
+            implementations
         ),
         implementation_runtime=runtime,
     )
