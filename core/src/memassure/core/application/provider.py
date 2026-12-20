@@ -13,6 +13,7 @@ from memassure.core.contracts.operation_types import (
     PROVIDER_BANKS_INSPECT,
     PROVIDER_DIAGNOSE,
     PROVIDER_INSPECT,
+    TEST_READ,
 )
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
@@ -194,6 +195,16 @@ def inspect_memory_banks(context: UseCaseContext) -> UseCaseResult:
     return _to_result(outcome)
 
 
+def _handle_test_read(
+    _op: Any, args: Dict[str, Any], _runtime: Any
+) -> Dict[str, Any]:
+    """Minimal pure/read handler for the core's explicit test operation."""
+    return {
+        "checks": [check("test.read", CheckResult.PASS, "test read handler executed")],
+        "summary": dict(args),
+    }
+
+
 def provider_implementations() -> Dict[str, Any]:
     """Return the fixed provider handler mapping for trusted composition."""
     return {
@@ -201,6 +212,7 @@ def provider_implementations() -> Dict[str, Any]:
         "provider.inspect.v1": _handle_inspect_provider,
         "provider.diagnose.v1": _handle_diagnose_provider,
         "provider.banks.inspect.v1": _handle_inspect_memory_banks,
+        "test.read.v1": _handle_test_read,
     }
 
 
