@@ -1,31 +1,4 @@
-"""Deployment planning and execution.
-
-The deployment use case is the clearest example of the Plan / Apply split
-that the audit requires (MA-001):
-
-* in ``PLAN`` mode it computes what would change and produces a plan
-  with a digest. It changes nothing.
-* in ``APPLY`` mode it executes an approved plan, and the executor
-  requires a grant whose ``plan_digest`` matches the plan being applied.
-
-The plan is deliberately a *description*, not a script. What it contains
-is what the operator needs to decide, plus enough structure that a
-change to any of it changes the digest and invalidates the approval.
-
-**The digest must be reproducible.** The plan is computed from the
-deployment assets, not from anything that varies between two runs of the
-same command, so the operator can:
-
-1. run ``memassure provider deploy --plan`` and read the plan digest,
-2. ``memassure auth request`` with that same plan,
-3. ``memassure auth approve`` it,
-4. run ``memassure provider deploy --apply --grant <id>``.
-
-and have the grant match. That is why the plan contains no timestamps,
-no generated identifiers and no absolute temporary paths: anything that
-changed between step 1 and step 4 would silently invalidate the
-approval.
-"""
+"""Deployment planning and execution with distinct trusted PLAN/APPLY handlers."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -36,32 +9,13 @@ from memassure.core.authorization import plan_digest
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
-#: The scope a deployment apply needs authorized.
 DEPLOY_SCOPE = ("deployment.apply",)
-
-#: The operation type of the *plan* half of a deployment.
-#:
-#: REV-009-F001: the plan and the apply are two different operations.
-#: The plan is declared pure (it only describes what would change), so
-#: it may run in PLAN mode; the apply is a write, so it needs a grant.
-#: Before this split, both used ``provider.deploy`` and the mode alone
-#: decided whether a grant was needed.
 DEPLOY_PLAN_OPERATION = PROVIDER_DEPLOY_PLAN
-
-#: The operation type of the *apply* half of a deployment.
 DEPLOY_APPLY_OPERATION = PROVIDER_DEPLOY
 
 
 def build_deployment_plan(mode: str, operations: Any) -> Dict[str, Any]:
-    """Compute the deployment plan for *mode*.
-
-    The plan is a description of the deployment that would result. It
-    contains the parts a reviewer needs to check: the profile, the
-    services, the ports and the image reference.
-
-    The provider computes it; the application layer only shapes it into
-    the plan structure that the authorization digest is computed over.
-    """
+    """Build the deterministic deployment plan used by authorization."""
     provider_plan = operations.plan_deployment(mode)
     plan: Dict[str, Any] = {
         "operation": "provider.deploy",
@@ -78,13 +32,55 @@ def build_deployment_plan(mode: str, operations: Any) -> Dict[str, Any]:
 
 
 def deployment_plan_digest(mode: str, operations: Any) -> str:
-    """The digest of the deployment plan for *mode*.
-
-    Exposed so that the CLI can print the digest the operator needs to
-    put into the authorization request, and so that the request and the
-    apply agree on what "the plan" is.
-    """
+    """Return the authorization digest for a deployment plan."""
     return plan_digest(build_deployment_plan(mode, operations))
+
+
+def _handle_deployment_plan(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
+    mode = str(args.get("mode", "basic"))
+    plan = build_deployment_plan(mode, runtime.operations)
+    digest = plan_digest(plan)
+    return {
+        "checks": [
+            check(
+                "deployment.plan",
+                CheckResult.PASS,
+                f"plan for mode {mode} computed; nothing was changed",
+                plan_digest=digest,
+            )
+        ],
+        "summary": {"plan": plan, "plan_digest": digest, "applied": False},
+    }
+
+
+def _handle_deployment_apply(
+    _op: Any, args: Dict[str, Any], runtime: Any
+) -> Dict[str, Any]:
+    mode = str(args.get("mode", "basic"))
+    plan = build_deployment_plan(mode, runtime.operations)
+    digest = plan_digest(plan)
+    checks: List[Dict[str, Any]] = []
+    summary: Dict[str, Any] = {
+        "plan": plan,
+        "plan_digest": digest,
+        "applied": False,
+    }
+    try:
+        runtime.operations.apply_deployment(mode)
+        checks.append(
+            check(
+                "deployment.apply",
+                CheckResult.PASS,
+                f"compose project {plan.get('project_name', '')} started",
+                plan_digest=digest,
+            )
+        )
+        summary["applied"] = True
+    except Exception as exc:  # noqa: BLE001 - adapter boundary
+        checks.append(check("deployment.apply", CheckResult.FAIL, str(exc)))
+    return {"checks": checks, "summary": summary}
 
 
 def plan_deployment(
@@ -94,71 +90,15 @@ def plan_deployment(
     plan_only: bool = True,
     grant_id: Optional[str] = None,
 ) -> UseCaseResult:
-    """Plan or apply a provider deployment.
-
-    Args:
-        context: the use-case collaborators.
-        mode: the deployment profile.
-        plan_only: when true, compute the plan and change nothing.
-        grant_id: the authorization grant covering the apply.
-
-    Returns:
-        The result of the operation.
-    """
+    """Plan or apply a provider deployment via distinct operation types."""
     plan = build_deployment_plan(mode, context.operations)
     digest = plan_digest(plan)
     execution_mode = ExecutionMode.PLAN if plan_only else ExecutionMode.APPLY
-
-    def body(_op: Any) -> Dict[str, Any]:
-        if plan_only:
-            plan_checks = [
-                check(
-                    "deployment.plan",
-                    CheckResult.PASS,
-                    f"plan for mode {mode} computed; nothing was changed",
-                    plan_digest=digest,
-                )
-            ]
-            return {
-                "checks": plan_checks,
-                "summary": {"plan": plan, "plan_digest": digest, "applied": False},
-            }
-
-        checks: List[Dict[str, Any]] = []
-        summary: Dict[str, Any] = {
-            "plan": plan,
-            "plan_digest": digest,
-            "applied": False,
-        }
-
-        try:
-            context.operations.apply_deployment(mode)
-            checks.append(
-                check(
-                    "deployment.apply",
-                    CheckResult.PASS,
-                    f"compose project {plan.get('project_name', '')} started",
-                    plan_digest=digest,
-                )
-            )
-            summary["applied"] = True
-        except Exception as exc:  # noqa: BLE001 - adapter boundary
-            checks.append(
-                check("deployment.apply", CheckResult.FAIL, str(exc))
-            )
-        return {"checks": checks, "summary": summary}
-
     outcome = context.executor.run(
-        # REV-009-F001: the plan and the apply are distinct operation
-        # types, so the Executor can tell from the *trusted registry*
-        # whether the operation may run in this mode. The plan is
-        # pure; the apply is a write and needs a grant.
-        operation_type=(
-            DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION
-        ),
+        operation_type=DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION,
         mode=execution_mode,
         target=mode,
-        body=body,
+        implementation_args={"mode": mode},
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         plan=plan,
@@ -171,6 +111,18 @@ def plan_deployment(
         evidence_type="execution",
         subject=f"deployment {mode}",
     )
+    return _to_result(outcome)
+
+
+def deployment_implementations() -> Dict[str, Any]:
+    """Return separate pure-plan and side-effecting apply handlers."""
+    return {
+        "provider.deploy.plan.v1": _handle_deployment_plan,
+        "provider.deploy.apply.v1": _handle_deployment_apply,
+    }
+
+
+def _to_result(outcome: Any) -> UseCaseResult:
     return UseCaseResult(
         operation_id=outcome.context.operation_id,
         operation_type=outcome.context.operation_type,
@@ -188,5 +140,6 @@ __all__ = [
     "plan_deployment",
     "build_deployment_plan",
     "deployment_plan_digest",
+    "deployment_implementations",
     "DEPLOY_SCOPE",
 ]
