@@ -118,10 +118,13 @@ def load_key(
         st = path.stat()
     except OSError as exc:
         raise KeyringError(f"the key at {path} is unreadable: {exc}") from exc
-    if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+    # A dedicated service group may need read access when the key is
+    # provisioned by root and consumed by an unprivileged service account.
+    # Group write/execute and every world permission remain forbidden.
+    if st.st_mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
         raise KeyringError(
-            f"the key at {path} is group/world accessible; it must "
-            f"be mode 0600 (chmod 600 {path})"
+            f"the key at {path} has unsafe group/world permissions; "
+            f"use 0600 or root-owned 0640 with a dedicated service group"
         )
     if data_dir is not None:
         try:
