@@ -76,6 +76,24 @@ def key_fingerprint(key: bytes) -> str:
 
 
 
+
+def is_host_protected_file(path: Optional[Path]) -> bool:
+    """Whether a file is outside the service UID's write boundary."""
+    if path is None or not hasattr(os, "geteuid"):
+        return False
+    candidate = Path(path)
+    try:
+        st = candidate.stat()
+        if st.st_uid == os.geteuid() or os.access(candidate, os.W_OK):
+            return False
+        for directory in (candidate.parent, *candidate.parent.parents):
+            if os.access(directory, os.W_OK):
+                return False
+        return True
+    except OSError:
+        return False
+
+
 def _read_key_file(path: Path) -> tuple[os.stat_result, str]:
     """Read a key file through one stable descriptor, refusing final symlinks."""
     try:
@@ -263,6 +281,7 @@ __all__ = [
     "KEY_FILE_ENV",
     "KeyringError",
     "key_fingerprint",
+    "is_host_protected_file",
     "load_key",
     "load_keyring",
     "mac",
