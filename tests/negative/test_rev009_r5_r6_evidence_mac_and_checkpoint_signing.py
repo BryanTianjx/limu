@@ -581,3 +581,38 @@ def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
     mismatch, report = rotated.verify(tail_digest="2" * 64, sequence=2)
     assert mismatch is None
     assert report["anchor_mac_valid"] is True
+
+
+
+def test_rev010_f019_removed_retired_key_fails_closed(tmp_path, monkeypatch):
+    """Removing a compromised retired key revokes historical verification."""
+    old_key = b"x" * 32
+    new_key = b"y" * 32
+    keyring_path = tmp_path / "evidence-keyring.json"
+    evidence_dir = tmp_path / "evidence"
+    keyring_path.write_text(
+        json.dumps(_keyring_document(old_key)), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
+
+    original = EvidenceStore(evidence_dir)
+    record_path = original.write(
+        original.build(
+            operation_id="revoked-key-record",
+            evidence_type="environment",
+            subject="provider",
+            status=CheckResult.PASS,
+        )
+    )
+
+    # The old key is deliberately omitted from the new keyring.
+    keyring_path.write_text(
+        json.dumps(_keyring_document(new_key)), encoding="utf-8"
+    )
+    os.chmod(keyring_path, 0o600)
+    rotated = EvidenceStore(evidence_dir)
+    result = rotated.verify(record_path)
+    assert result["authenticity"] == "failed"
+    assert result["valid"] is False
+    assert "no retained evidence MAC key" in result["reason"]
