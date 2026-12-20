@@ -100,10 +100,15 @@ services:
       - pg_data:/home/hindsight/.pg0
       # LOCAL DEVIATION: keep the read-only Hermes credential mount so a nous
       # portal member can be re-authorized without rebuilding the container.
-      # The host credential path is supplied via HERMES_AUTH_JSON_HOST; the
-      # compose default is intentionally empty so the file works on any host
-      # without baking in a personal path (AUD-002-011 F18).
-      - ${HERMES_AUTH_JSON_HOST:-}:/home/hindsight/.hermes/auth.json:ro
+      # The host credential path is supplied via HERMES_AUTH_JSON_HOST.
+      #
+      # The mount is NOT in this base file: a bind mount with an empty
+      # source is invalid and fails `docker compose config` with "empty
+      # section between colons", which would break the base on any host
+      # that does not set the variable. It lives in
+      # hindsight.auth-mount.yaml instead, which deploy.sh includes only
+      # when the variable is set (AUD-002-011 F18: no personal path baked
+      # into the base).
       # The embedding model (intfloat/multilingual-e5-small) and the local
       # reranker (hindsight-ai/hs-rerank-1) live in the HF cache. Without a
       # volume they live in the container's writable layer, so every recreate

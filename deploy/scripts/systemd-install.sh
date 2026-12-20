@@ -34,6 +34,23 @@ COMPOSE_FILE="$COMPOSE_DIR/hindsight.yaml"
 ENV_FILE="$COMPOSE_DIR/.env"
 [[ -f "$COMPOSE_FILE" ]] || { echo "Missing compose file: $COMPOSE_FILE" >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Missing env file: $ENV_FILE (copy .env.example first)" >&2; exit 1; }
+
+# Same optional local deviation as deploy.sh: the read-only Hermes
+# credential mount is a separate override, included only when the path
+# is known. A unit that hardcoded the base file would silently drop the
+# mount, so the file list is baked in at install time.
+COMPOSE_FILES=("$COMPOSE_FILE")
+if [[ -n "${HERMES_AUTH_JSON_HOST:-}" ]]; then
+  CRED_OVERRIDE="$COMPOSE_DIR/hindsight.auth-mount.yaml"
+  [[ -f "$CRED_OVERRIDE" ]] || { echo "Missing credential override: $CRED_OVERRIDE" >&2; exit 1; }
+  COMPOSE_FILES+=("$CRED_OVERRIDE")
+elif [[ -n "${HERMES_AUTH_JSON_HOST+x}" ]]; then
+  echo "HERMES_AUTH_JSON_HOST is set but empty; refusing to install without a credential path." >&2
+  exit 1
+fi
+COMPOSE_ARGS=""
+for f in "${COMPOSE_FILES[@]}"; do COMPOSE_ARGS+=" -f $f"; done
+
 command -v docker >/dev/null 2>&1 || { echo "Docker not found" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker daemon unavailable" >&2; exit 1; }
 
@@ -52,8 +69,8 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=$COMPOSE_DIR
-ExecStart=$DOCKER_BIN compose --env-file $ENV_FILE -f $COMPOSE_FILE up -d
-ExecStop=$DOCKER_BIN compose --env-file $ENV_FILE -f $COMPOSE_FILE stop
+ExecStart=$DOCKER_BIN compose --env-file $ENV_FILE$COMPOSE_ARGS up -d
+ExecStop=$DOCKER_BIN compose --env-file $ENV_FILE$COMPOSE_ARGS stop
 TimeoutStartSec=300
 TimeoutStopSec=120
 
