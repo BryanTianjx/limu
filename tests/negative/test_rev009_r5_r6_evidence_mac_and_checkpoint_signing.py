@@ -183,6 +183,28 @@ def test_r5_over_permissive_key_is_refused(tmp_path):
         EvidenceStore(tmp_path / "evidence", mac_key_path=key)
 
 
+
+def test_r5_dedicated_group_read_key_is_allowed(tmp_path):
+    """A root-provisioned 0640 key may be read by its service group."""
+    key = _write_key(tmp_path / "keys" / "service.key")
+    os.chmod(key, 0o640)
+    store = EvidenceStore(tmp_path / "evidence", mac_key_path=key)
+    assert store.has_authenticity_key is True
+
+
+def test_r5_final_symlink_key_path_is_refused(tmp_path):
+    """The key loader must not follow a swapped final-component symlink."""
+    key = _write_key(tmp_path / "keys" / "real.key")
+    alias = tmp_path / "keys" / "alias.key"
+    try:
+        alias.symlink_to(key)
+    except OSError:
+        pytest.skip("symlink creation is unavailable on this platform")
+    with pytest.raises(KeyringError):
+        EvidenceStore(tmp_path / "evidence", mac_key_path=alias)
+
+
+
 def test_r5_key_path_given_but_unreadable_is_refused(tmp_path):
     """An explicit key path that yields no key is an error, not silent."""
     missing = tmp_path / "keys" / "nope.key"
