@@ -1,0 +1,20 @@
+# Optional override for the basic profile: bind-mount the host Hermes
+# credential into the hindsight container, read-only, so a nous portal
+# member can be re-authorized without rebuilding the container.
+#
+# Include it together with the base file only when the credential path
+# is known, e.g.:
+#
+#   docker compose -f hindsight.yaml -f hindsight.auth-mount.yaml up -d
+#
+# deploy/scripts/deploy.sh does this automatically when
+# HERMES_AUTH_JSON_HOST is set in the environment or the env file.
+#
+# The variable is REQUIRED (not defaulted) on purpose: an empty bind
+# source is invalid and would only fail later, at container creation,
+# with "empty section between colons". Failing here at config time is
+# the loud, early failure.
+services:
+  hindsight:
+    volumes:
+      - ${HERMES_AUTH_JSON_HOST:?HERMES_AUTH_JSON_HOST must be set to use this override}:/home/hindsight/.hermes/auth.json:ro

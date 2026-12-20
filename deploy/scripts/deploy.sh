@@ -63,6 +63,21 @@ REPORT_DIR="${HINDSIGHT_EVIDENCE_DIR:-$HOME/.hindsight/state}"
 }
 chmod 600 "$ENV_FILE"
 
+# Optional local deviation: bind-mount the host Hermes credential into the
+# hindsight container. It is a separate override because a bind mount with
+# an empty source is invalid and would make `compose config` fail on any
+# host that does not set the variable. Include it only when the path is
+# known; deploy.sh wires it up here so the base file stays valid everywhere.
+COMPOSE_FILES=("$COMPOSE_FILE")
+if [[ -n "${HERMES_AUTH_JSON_HOST:-}" ]]; then
+  CRED_OVERRIDE="$COMPOSE_DIR/hindsight.auth-mount.yaml"
+  [[ -f "$CRED_OVERRIDE" ]] || { echo "Missing credential override: $CRED_OVERRIDE" >&2; exit 1; }
+  COMPOSE_FILES+=("$CRED_OVERRIDE")
+elif [[ -n "${HERMES_AUTH_JSON_HOST+x}" ]]; then
+  echo "HERMES_AUTH_JSON_HOST is set but empty; refusing to deploy without a credential path." >&2
+  exit 1
+fi
+
 # ── 1. Preflight ────────────────────────────────────────────────────────
 echo "==> [1/10] Preflight"
 command -v docker >/dev/null 2>&1 || { echo "Docker is required." >&2; exit 1; }
@@ -73,7 +88,7 @@ echo "    ✓ docker and compose available"
 # ── 2. Configuration validation ─────────────────────────────────────────
 echo "==> [2/10] Configuration validation"
 cd "$COMPOSE_DIR"
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" config >/dev/null
+docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" config >/dev/null
 echo "    ✓ compose configuration valid"
 
 # ── 3/4. Image digest resolution and signature verification ─────────────
@@ -141,8 +156,8 @@ fi
 
 # ── 6. Deployment ───────────────────────────────────────────────────────
 echo "==> [6/10] Deployment"
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps
+docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" up -d
+docker compose --env-file "$ENV_FILE" -f "${COMPOSE_FILES[@]}" ps
 
 # ── 7. Migration check ──────────────────────────────────────────────────
 echo "==> [7/10] Database migration check"

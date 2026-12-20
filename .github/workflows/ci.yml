@@ -46,6 +46,25 @@ jobs:
             cp "$tmp/.env.example" "$tmp/.env"
             docker compose --env-file "$tmp/.env" -f "$tmp/hindsight.yaml" config --quiet
             echo "compose config OK: $mode"
+            if [[ "$mode" == "basic" ]]; then
+              # The optional credential mount is a separate override: it
+              # must validate with a path set, and fail loudly (not with
+              # an empty bind source) when the variable is missing.
+              : > "$tmp/auth.json"
+              HERMES_AUTH_JSON_HOST="$tmp/auth.json" \
+                docker compose --env-file "$tmp/.env" \
+                -f "$tmp/hindsight.yaml" -f "$tmp/hindsight.auth-mount.yaml" \
+                config --quiet
+              echo "compose config OK: $mode (credential override)"
+              if env -u HERMES_AUTH_JSON_HOST \
+                docker compose --env-file "$tmp/.env" \
+                -f "$tmp/hindsight.yaml" -f "$tmp/hindsight.auth-mount.yaml" \
+                config --quiet 2>/dev/null; then
+                echo "ERROR: credential override must require HERMES_AUTH_JSON_HOST" >&2
+                exit 1
+              fi
+              echo "compose config OK: $mode (override fails closed when unset)"
+            fi
             rm -rf "$tmp"
           done
       - name: Shell syntax
