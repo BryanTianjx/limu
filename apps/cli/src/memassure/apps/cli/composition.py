@@ -228,10 +228,6 @@ def build_context(
 
         return HindsightOperations(mode=mode)
 
-    runtime = ApplicationRuntime(
-        provider_factory=provider_factory,
-        operations_factory=operations_factory,
-    )
     from memassure.core.application.provider import provider_implementations
     from memassure.core.application.backup import backup_implementations
     from memassure.core.application.deployment import deployment_implementations
@@ -245,6 +241,14 @@ def build_context(
     implementations.update(doctor_implementations())
 
     authorization = build_authorization_service()
+    from memassure.core.execution.deployment_mode import resolve_deployment_mode
+
+    runtime = ApplicationRuntime(
+        provider_factory=provider_factory,
+        operations_factory=operations_factory,
+        authorization=authorization,
+        deployment_mode=resolve_deployment_mode().mode,
+    )
     evidence = build_evidence_store()
     events = build_event_store()
     executor = build_executor(
