@@ -49,7 +49,10 @@ from memassure.core.execution.guards import (
     GuardResult,
     build_default_pipeline,
 )
-from memassure.core.execution.deployment_mode import resolve_deployment_mode
+from memassure.core.execution.deployment_mode import (
+    DeploymentModeSource,
+    resolve_deployment_mode,
+)
 from memassure.core.execution.operations import default_operation_registry
 
 #: A use-case body: receives the operation context, returns a result dict.
@@ -181,6 +184,12 @@ class Executor:
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
         if self._deployment_mode is DeploymentMode.PRODUCTION:
+            if self._deployment.source is not DeploymentModeSource.TRUSTED_CONFIG:
+                raise ValueError(
+                    "production deployment requires a host-owned trusted "
+                    "deployment configuration; environment-only production "
+                    "mode is not a trust root (REV-010-F017)"
+                )
             if not bool(
                 getattr(self.evidence, "has_protected_authenticity_key", False)
             ):
