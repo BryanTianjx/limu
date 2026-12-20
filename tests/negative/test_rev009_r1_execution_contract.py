@@ -518,3 +518,23 @@ def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(
     )
 
     deployment_module._validate_production_trust_root(config, st)
+
+
+
+def test_rev010_f017_production_trust_root_rejects_symlink(tmp_path):
+    """A replaceable final-component symlink cannot be a production trust root."""
+    import pytest
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    target = tmp_path / "real-deployment.json"
+    target.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    link = tmp_path / "deployment.json"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("symlink creation is unavailable on this platform")
+
+    with pytest.raises(
+        deployment_module.DeploymentConfigError, match="must not be a symlink"
+    ):
+        deployment_module._read_trusted_config(link)
