@@ -1237,4 +1237,9 @@ def _worst(checks: List[Dict[str, Any]]) -> CheckResult:
     return max(results, key=lambda r: r.severity)
 
 
-__all__ = ["Executor", "ExecutionOutcome", "OperationBody"]
+__all__ = [
+    "Executor",
+    "ExecutionOutcome",
+    "OperationBody",
+    "OperationImplementationRegistry",
+]
