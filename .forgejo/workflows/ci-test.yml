@@ -1,0 +1,66 @@
+name: ci-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Full suite and entrypoint checks
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/test"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate ruff-check uv run ruff check .
+          gate ruff-format uv run ruff format --check .
+          gate pytest uv run pytest -q
+          gate compileall uv run python -m compileall -q core apps providers interfaces
+          gate cli-help uv run memassure --help
+          gate cli-version uv run memassure version --output json
+          gate compose-config bash ci/compose_config.sh
+          gate shell-syntax bash ci/shell_syntax.sh
+          summary
+
+  plugin-capability-guard:
+    name: plugin-capability-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Host plugin capability guard
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/plugin-guard"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate plugin-guard uv run pytest tests/architecture/test_plugin_capability_status.py -q
+          summary
