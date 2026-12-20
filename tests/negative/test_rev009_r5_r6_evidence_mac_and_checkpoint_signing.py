@@ -433,3 +433,35 @@ def test_rev010_f012_key_path_equal_to_data_directory_is_refused(tmp_path):
     data_dir.mkdir()
     with pytest.raises(KeyringError):
         load_key(key_path=data_dir, data_dir=data_dir)
+
+
+def test_rev010_f018_external_anchor_inside_log_directory_is_refused(tmp_path):
+    """The independent anchor must not share the log writer's directory."""
+    log_dir = tmp_path / "events"
+    log_dir.mkdir()
+    log = log_dir / "events.jsonl"
+    key = _write_key(tmp_path / "keys" / "anchor.key")
+    external = log_dir / "anchors" / "external.json"
+
+    with pytest.raises(Exception, match="inside the event log directory"):
+        EventCheckpoint(
+            log,
+            anchor_key_path=key,
+            external_anchor_path=external,
+        )
+
+
+def test_rev010_f018_external_anchor_outside_log_directory_is_allowed(tmp_path):
+    """A genuinely separate path remains supported."""
+    log_dir = tmp_path / "events"
+    log_dir.mkdir()
+    log = log_dir / "events.jsonl"
+    key = _write_key(tmp_path / "keys" / "anchor.key")
+    external = tmp_path / "external-anchor" / "anchor.json"
+
+    checkpoint = EventCheckpoint(
+        log,
+        anchor_key_path=key,
+        external_anchor_path=external,
+    )
+    assert checkpoint.external_anchor_path == external
