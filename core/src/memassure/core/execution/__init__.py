@@ -360,26 +360,6 @@ class Executor:
             + ", ".join(sorted(e.value for e in contract.permitted_side_effects))
             + "); refusing to run the body (REV-009-F001)"
         )
-        # F010: once a trusted implementation registry is installed, the
-        # caller must select only an operation type and structured data.
-        # A caller-supplied callable is rejected rather than trusted.
-        implementation_handler = None
-        if self._implementation_registry is not None:
-            if body is not None:
-                raise ValueError(
-                    "caller-supplied operation bodies are forbidden when the "
-                    "trusted implementation registry is enabled (REV-010-F010)"
-                )
-            implementation_id = self._operations.implementation_id(operation_type)
-            implementation_handler = self._implementation_registry.resolve(
-                implementation_id
-            )
-        elif body is None:
-            raise ValueError(
-                "an operation body is required until the trusted implementation "
-                "registry is enabled (REV-010-F010 migration)"
-            )
-
         context = OperationContext(
             operation_type=operation_type,
             mode=mode,
