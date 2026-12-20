@@ -129,6 +129,17 @@ A production deployment refuses to start unless evidence records and the
 event checkpoint are authenticated independently. Configure two distinct
 32-byte HMAC keys; do not reuse one key for both purposes:
 
+Provision the production trust root and key directory from an
+administrator session (replace the group with the dedicated service
+group used by the installation):
+
+```bash
+sudo install -d -o root -g memassure -m 0750 /etc/memassure
+printf '{"deployment_mode":"production"}\n' | sudo tee /etc/memassure/deployment.json >/dev/null
+sudo chown root:memassure /etc/memassure/deployment.json
+sudo chmod 0640 /etc/memassure/deployment.json
+```
+
 ```bash
 sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/evidence-mac.key'
 sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/event-anchor.key'
@@ -141,17 +152,6 @@ Set the following variables in the trusted service environment:
 ```bash
 MEMASSURE_EVIDENCE_MAC_KEY_FILE=/etc/memassure/evidence-mac.key
 MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
-```
-
-Provision the production trust root and key directory from an
-administrator session (replace the group with the dedicated service
-group used by the installation):
-
-```bash
-sudo install -d -o root -g memassure -m 0750 /etc/memassure
-printf '{"deployment_mode":"production"}\n' | sudo tee /etc/memassure/deployment.json >/dev/null
-sudo chown root:memassure /etc/memassure/deployment.json
-sudo chmod 0640 /etc/memassure/deployment.json
 ```
 
 The key files must be outside their respective evidence and event-log
