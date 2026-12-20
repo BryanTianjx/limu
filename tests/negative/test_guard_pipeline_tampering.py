@@ -182,7 +182,7 @@ def test_mutating_required_guards_cannot_bypass_execution() -> None:
     )
 
     # Untampered: the pipeline still enforces its canonical guards.
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -212,7 +212,7 @@ def test_mutating_guard_registry_cannot_bypass_execution() -> None:
 
     _expect_tampering_blocked(pipeline, lambda p: p._guards.clear(), "guard registry")
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -241,7 +241,7 @@ def test_mutating_guard_order_cannot_bypass_execution() -> None:
 
     _expect_tampering_blocked(pipeline, lambda p: p._order.clear(), "execution order")
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -386,7 +386,7 @@ def test_replacing_principal_guard_cannot_bypass_execution() -> None:
         "principal guard replacement",
     )
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -412,7 +412,7 @@ def test_replacing_isolation_guard_cannot_bypass_execution() -> None:
         "isolation guard replacement",
     )
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -438,7 +438,7 @@ def test_replacing_grant_guard_cannot_bypass_execution() -> None:
         "grant guard replacement",
     )
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -479,7 +479,7 @@ def test_reordering_guard_order_cannot_bypass_execution() -> None:
 
     _expect_tampering_blocked(pipeline, _reorder_guard_order, "guard order reordering")
 
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
     outcome = executor.run(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -628,9 +628,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
         )
         pipeline = build_default_pipeline(authorization=authorization)
         _expect_tampering_blocked(pipeline, tamper, name)
-        executor = Executor(
-            authorization=authorization, evidence=store, guards=pipeline
-        )
+        executor = _executor_with_provider(authorization, store, pipeline, provider)
         provider.write_calls = 0
         outcome = executor.run(
             operation_type=MEMORY_E2E,
@@ -654,9 +652,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
         )
         pipeline = build_default_pipeline(authorization=authorization)
         helper(pipeline, monkeypatch)
-        executor = Executor(
-            authorization=authorization, evidence=store, guards=pipeline
-        )
+        executor = _executor_with_provider(authorization, store, pipeline, provider)
         outcome = executor.run(
             operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
@@ -750,7 +746,7 @@ def test_the_integrity_refusal_is_recorded_as_evidence(monkeypatch) -> None:
     # Forge a result at the class level (the instance cannot be
     # rebound); the integrity check must refuse and record evidence.
     _inject_forged_result(pipeline, monkeypatch)
-    executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
+    executor = _executor_with_provider(authorization, store, pipeline, provider)
 
     outcome = executor.run(
         operation_type=MEMORY_E2E,
