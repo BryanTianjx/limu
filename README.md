@@ -144,6 +144,17 @@ MEMASSURE_EVIDENCE_MAC_KEY_FILE=/etc/memassure/evidence-mac.key
 MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
 ```
 
+Provision the production trust root and key directory from an
+administrator session (replace the group with the dedicated service
+group used by the installation):
+
+```bash
+sudo install -d -o root -g memassure -m 0750 /etc/memassure
+printf '{"deployment_mode":"production"}\n' | sudo tee /etc/memassure/deployment.json >/dev/null
+sudo chown root:memassure /etc/memassure/deployment.json
+sudo chmod 0640 /etc/memassure/deployment.json
+```
+
 The key files must be outside their respective evidence and event-log
 directories. In production, provision them under a host-owned directory
 that the service account can read but cannot modify (for example,
