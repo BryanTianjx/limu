@@ -12,18 +12,23 @@ permissions:
 jobs:
   integration-contract:
     name: integration-contract
-    runs-on: ubuntu-latest
+    runs-on: integration-latest
     steps:
-      
-
       - name: Checkout
-        uses: actions/checkout@v4
-
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/memassure-checkout
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
+          git -C /tmp/memassure-checkout fetch --depth 1 origin "${GITHUB_SHA}"
+          git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/memassure-checkout/. .
       - name: Ensure uv
         run: |
           set -euo pipefail
           if ! command -v uv >/dev/null 2>&1; then
-            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+            curl -LsSf https://astral.sh/uv/install.sh | sh
+            echo "$HOME/.local/bin" >> "${GITHUB_PATH:-$HOME/.profile}"
           fi
           uv --version
 
@@ -36,11 +41,15 @@ jobs:
     name: live-hindsight
     runs-on: integration-latest
     steps:
-      
-
       - name: Checkout
-        uses: actions/checkout@v4
-
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/memassure-checkout
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
+          git -C /tmp/memassure-checkout fetch --depth 1 origin "${GITHUB_SHA}"
+          git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/memassure-checkout/. .
       - name: Ensure uv
         run: |
           set -euo pipefail
