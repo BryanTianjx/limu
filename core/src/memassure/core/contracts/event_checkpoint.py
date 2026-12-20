@@ -62,11 +62,14 @@ from memassure.core.contracts.keyring import (
     KEY_FILE_ENV,
     KeyringError,
     key_fingerprint,
-    load_key,
+    load_keyring,
     mac,
     verify_mac,
 )
 from memassure.core.contracts.store import atomic_write_text
+
+#: The suffix of the checkpoint file.
+KEYRING_FILE_ENV = "MEMASSURE_ANCHOR_KEYRING_FILE"
 
 #: The suffix of the checkpoint file.
 CHECKPOINT_SUFFIX = ".checkpoint"
@@ -148,11 +151,12 @@ class EventCheckpoint:
         # directory (the data directory the log lives in).
         data_dir = self.log_path.parent
         try:
-            self._anchor_key = load_key(
+            self._anchor_key, self._anchor_keys = load_keyring(
                 key_path=anchor_key_path,
                 data_dir=data_dir,
-                env_name=KEY_ENV,
-                file_env_name=KEY_FILE_ENV,
+                keyring_file_env_name=KEYRING_FILE_ENV,
+                key_env_name=KEY_ENV,
+                key_file_env_name=KEY_FILE_ENV,
             )
         except KeyringError:
             raise
@@ -353,14 +357,13 @@ class EventCheckpoint:
                     "the event checkpoint has no anchor MAC although an "
                     "anchor key is configured; refusing (fail-closed)"
                 )
-            elif key_id != self._anchor_key_id:
+            elif key_id not in self._anchor_keys:
                 reasons.append(
-                    f"the checkpoint was signed with a different key "
-                    f"(anchor_key_id {key_id!r}, current "
-                    f"{self._anchor_key_id!r}); refusing"
+                    f"no retained checkpoint anchor key matches "
+                    f"anchor_key_id {key_id!r}; refusing"
                 )
             elif not verify_mac(
-                self._anchor_key,
+                self._anchor_keys[key_id],
                 _anchor_payload(self.log_path, recorded_sequence, recorded),
                 provided,
             ):
@@ -393,8 +396,10 @@ class EventCheckpoint:
                     )
                 if self._anchor_key is not None:
                     ext_provided = external.get("anchor_mac")
-                    if not ext_provided or not verify_mac(
-                        self._anchor_key,
+                    external_key_id = external.get("anchor_key_id")
+                    external_key = self._anchor_keys.get(external_key_id)
+                    if not ext_provided or external_key is None or not verify_mac(
+                        external_key,
                         _anchor_payload(
                             self.log_path,
                             external.get("sequence", -1),
