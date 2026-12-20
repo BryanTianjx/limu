@@ -33,12 +33,28 @@ from memassure.core.contracts.isolation import (
 )
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.execution.guards import (
     GuardPipeline,
     build_default_pipeline,
     REQUIRED_GUARDS,
 )
 from memassure.core.policy import ExecutionMode
+
+
+def _executor_with_provider(authorization, store, pipeline, provider):
+    def run_e2e(_context, _arguments, runtime):
+        return runtime.run_e2e()
+
+    return Executor(
+        authorization=authorization,
+        evidence=store,
+        guards=pipeline,
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": run_e2e,
+        }),
+        implementation_runtime=provider,
+    )
 
 
 def _approver_principal():
@@ -93,7 +109,7 @@ def _build_executor(
             tamper(pipeline, monkeypatch)
         else:
             tamper(pipeline)
-    return Executor(authorization=authorization, evidence=store, guards=pipeline)
+    return _executor_with_provider(authorization, store, pipeline, provider)
 
 
 class _FakeProvider:
@@ -171,7 +187,6 @@ def test_mutating_required_guards_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -202,7 +217,6 @@ def test_mutating_guard_registry_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -232,7 +246,6 @@ def test_mutating_guard_order_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -331,14 +344,11 @@ def test_provider_is_never_called_after_pipeline_tampering() -> None:
 
         # Untampered pipeline still refuses the unsafe operation
         # (not_verifiable isolation), so no write happens.
-        executor = Executor(
-            authorization=authorization, evidence=store, guards=pipeline
-        )
+        executor = _executor_with_provider(authorization, store, pipeline, provider)
         outcome = executor.run(
             operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
-            body=lambda _op: provider.run_e2e(),
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
@@ -381,7 +391,6 @@ def test_replacing_principal_guard_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -408,7 +417,6 @@ def test_replacing_isolation_guard_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -435,7 +443,6 @@ def test_replacing_grant_guard_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -477,7 +484,6 @@ def test_reordering_guard_order_cannot_bypass_execution() -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
     assert outcome.refused is True
@@ -534,7 +540,6 @@ def test_duplicate_guard_result_cannot_bypass_execution(
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
 
@@ -586,7 +591,6 @@ def test_forged_guard_result_cannot_bypass_execution(monkeypatch) -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
 
@@ -632,7 +636,6 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
             operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
-            body=lambda _op: provider.run_e2e(),
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
@@ -658,7 +661,6 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
             operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
-            body=lambda _op: provider.run_e2e(),
             grant_id="grant_x",
         )
         assert outcome.refused is True, f"not refused under {name} tampering"
@@ -727,7 +729,6 @@ def test_a_dropped_guard_result_is_refused(monkeypatch) -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
 
@@ -755,7 +756,6 @@ def test_the_integrity_refusal_is_recorded_as_evidence(monkeypatch) -> None:
         operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
-        body=lambda _op: provider.run_e2e(),
         grant_id="grant_x",
     )
 
@@ -942,7 +942,6 @@ def _run_granted(executor, provider, grant_id, operation_id, **overrides):
                 boundary=IsolationBoundary.DEDICATED_TEST_BANK,
             )
         },
-        body=lambda _op: provider.run_e2e(),
     )
     kwargs.update(overrides)
     return executor.run(**kwargs)
