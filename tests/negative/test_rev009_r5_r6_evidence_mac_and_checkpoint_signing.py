@@ -411,3 +411,25 @@ def test_r6_no_key_legacy_behaviour_preserved(tmp_path):
             }
         )
     assert "refusing" in str(excinfo.value).lower() or "checkpoint" in str(excinfo.value).lower()
+
+
+def test_rev010_f012_nested_key_inside_data_directory_is_refused(tmp_path):
+    """A nested key is still writable by the data-directory owner."""
+    from memassure.core.contracts.keyring import load_key
+
+    data_dir = tmp_path / "evidence"
+    nested_key = data_dir / "keys" / "mac.key"
+    _write_key(nested_key)
+
+    with pytest.raises(KeyringError, match="inside the data directory"):
+        load_key(key_path=nested_key, data_dir=data_dir)
+
+
+def test_rev010_f012_key_path_equal_to_data_directory_is_refused(tmp_path):
+    """A directory itself must never be accepted as the key file."""
+    from memassure.core.contracts.keyring import load_key
+
+    data_dir = tmp_path / "evidence"
+    data_dir.mkdir()
+    with pytest.raises(KeyringError):
+        load_key(key_path=data_dir, data_dir=data_dir)
