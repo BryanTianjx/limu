@@ -38,6 +38,7 @@ from memassure.core.contracts.isolation import (
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, ExecutionMode
 from memassure.core.execution.guards import build_default_pipeline
+from memassure.core.execution.implementations import OperationImplementationRegistry
 
 
 _OP_TYPE = "memory.e2e"
@@ -104,10 +105,21 @@ def _granted_executor(tmp_path, principal: PrincipalIdentity, *, grant: bool = T
             request.request_id, confirmation=authorization.confirmation_for(request)
         ).grant_id
     pipeline = build_default_pipeline(authorization=authorization)
+
+    def run_e2e(_context, _arguments, runtime):
+        return runtime.run_e2e()
+
     executor = Executor(
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
         guards=pipeline,
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": run_e2e,
+        }),
+        # The trusted runtime is a constructor argument (REV-010-F010).
+        # The placeholder is never reached: ``_run`` recomposes the
+        # Executor with the real provider before executing.
+        implementation_runtime=_Provider(),
     )
     return executor, grant_id, operation_id
 
@@ -154,6 +166,20 @@ class _Provider:
 
 
 def _run(executor, provider, grant_id, operation_id, principal):
+    # Recompose a test Executor with the provider runtime injected at
+    # construction time; never mutate the Executor's private runtime.
+    def run_e2e(_context, _arguments, runtime):
+        return runtime.run_e2e()
+
+    executor = Executor(
+        authorization=executor.authorization,
+        evidence=executor.evidence,
+        guards=executor.guards,
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": run_e2e,
+        }),
+        implementation_runtime=provider,
+    )
     return executor.run(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -172,7 +198,6 @@ def _run(executor, provider, grant_id, operation_id, principal):
                 boundary=IsolationBoundary.DEDICATED_TEST_BANK,
             )
         },
-        body=lambda _op: provider.run_e2e(),
     )
 
 

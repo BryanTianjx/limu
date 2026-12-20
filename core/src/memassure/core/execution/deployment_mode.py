@@ -183,11 +183,12 @@ def _read_trusted_config(path: Path) -> Optional[DeploymentMode]:
             f"the deployment configuration at {path} must not be a symlink"
         )
     try:
-        mode = path.stat().st_mode
+        st = path.stat()
     except OSError as exc:
         raise DeploymentConfigError(
             f"the deployment configuration at {path} cannot be inspected: {exc}"
         ) from exc
+    mode = st.st_mode
     if mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
         raise DeploymentConfigError(
             f"the deployment configuration at {path} has unsafe "

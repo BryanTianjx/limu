@@ -39,6 +39,7 @@ from memassure.core.authorization.identity import (
 from memassure.core.authorization.store import AuthorizationStore
 from memassure.core.evidence.store import EvidenceStore
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.domain.operation import ExecutionMode
 
 _OP_TYPE = "memory.e2e"
@@ -96,11 +97,30 @@ def _issued_grant(service: AuthorizationService, operation_id: str):
 
 
 def _executor(
-    service: AuthorizationService, store_path: Path, evidence_path: Path
+    service: AuthorizationService,
+    store_path: Path,
+    evidence_path: Path,
+    body: Any,
 ) -> Executor:
+    """Build an Executor whose trusted handler is *body*.
+
+    REV-010-F010: the executor dispatches to a handler registered by
+    the trusted composition root; the caller cannot pass a callable at
+    run time. The handler here is the test's own body, registered
+    under the ``memory.e2e`` implementation identity, so the claim
+    lifecycle under test is exercised through the real dispatch path.
+    """
+
+    def run_e2e(context: Any, _arguments: Any, _runtime: Any) -> Dict[str, Any]:
+        return body(context)
+
     return Executor(
         authorization=service,
         evidence=EvidenceStore(evidence_path),
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": run_e2e,
+        }),
+        implementation_runtime=body,
     )
 
 
@@ -189,12 +209,12 @@ def test_executor_body_sees_executing_before_the_side_effect(tmp_path: Path) -> 
     grant = _issued_grant(service, operation_id)
     seen: Dict[str, Any] = {}
 
-    executor = _executor(service, store_path, evidence_path)
+    body = _body_observing_executing(store_path, grant.grant_id, seen)
+    executor = _executor(service, store_path, evidence_path, body)
     outcome = executor.run(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.APPLY,
         target=_TARGET,
-        body=_body_observing_executing(store_path, grant.grant_id, seen),
         requested_by=_requester().principal_id,
         plan=_PLAN,
         scope=list(_SCOPE),
@@ -236,13 +256,12 @@ def test_crash_before_completion_leaves_executing_and_refuses_retry(
         # The side effect happens; the process dies before complete_claim.
         raise SystemExit("simulated process death after the side effect")
 
-    executor = _executor(service, store_path, evidence_path)
+    executor = _executor(service, store_path, evidence_path, crashing_body)
     with pytest.raises(SystemExit):
         executor.run(
             operation_type=_OP_TYPE,
             mode=ExecutionMode.APPLY,
             target=_TARGET,
-            body=crashing_body,
             requested_by=_requester().principal_id,
             plan=_PLAN,
             scope=list(_SCOPE),
@@ -266,7 +285,6 @@ def test_crash_before_completion_leaves_executing_and_refuses_retry(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.APPLY,
         target=_TARGET,
-        body=crashing_body,
         requested_by=_requester().principal_id,
         plan=_PLAN,
         scope=list(_SCOPE),
@@ -300,12 +318,11 @@ def test_body_exception_leaves_indeterminate_and_refuses_retry(
         calls["body"] += 1
         raise RuntimeError("the provider failed after the write")
 
-    executor = _executor(service, store_path, evidence_path)
+    executor = _executor(service, store_path, evidence_path, failing_body)
     outcome = executor.run(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.APPLY,
         target=_TARGET,
-        body=failing_body,
         requested_by=_requester().principal_id,
         plan=_PLAN,
         scope=list(_SCOPE),
@@ -328,7 +345,6 @@ def test_body_exception_leaves_indeterminate_and_refuses_retry(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.APPLY,
         target=_TARGET,
-        body=failing_body,
         requested_by=_requester().principal_id,
         plan=_PLAN,
         scope=list(_SCOPE),

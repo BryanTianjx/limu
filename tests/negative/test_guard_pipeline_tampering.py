@@ -92,6 +92,7 @@ def _expect_tampering_blocked(pipeline: GuardPipeline, tamper_fn, label: str) ->
 
 def _build_executor(
     store: EvidenceStore,
+    provider,
     tamper=None,
     monkeypatch=None,
 ) -> Executor:
@@ -99,6 +100,10 @@ def _build_executor(
 
     *tamper* is called with the pipeline (and *monkeypatch*, when
     given, for the class-level result injection).
+
+    *provider* is the trusted runtime the executor dispatches to. It
+    is the same object the test asserts on, so a bypass would be seen
+    by the test rather than hidden behind a fresh stub.
     """
     authorization = AuthorizationService(
         approver_resolver=lambda: _approver_principal(),
@@ -532,6 +537,7 @@ def test_duplicate_guard_result_cannot_bypass_execution(
 
     executor = _build_executor(
         EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        provider,
         tamper=tamper,
         monkeypatch=monkeypatch,
     )
@@ -583,6 +589,7 @@ def test_forged_guard_result_cannot_bypass_execution(monkeypatch) -> None:
 
     executor = _build_executor(
         EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        provider,
         tamper=tamper,
         monkeypatch=monkeypatch,
     )
@@ -717,6 +724,7 @@ def test_a_dropped_guard_result_is_refused(monkeypatch) -> None:
 
     executor = _build_executor(
         EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp())),
+        provider,
         tamper=tamper,
         monkeypatch=monkeypatch,
     )

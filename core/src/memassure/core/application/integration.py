@@ -257,7 +257,6 @@ def validate_agent_connection(
     endpoint: Optional[str] = None,
 ) -> UseCaseResult:
     """Check an agent host's wiring to the provider."""
-    provider = context.provider
     outcome = context.executor.run(
         operation_type=AGENT_VALIDATE_CONNECTION,
         mode=ExecutionMode.READ_ONLY,

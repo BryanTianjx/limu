@@ -38,7 +38,7 @@ import json
 import os
 import stat
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
 
 #: Environment variable holding the raw/base64/hex key.
 KEY_ENV = "MEMASSURE_ANCHOR_KEY"
@@ -53,23 +53,52 @@ class KeyringError(RuntimeError):
     """A key is configured but unusable (malformed, over-permissive, or co-located)."""
 
 
+def decode_key_text(raw: str, *, key_bytes: int, what: str) -> bytes:
+    """Decode a key from hex or base64.
+
+    A string of ``2 * key_bytes`` hex characters is *also* a valid base64
+    string, so base64 cannot be tried first: it would decode a perfectly
+    good hex key into ``key_bytes * 3 // 2`` bytes and the key would be
+    refused. Hex is therefore recognised first, and base64 is the
+    fallback for the keys that are not hex.
+
+    Raises:
+        ValueError: not valid base64/hex, or not exactly ``key_bytes``.
+    """
+    text = raw.strip()
+    key: Optional[bytes] = None
+    if len(text) == key_bytes * 2:
+        try:
+            key = bytes.fromhex(text)
+        except ValueError:
+            key = None
+    if key is None:
+        try:
+            key = base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError):
+            try:
+                key = bytes.fromhex(text)
+            except ValueError as exc:
+                raise ValueError(f"{what} must be base64 or hex") from exc
+    if len(key) != key_bytes:
+        raise ValueError(f"{what} must be {key_bytes} bytes, got {len(key)}")
+    return key
+
+
 def _decode_key(raw: str) -> bytes:
-    """Decode a 32-byte key from base64 or hex.
+    """Decode a 32-byte key from hex or base64.
+
+    The keyring format documented in the README stores keys as 64
+    hexadecimal characters (``openssl rand -hex 32``). See
+    :func:`decode_key_text` for why hex is tried first.
 
     Raises:
         KeyringError: not valid base64/hex, or not 32 bytes.
     """
-    text = raw.strip()
     try:
-        key = base64.b64decode(text, validate=True)
-    except (binascii.Error, ValueError):
-        try:
-            key = bytes.fromhex(text)
-        except ValueError as exc:
-            raise KeyringError("anchor key must be base64 or hex") from exc
-    if len(key) != KEY_BYTES:
-        raise KeyringError(f"anchor key must be {KEY_BYTES} bytes, got {len(key)}")
-    return key
+        return decode_key_text(raw, key_bytes=KEY_BYTES, what="anchor key")
+    except ValueError as exc:
+        raise KeyringError(str(exc)) from exc
 
 
 def key_fingerprint(key: bytes) -> str:
@@ -131,7 +160,7 @@ def load_key(
     *,
     key_path: Optional[Path] = None,
     data_dir: Optional[Path] = None,
-    environ: Optional[dict] = None,
+    environ: Optional[Mapping[str, str]] = None,
     env_name: str = KEY_ENV,
     file_env_name: str = KEY_FILE_ENV,
 ) -> Optional[bytes]:
@@ -207,7 +236,7 @@ def load_keyring(
     keyring_path: Optional[Path] = None,
     key_path: Optional[Path] = None,
     data_dir: Optional[Path] = None,
-    environ: Optional[dict] = None,
+    environ: Optional[Mapping[str, str]] = None,
     keyring_file_env_name: str,
     key_env_name: str,
     key_file_env_name: str,

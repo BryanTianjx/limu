@@ -13,7 +13,6 @@ from memassure.core.contracts.operation_types import (
     PROVIDER_BANKS_INSPECT,
     PROVIDER_DIAGNOSE,
     PROVIDER_INSPECT,
-    TEST_READ,
 )
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode

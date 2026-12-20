@@ -192,7 +192,29 @@ def _context(
         approver_resolver=lambda: _approver(),
         identity_resolver=lambda: principal,
     )
-    executor = Executor(authorization=authorization, evidence=store)
+
+    # REV-010-F010: the E2E handler comes from the trusted application
+    # composition and the provider arrives through the trusted runtime.
+    # The caller cannot supply either.
+    from memassure.core.application.integration import integration_implementations
+    from memassure.core.application.runtime import ApplicationRuntime
+    from memassure.core.contracts.isolation import DeploymentMode
+    from memassure.core.execution.implementations import OperationImplementationRegistry
+
+    runtime = ApplicationRuntime(
+        provider_factory=lambda: provider,
+        operations_factory=lambda: operations,
+        authorization=authorization,
+        deployment_mode=DeploymentMode.BASIC,
+    )
+    executor = Executor(
+        authorization=authorization,
+        evidence=store,
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": integration_implementations()["memory.e2e.v1"],
+        }),
+        implementation_runtime=runtime,
+    )
 
     principal = PrincipalIdentity(
         principal_id="client:cli",
