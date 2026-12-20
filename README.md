@@ -174,11 +174,26 @@ For rotation, use keyring files instead of the single-key variables:
 - `MEMASSURE_ANCHOR_KEYRING_FILE`
 
 Each JSON file has an `active_key_id` and a `keys` object mapping
-key fingerprints to 32-byte hex keys. Keep the new key active and retain
-old keys until every record/checkpoint signed with them has passed the
-retention and verification window. A new active key signs new records;
-retained keys verify historical records. Never reuse the evidence MAC
-key as the checkpoint anchor key.
+key fingerprints (the first 16 hex characters of SHA-256) to 32-byte
+hex keys. For example:
+
+```json
+{
+  "active_key_id": "0123456789abcdef",
+  "keys": {
+    "0123456789abcdef": "<64-hex-character-key>",
+    "fedcba9876543210": "<retired-64-hex-character-key>"
+  }
+}
+```
+
+The example identifiers are placeholders; each must match the fingerprint
+of its corresponding key. Keep the new key active and retain old keys
+until every record/checkpoint signed with them has passed the retention
+and verification window. A new active key signs new records; retained
+keys verify historical records. Removing a retired key revokes the
+ability to verify records signed by it. Never reuse the evidence MAC key
+as the checkpoint anchor key.
 
 ## Architecture
 
