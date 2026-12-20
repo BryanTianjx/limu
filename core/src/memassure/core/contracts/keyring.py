@@ -97,12 +97,15 @@ def is_host_protected_file(path: Optional[Path]) -> bool:
         return False
 
 
-def _read_key_file(path: Path) -> tuple[os.stat_result, str]:
+def _read_key_file(path: Path) -> tuple[os.stat_result, str, Path]:
     """Read a key file through one stable descriptor, refusing final symlinks."""
     try:
-        before = path.stat()
+        if path.is_symlink():
+            raise KeyringError(f"the key file at {path} must not be a symlink")
+        resolved_path = path.parent.resolve(strict=True) / path.name
+        before = resolved_path.stat()
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(str(path), flags)
+        descriptor = os.open(str(resolved_path), flags)
         try:
             opened = os.fstat(descriptor)
             if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
@@ -115,7 +118,7 @@ def _read_key_file(path: Path) -> tuple[os.stat_result, str]:
                 if not chunk:
                     break
                 chunks.append(chunk)
-            return opened, b"".join(chunks).decode("utf-8")
+            return opened, b"".join(chunks).decode("utf-8"), resolved_path
         finally:
             os.close(descriptor)
     except KeyringError:
@@ -164,7 +167,7 @@ def load_key(
         return _decode_key(raw)
 
     path = Path(path)
-    st, raw = _read_key_file(path)
+    st, raw, resolved_key = _read_key_file(path)
     # A dedicated service group may need read access when the key is
     # provisioned by root and consumed by an unprivileged service account.
     # Group write/execute and every world permission remain forbidden.
@@ -179,7 +182,6 @@ def load_key(
             # descendant, not only an immediate child. A key at
             # evidence/keys/mac.key is just as replaceable by the data
             # writer as evidence/mac.key (REV-010-F012).
-            resolved_key = path.resolve(strict=True)
             resolved_data = Path(data_dir).resolve(strict=False)
             if (
                 resolved_key == resolved_data
@@ -228,7 +230,7 @@ def load_keyring(
         return active, ({key_fingerprint(active): active} if active else {})
 
     path = Path(configured)
-    st, raw = _read_key_file(path)
+    st, raw, resolved_path = _read_key_file(path)
     if st.st_mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
         raise KeyringError(
             f"the keyring at {path} has unsafe group/world permissions; "
@@ -236,7 +238,6 @@ def load_keyring(
         )
     if data_dir is not None:
         try:
-            resolved_path = path.resolve(strict=True)
             resolved_data = Path(data_dir).resolve(strict=False)
             if resolved_path == resolved_data or resolved_data in resolved_path.parents:
                 raise KeyringError(
