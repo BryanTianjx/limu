@@ -61,6 +61,7 @@ from memassure.core.contracts.keyring import (
     KEY_ENV,
     KEY_FILE_ENV,
     KeyringError,
+    is_host_protected_file,
     key_fingerprint,
     load_keyring,
     mac,
@@ -167,6 +168,17 @@ class EventCheckpoint:
             )
         self._anchor_key_id = (
             key_fingerprint(self._anchor_key) if self._anchor_key else None
+        )
+
+    @property
+    def has_protected_anchor_key(self) -> bool:
+        """Whether the active anchor key file is outside the service UID's write boundary."""
+        source = (
+            os.environ.get(KEYRING_FILE_ENV)
+            or os.environ.get(KEY_FILE_ENV)
+        )
+        return self._anchor_key is not None and is_host_protected_file(
+            Path(source) if source else None
         )
 
     # ── reading ────────────────────────────────────────────────────────
