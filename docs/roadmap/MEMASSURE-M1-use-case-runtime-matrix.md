@@ -51,9 +51,15 @@ pytest: 9.0.3
 | 10 | `plan_deployment(plan)` | `provider.deploy.plan` | plan | **SUCCEEDED** | false | 1 | ✅ |
 | 11 | `plan_deployment(apply)` | `provider.deploy` | apply | FAILED | **true** | 1 | ✅ 正确拒绝（无 grant） |
 | 12 | `run_memory_e2e_test` | `memory.e2e` | isolated_test | FAILED | **true** | 1 | ✅ 正确拒绝 |
-| 13 | **`audit_workflow`** | `workflow.audit` | read_only | **FAILED** | **true** | 1 | ❌ **缺陷 M1-01** |
-| 14 | **`launch_workflow`** | `workflow.launch` | read_only | **FAILED** | **true** | 1 | ❌ **缺陷 M1-01** |
-| 15 | **`reliability_workflow`** | `workflow.reliability` | read_only | **FAILED** | **true** | 1 | ❌ **缺陷 M1-01** |
+| 13 | **`audit_workflow`** | `workflow.audit` | read_only | **FAILED** | **true** | 1 | ⚠️ M1-01 已修复；本实测因 `llama` 未运行（环境健康检查）而 FAIL，**非**授权/注册表拒绝；stack 就绪后需复跑 T-M1-01a |
+| 14 | **`launch_workflow`** | `workflow.launch` | read_only | **FAILED** | **true** | 1 | ⚠️ M1-01 已修复；同上，环境健康检查 FAIL |
+| 15 | **`reliability_workflow`** | `workflow.reliability` | read_only | **SUCCEEDED** | false | 1 | ✅ M1-01 已修复，本实测通过 |
+
+> 2026-12-20 复测（栈未就绪，llama 未运行）：`workflow audit`/`workflow launch` 输出
+> `fail: environment.provider.health` / `fail: environment.provider.containers`（1/2 服务健康），
+> 即越过注册表与 mode contract 后卡在**环境**检查，`workflow reliability` 返回
+> `SUCCEEDED`。上表 §1.2 的 mode-contract 拒绝是**修复前**证据，不再复现；本轮不把
+> 环境 FAIL 记作 M1-01 缺陷。T-M1-01a 须在 stack 就绪后重新执行。
 
 **实测拒绝原因（三个 workflow 完全相同）**：
 
