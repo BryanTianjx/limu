@@ -166,14 +166,13 @@ class EvidenceStore:
             EVIDENCE_MAC_KEYRING_FILE_ENV,
         )
 
-        try:
-            self._mac_key, self._mac_keys = load_keyring(
-                key_path=mac_key_path,
-                data_dir=self.directory,
-                keyring_file_env_name=EVIDENCE_MAC_KEYRING_FILE_ENV,
-                key_env_name=EVIDENCE_MAC_KEY_ENV,
-                key_file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
-            )
+        self._mac_key, self._mac_keys = load_keyring(
+            key_path=mac_key_path,
+            data_dir=self.directory,
+            keyring_file_env_name=EVIDENCE_MAC_KEYRING_FILE_ENV,
+            key_env_name=EVIDENCE_MAC_KEY_ENV,
+            key_file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
+        )
         configured_keyring = os.environ.get(EVIDENCE_MAC_KEYRING_FILE_ENV, "")
         configured_key_file = os.environ.get(EVIDENCE_MAC_KEY_FILE_ENV, "")
         self._mac_key_source_path = (
@@ -181,8 +180,6 @@ class EvidenceStore:
             if configured_keyring or configured_key_file
             else (Path(mac_key_path) if mac_key_path is not None else None)
         )
-        except KeyringError:
-            raise
         if mac_key_path is not None and self._mac_key is None:
             raise KeyringError(
                 f"an MAC key path was given ({mac_key_path}) but no key "
