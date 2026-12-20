@@ -520,7 +520,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     assert "authorization.claim(" in guards_source
     # The body runs only after the guards.
     assert executor_source.index("self.guards.run(guard_context)") < (
-        executor_source.index("result = body(context)")
+        executor_source.index("result = implementation_handler(")
     )
 
 
