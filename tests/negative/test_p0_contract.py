@@ -458,8 +458,23 @@ def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
     from memassure.core.application.integration import run_memory_e2e_test
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = _executor(AuthorizationService(), store)
-    context = UseCaseContext(executor=executor, provider=_FakeProvider())
+    authorization = AuthorizationService()
+    provider = _FakeProvider()
+    from memassure.core.contracts.isolation import DeploymentMode
+    from memassure.core.application.integration import integration_implementations
+
+    runtime = ApplicationRuntime(
+        provider_factory=lambda: provider,
+        authorization=authorization,
+        deployment_mode=DeploymentMode.BASIC,
+    )
+    executor = _executor(
+        authorization,
+        store,
+        runtime=runtime,
+        handlers={"memory.e2e.v1": integration_implementations()["memory.e2e.v1"]},
+    )
+    context = UseCaseContext(executor=executor, provider=provider)
 
     # The fake provider proves nothing, so the write is refused --
     # whatever the bank is called.
