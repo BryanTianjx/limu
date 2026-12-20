@@ -616,3 +616,26 @@ def test_rev010_f019_removed_retired_key_fails_closed(tmp_path, monkeypatch):
     assert result["authenticity"] == "failed"
     assert result["valid"] is False
     assert "no retained evidence MAC key" in result["reason"]
+
+
+
+def test_rev010_f017_key_file_must_be_outside_service_uid_write_boundary(
+    tmp_path, monkeypatch
+):
+    """A key file owned by the Agent UID is not a protected production key."""
+    from memassure.core.contracts import keyring as keyring_module
+
+    key = _write_key(tmp_path / "keys" / "service.key")
+    st = key.stat()
+    monkeypatch.setattr(
+        keyring_module.os, "geteuid", lambda: st.st_uid
+    )
+    monkeypatch.setattr(
+        keyring_module.os, "access", lambda *_args: False
+    )
+    assert keyring_module.is_host_protected_file(key) is False
+
+    monkeypatch.setattr(
+        keyring_module.os, "geteuid", lambda: st.st_uid + 1000
+    )
+    assert keyring_module.is_host_protected_file(key) is True
