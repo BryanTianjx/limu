@@ -537,3 +537,27 @@ def test_rev010_f017_production_trust_root_rejects_symlink(tmp_path):
         deployment_module.DeploymentConfigError, match="must not be a symlink"
     ):
         deployment_module._read_trusted_config(link)
+
+
+
+def test_rev010_f017_environment_cannot_establish_production_trust_root(
+    tmp_path, monkeypatch
+):
+    """An environment hint cannot substitute for a host-owned production root."""
+    import pytest
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    missing_config = tmp_path / "missing" / "deployment.json"
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config
+    )
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+
+    with pytest.raises(
+        ValueError, match="environment-only production mode is not a trust root"
+    ):
+        Executor(
+            authorization=_service(),
+            evidence=EvidenceStore(tmp_path / "evidence"),
+            events=None,
+        )
