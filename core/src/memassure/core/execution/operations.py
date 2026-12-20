@@ -36,6 +36,20 @@ from enum import Enum
 from typing import FrozenSet, Iterable
 
 from memassure.core.contracts.mode_contract import SideEffect
+from memassure.core.contracts.operation_types import (
+    AGENT_VALIDATE_CONNECTION,
+    BACKUP_VERIFY,
+    ENVIRONMENT_DOCTOR,
+    ENVIRONMENT_INSPECT,
+    PROVIDER_BANKS_INSPECT,
+    PROVIDER_DIAGNOSE,
+    PROVIDER_DEPLOY_PLAN,
+    PROVIDER_INSPECT,
+    TEST_READ,
+    WORKFLOW_AUDIT,
+    WORKFLOW_LAUNCH,
+    WORKFLOW_RELIABILITY,
+)
 
 
 class OperationKind(str, Enum):
@@ -72,16 +86,27 @@ class OperationSpec:
 
 
 #: Inspection/verification operations that do not change state.
+#:
+#: M1-01: the names come from
+#: :mod:`memassure.core.contracts.operation_types`, so the call sites
+#: and this registry cannot drift apart. The three workflow operation
+#: types are here because a workflow only aggregates the results of
+#: the use cases it calls and writes nothing of its own -- before
+#: M1-01 they were missing, so every workflow was treated as a write
+#: and refused by the mode contract.
 DEFAULT_READ_ONLY_OPERATIONS: FrozenSet[str] = frozenset(
     {
-        "provider.inspect",
-        "provider.diagnose",
-        "provider.banks.inspect",
-        "environment.inspect",
-        "environment.doctor",
-        "backup.verify",
-        "agent.validate_connection",
-        "test.read",
+        PROVIDER_INSPECT,
+        PROVIDER_DIAGNOSE,
+        PROVIDER_BANKS_INSPECT,
+        ENVIRONMENT_INSPECT,
+        ENVIRONMENT_DOCTOR,
+        BACKUP_VERIFY,
+        AGENT_VALIDATE_CONNECTION,
+        TEST_READ,
+        WORKFLOW_AUDIT,
+        WORKFLOW_LAUNCH,
+        WORKFLOW_RELIABILITY,
     }
 )
 
@@ -93,7 +118,7 @@ DEFAULT_READ_ONLY_OPERATIONS: FrozenSet[str] = frozenset(
 #: be treated as pure by accident.
 DEFAULT_PURE_OPERATIONS: FrozenSet[str] = frozenset(
     {
-        "provider.deploy.plan",
+        PROVIDER_DEPLOY_PLAN,
     }
 )
 

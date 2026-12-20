@@ -16,6 +16,7 @@ import sys
 from typing import Any, Dict, List
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.operation_types import ENVIRONMENT_DOCTOR
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
@@ -72,7 +73,7 @@ def doctor(context: UseCaseContext) -> UseCaseResult:
         return {"checks": checks, "summary": {}}
 
     outcome = context.executor.run(
-        operation_type="environment.doctor",
+        operation_type=ENVIRONMENT_DOCTOR,
         mode=ExecutionMode.READ_ONLY,
         target="local",
         body=body,

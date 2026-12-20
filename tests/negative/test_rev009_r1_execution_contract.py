@@ -32,6 +32,10 @@ from memassure.core.authorization.identity import (
     TrustLevel,
     VerificationContext,
 )
+from memassure.core.contracts.operation_types import (
+    PROVIDER_DEPLOY_PLAN,
+    PROVIDER_INSPECT,
+)
 from memassure.core.contracts.mode_contract import (
     ModeContract,
     ModeContractViolation,
@@ -138,7 +142,7 @@ def test_neg_exec_plan_001_pure_operation_still_runs(tmp_path):
     body = _WriteSpy()
 
     outcome = executor.run(
-        operation_type="provider.deploy.plan",
+        operation_type=PROVIDER_DEPLOY_PLAN,
         mode=ExecutionMode.PLAN,
         target="basic",
         body=body,
@@ -170,7 +174,7 @@ def test_neg_exec_plan_002_plan_reporting_a_mutation_is_refused(tmp_path):
         }
 
     outcome = executor.run(
-        operation_type="provider.deploy.plan",
+        operation_type=PROVIDER_DEPLOY_PLAN,
         mode=ExecutionMode.PLAN,
         target="production",
         body=lying_plan,
@@ -227,7 +231,7 @@ def test_neg_exec_readonly_001_a_read_operation_still_runs(tmp_path):
     body = _WriteSpy()
 
     outcome = executor.run(
-        operation_type="provider.inspect",
+        operation_type=PROVIDER_INSPECT,
         mode=ExecutionMode.READ_ONLY,
         target="bank",
         body=body,

@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from memassure.core.contracts.operation_types import MEMORY_E2E
 from memassure.core.authorization.store import (
     MIGRATED_GRANT_VERSION,
     STORE_SCHEMA_VERSION,
@@ -126,7 +127,7 @@ def test_stale_object_from_before_migration_cannot_overwrite(tmp_path: Path) -> 
         grant_id="grant_old",
         request_id="req_old",
         operation_id="op_old",
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         target_id="bank-old",
         allowed_scope=["memory.write"],
         plan_digest="digest-old",

@@ -22,6 +22,10 @@ from memassure.core.authorization.identity import (
     TrustLevel,
     VerificationContext,
 )
+from memassure.core.contracts.operation_types import (
+    PROVIDER_DEPLOY_PLAN,
+    PROVIDER_INSPECT,
+)
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
 from memassure.core.execution.guards import (
@@ -195,7 +199,7 @@ def test_read_only_inspection_operation_needs_no_grant(tmp_path):
     body = _CountingBody()
     executor = _executor(authorization, evidence)
     outcome = executor.run(
-        operation_type="provider.inspect",  # trusted read-only
+        operation_type=PROVIDER_INSPECT,  # trusted read-only
         mode=ExecutionMode.READ_ONLY,
         target="target",
         body=body,
@@ -218,7 +222,7 @@ def test_plan_needs_no_grant(tmp_path):
     body = _CountingBody()
     executor = _executor(authorization, evidence)
     outcome = executor.run(
-        operation_type="provider.deploy.plan",  # trusted pure operation
+        operation_type=PROVIDER_DEPLOY_PLAN,  # trusted pure operation
         mode=ExecutionMode.PLAN,
         target="target",
         body=body,

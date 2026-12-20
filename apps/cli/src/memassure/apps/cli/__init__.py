@@ -60,6 +60,7 @@ from memassure.core.application.provider import (
 )
 from memassure.core.application.report import build_report, render_markdown
 from memassure.core.contracts.isolation import DeploymentMode
+from memassure.core.contracts.operation_types import MEMORY_E2E, PROVIDER_DEPLOY
 from memassure.core.domain.exit_code import ExitCode
 from memassure.core.domain.operation import new_operation_id
 from memassure.core.evidence import RedactionLevel
@@ -635,14 +636,14 @@ def auth_request(
         except (OSError, json.JSONDecodeError) as exc:
             code = usage_error(f"could not read the plan file: {exc}")
             raise typer.Exit(code=int(code)) from exc
-    elif operation_type == "provider.deploy":
+    elif operation_type == PROVIDER_DEPLOY:
         # Build the same plan the apply would build, so the digest
         # matches without the operator having to copy anything.
         from memassure.core.application.deployment import build_deployment_plan
 
         context = _build_context(mode=target)
         plan = build_deployment_plan(target, context.operations)
-    elif operation_type == "memory.e2e":
+    elif operation_type == MEMORY_E2E:
         # The E2E run compares the grant's plan digest against the plan
         # of the run that claims it (ADR-025), so the request must
         # describe the same work: the same bank, host and stages.

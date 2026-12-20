@@ -31,6 +31,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from memassure.core.contracts.operation_types import MEMORY_E2E
 from memassure.core.application import UseCaseContext
 from memassure.core.application.integration import E2E_SCOPE
 from memassure.core.authorization.identity import (
@@ -215,7 +216,7 @@ def _context(
         operation_id = _operation_id()
         request = authorization.request(
             operation_id=operation_id,
-            operation_type="memory.e2e",
+            operation_type=MEMORY_E2E,
             target_id=provider_bank(provider),
             allowed_scope=list(E2E_SCOPE),
             plan=_plan_for(provider_bank(provider)),
