@@ -157,6 +157,12 @@ class _OperationsStub:
     def diagnose_status(self, status_code: int, body_text: str):
         return None
 
+    def list_backups(self):
+        return []
+
+    def verify_backups(self):
+        return []
+
     def create_backup(self, **kwargs):
         raise AssertionError("a read-only workflow must not create a backup")
 
