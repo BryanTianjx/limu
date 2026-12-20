@@ -36,7 +36,8 @@ from memassure.core.authorization import (
     resolve_local_principal,
 )
 from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
+from memassure.core.execution import Executor, OperationImplementationRegistry
+from memassure.core.application.runtime import ApplicationRuntime
 
 
 def build_authorization_service(
@@ -150,6 +151,8 @@ def build_executor(
     evidence: Optional[EvidenceStore] = None,
     events: Optional[Any] = None,
     provider_id: str = "",
+    implementation_registry: Optional[OperationImplementationRegistry] = None,
+    implementation_runtime: Optional[ApplicationRuntime] = None,
 ) -> Executor:
     """Build the executor that applies the policy and the authorization gate.
 
@@ -190,6 +193,8 @@ def build_executor(
         evidence=evidence or build_evidence_store(),
         events=events,
         guards=pipeline,
+        implementation_registry=implementation_registry,
+        implementation_runtime=implementation_runtime,
     )
 
 
@@ -210,29 +215,8 @@ def build_context(
     mode: str = "basic",
     requested_by: str = "local-operator",
 ) -> UseCaseContext:
-    """Wire the use-case collaborators.
-
-    The provider is built lazily, so a command that does not need it --
-    ``version``, ``operation list`` -- does not require the deployment to
-    exist.
-    """
+    """Wire use-case collaborators and trusted operation implementations."""
     register_hosts()
-
-    authorization = build_authorization_service()
-    evidence = build_evidence_store()
-    # The event store is injected on the default path: the audit trail
-    # must exist in every real run, not only when a caller asks for it.
-    events = build_event_store()
-    # The provider id is fixed by this composition root, so the
-    # isolation guard can check that an isolation proof was issued by
-    # the provider that will actually be written to
-    # (REV-006-P0-003).
-    executor = build_executor(
-        authorization=authorization,
-        evidence=evidence,
-        events=events,
-        provider_id="hindsight",
-    )
 
     def provider_factory() -> Any:
         from memassure.providers.hindsight.adapter import HindsightProvider
@@ -244,19 +228,34 @@ def build_context(
 
         return HindsightOperations(mode=mode)
 
-    # The principal is resolved from the environment, so it is the same
-    # for every entry point and cannot be chosen by a caller
-    # (MEMASSURE-AUD-002 F01). It is the *client* principal: identified,
-    # and never trusted to approve.
-    return UseCaseContext(
-        executor=executor,
+    runtime = ApplicationRuntime(
         provider_factory=provider_factory,
         operations_factory=operations_factory,
+    )
+    from memassure.core.application.provider import provider_implementations
+
+    authorization = build_authorization_service()
+    evidence = build_evidence_store()
+    events = build_event_store()
+    executor = build_executor(
+        authorization=authorization,
+        evidence=evidence,
+        events=events,
+        provider_id="hindsight",
+        implementation_registry=OperationImplementationRegistry(
+            provider_implementations()
+        ),
+        implementation_runtime=runtime,
+    )
+
+    return UseCaseContext(
+        executor=executor,
         requested_by=requested_by,
         principal=resolve_client_principal("cli"),
         identity_provider=TrustedIdentityProvider(
             requester_resolver=lambda: resolve_client_principal("cli")
         ),
+        runtime=runtime,
     )
 
 
