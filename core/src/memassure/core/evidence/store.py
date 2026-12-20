@@ -176,6 +176,11 @@ class EvidenceStore:
                 "could be loaded from it"
             )
 
+    @property
+    def has_authenticity_key(self) -> bool:
+        """Whether evidence records are authenticated with an HMAC key."""
+        return self._mac_key is not None
+
     # ── building ─────────────────────────────────────────────────────────
     def build(
         self,
