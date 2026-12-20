@@ -146,10 +146,19 @@ MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
 
 The key files must be outside their respective evidence and event-log
 directories. Protect them with host-level ownership and access controls,
-back them up securely, and document rotation/recovery procedures. The
-application currently requires the active key for verification; a
-historical-key rotation workflow is tracked separately and must be
-completed before claiming seamless key rotation.
+back them up securely, and document rotation/recovery procedures.
+
+For rotation, use keyring files instead of the single-key variables:
+
+- `MEMASSURE_EVIDENCE_MAC_KEYRING_FILE`
+- `MEMASSURE_ANCHOR_KEYRING_FILE`
+
+Each JSON file has an `active_key_id` and a `keys` object mapping
+key fingerprints to 32-byte hex keys. Keep the new key active and retain
+old keys until every record/checkpoint signed with them has passed the
+retention and verification window. A new active key signs new records;
+retained keys verify historical records. Never reuse the evidence MAC
+key as the checkpoint anchor key.
 
 ## Architecture
 
