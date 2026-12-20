@@ -105,7 +105,7 @@ def test_executor_rejects_plan_body_before_any_side_effect(tmp_path):
         side_effects.append("write happened")
         return {}
 
-    with pytest.raises(ValueError, match="caller-supplied operation bodies"):
+    with pytest.raises(TypeError, match="body"):
         executor.run(
             operation_type=PROVIDER_DEPLOY_PLAN,
             mode=ExecutionMode.PLAN,
@@ -136,3 +136,25 @@ def test_executor_dispatches_by_trusted_operation_implementation_id(tmp_path):
 
     assert outcome.refused is False, outcome.error
     assert outcome.result["summary"] == {"source": "trusted-registry"}
+
+
+def test_executor_run_has_no_caller_supplied_body_parameter():
+    import inspect
+    from memassure.core.execution import Executor
+
+    assert "body" not in inspect.signature(Executor.run).parameters
+    assert "OperationBody" not in vars(__import__("memassure.core.execution", fromlist=["*"]))
+
+
+def test_executor_without_trusted_registry_fails_closed(tmp_path):
+    executor = Executor(
+        authorization=_authorization_service(),
+        evidence=EvidenceStore(tmp_path / "evidence"),
+    )
+
+    with pytest.raises(LookupError, match="no trusted operation implementation registry"):
+        executor.run(
+            operation_type=PROVIDER_INSPECT,
+            mode=ExecutionMode.READ_ONLY,
+            target="provider",
+        )
