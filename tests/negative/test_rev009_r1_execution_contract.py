@@ -339,6 +339,7 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
     )
+    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
     executor = Executor(
         authorization=_service(),
         evidence=EvidenceStore(tmp_path / "evidence"),
