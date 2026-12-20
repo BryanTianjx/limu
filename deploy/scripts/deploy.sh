@@ -74,14 +74,31 @@ COMPOSE_FILES=("$COMPOSE_FILE")
 # exported process environment first, then the profile .env file.
 CREDENTIAL_PATH=""
 CREDENTIAL_CONFIGURED=0
-if [[ "${HERMES_AUTH_JSON_HOST+x}" ]]; then
+if [[ "\${HERMES_AUTH_JSON_HOST+x}" ]]; then
   CREDENTIAL_PATH="$HERMES_AUTH_JSON_HOST"
   CREDENTIAL_CONFIGURED=1
 else
   CREDENTIAL_LINE="$(grep -E '^[[:space:]]*(export[[:space:]]+)?HERMES_AUTH_JSON_HOST=' "$ENV_FILE" | tail -n 1 || true)"
   if [[ -n "$CREDENTIAL_LINE" ]]; then
-    CREDENTIAL_PATH="${CREDENTIAL_LINE#*=}"
-    CREDENTIAL_PATH="${CREDENTIAL_PATH%
+    CREDENTIAL_PATH="\${CREDENTIAL_LINE#*=}"
+    CREDENTIAL_PATH="$(printf '%s' "$CREDENTIAL_PATH" | tr -d '\r')"
+    if [[ "$CREDENTIAL_PATH" == \"*\" && "\${#CREDENTIAL_PATH}" -ge 2 ]]; then
+      CREDENTIAL_PATH="\${CREDENTIAL_PATH:1:\${#CREDENTIAL_PATH}-2}"
+    elif [[ "$CREDENTIAL_PATH" == \'*\' && "\${#CREDENTIAL_PATH}" -ge 2 ]]; then
+      CREDENTIAL_PATH="\${CREDENTIAL_PATH:1:\${#CREDENTIAL_PATH}-2}"
+    fi
+    CREDENTIAL_CONFIGURED=1
+  fi
+fi
+if [[ "$CREDENTIAL_CONFIGURED" == 1 ]]; then
+  [[ -n "$CREDENTIAL_PATH" ]] || {
+    echo "HERMES_AUTH_JSON_HOST is configured but empty; refusing to deploy." >&2
+    exit 1
+  }
+  CRED_OVERRIDE="$COMPOSE_DIR/hindsight.auth-mount.yaml"
+  [[ -f "$CRED_OVERRIDE" ]] || { echo "Missing credential override: $CRED_OVERRIDE" >&2; exit 1; }
+  COMPOSE_FILES+=("$CRED_OVERRIDE")
+fi
 
 # ── 1. Preflight ────────────────────────────────────────────────────────
 echo "==> [1/10] Preflight"
