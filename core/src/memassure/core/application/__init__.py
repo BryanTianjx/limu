@@ -140,6 +140,7 @@ class UseCaseContext:
         operations_factory: Optional[Any] = None,
         principal: Optional[Any] = None,
         identity_provider: Optional[Any] = None,
+        runtime: Optional[Any] = None,
     ) -> None:
         """Create the context.
 
@@ -163,6 +164,7 @@ class UseCaseContext:
         self._operations_factory = operations_factory
         self.principal = principal
         self._identity_provider = identity_provider
+        self._runtime = runtime
 
     def trusted_principal(self) -> Any:
         """Return the requester for the operation.
@@ -183,6 +185,8 @@ class UseCaseContext:
         Raises:
             RuntimeError: when no provider was configured.
         """
+        if self._runtime is not None:
+            return self._runtime.provider
         if self._provider is None:
             if self._provider_factory is not None:
                 self._provider = self._provider_factory()
@@ -200,6 +204,8 @@ class UseCaseContext:
             RuntimeError: when no operations implementation is
                 configured.
         """
+        if self._runtime is not None:
+            return self._runtime.operations
         if self._operations is None:
             if self._operations_factory is not None:
                 self._operations = self._operations_factory()
