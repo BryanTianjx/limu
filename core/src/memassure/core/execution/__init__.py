@@ -180,6 +180,25 @@ class Executor:
         # only when the default trust root does not exist.
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
+        if self._deployment_mode is DeploymentMode.PRODUCTION:
+            if not bool(getattr(self.evidence, "has_authenticity_key", False)):
+                raise ValueError(
+                    "production deployment requires an EvidenceStore with "
+                    "an evidence MAC key (REV-010-F016)"
+                )
+            if self.events is None:
+                raise ValueError(
+                    "production deployment requires an authenticated event "
+                    "store with a checkpoint anchor key (REV-010-F016)"
+                )
+            if not bool(
+                getattr(self.events, "has_authenticated_checkpoint", False)
+            ):
+                raise ValueError(
+                    "production deployment requires an event checkpoint "
+                    "anchor MAC key (REV-010-F016)"
+                )
+        self._deployment_mode = self._deployment.mode
         # REV-009-F004: the audit-trail requirement is a property of
         # the deployment, resolved once here rather than discovered at
         # run time. A production executor refuses a side-effecting
