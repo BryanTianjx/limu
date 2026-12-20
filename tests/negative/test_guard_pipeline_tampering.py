@@ -909,12 +909,14 @@ def _granted_executor(tmp_path, tamper=None, monkeypatch=None, suffix=""):
             tamper(pipeline, monkeypatch)
         else:
             tamper(pipeline)
-    executor = Executor(
-        authorization=authorization,
-        evidence=EvidenceStore(Path(tmp_path) / f"evidence{suffix}.jsonl"),
-        guards=pipeline,
+    provider = _FakeProvider()
+    executor = _executor_with_provider(
+        authorization,
+        EvidenceStore(Path(tmp_path) / f"evidence{suffix}.jsonl"),
+        pipeline,
+        provider,
     )
-    return executor, _FakeProvider(), grant.grant_id, operation_id
+    return executor, provider, grant.grant_id, operation_id
 
 
 def _run_granted(executor, provider, grant_id, operation_id, **overrides):
