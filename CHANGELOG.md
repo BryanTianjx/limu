@@ -120,6 +120,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A bearer token in free prose was not removed at the `off` redaction
   level.
 - The Compose file path was resolved one directory too high.
+- The base Compose file interpolated an empty credential-mount source
+  (`${VAR:-}:/path`), which made `docker compose config` fail with
+  "empty section between colons" on any host that did not set the
+  variable. The optional mount moved to an override that requires
+  the variable; `deploy.sh` and `systemd-install.sh` add it only
+  when the path is known and refuse an empty one.
 - The manifest root in the bank lifecycle module was resolved one
   directory too high, and the module could not be imported at all
   because `jsonschema` was not declared as a dependency.
@@ -146,6 +152,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Accepted.
 - The Host Plugin adapters are not implemented; the host seam and its
   registry are, and the concrete adapters live in the provider
-  distribution.
+  distribution. The *interface* is now defined
+  (`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`, Proposed);
+  the implementation is not started and depends on a shared composition
+  root in the core.
+- The three `memassure workflow <name>` commands could not run: their
+  operation types were not declared read-only in the trusted operation
+  registry, so the mode contract refused them. This also broke the
+  `memory-acceptance-report` and `memory-reliability-audit` skills,
+  whose first step is one of those commands. **Fixed** — the operation
+  types are now named constants in
+  `memassure.core.contracts.operation_types`, shared by the call site
+  and the registry. (M1-01)
+- `MEMASSURE_DEPLOYMENT_CONFIG` could redirect the deployment trust
+  root to another 0600 file, so a production deployment could be
+  downgraded to `basic` by anything that could set that process
+  environment variable. `basic` accepts unsigned isolation proofs and
+  does not require an audit trail for writes. **Fixed** — the variable
+  is now a fallback, consulted only when the default trust root does
+  not exist; when it does, the variable is ignored and the attempt is
+  recorded in the audit. (M1-08)
 - The compatibility matrix reports `declared` and `not_checked`. It does
   not yet report `tested`, because there is no version-matrix test suite.

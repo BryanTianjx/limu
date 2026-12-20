@@ -26,8 +26,17 @@ architecture diagrams are not read as claiming more than exists.
 
 | Capability | Status | What would make it delivered |
 |---|---|---|
-| `memassure-plugin-<host>` Host Plugin | **Planned** (ADR-014, AUD-002-F19) | an installable plugin package with a host manifest, permission model, lifecycle and a compatibility matrix |
+| `memassure-plugin-<host>` Host Plugin | **Planned** (ADR-014; interface defined in ADR-014-R1.2, still Proposed) | an installable plugin package with a host manifest, permission model, lifecycle and a compatibility matrix |
 | Full multi-provider matrix | planned | additional adapters + conformance tests |
+
+## Known defects (not yet fixed)
+
+None. The two defects found on 2026-12-20 were fixed the same day:
+
+| Defect | Status | Where |
+|---|---|---|
+| `workflow.audit` / `workflow.launch` / `workflow.reliability` were not declared READ in the trusted operation registry, so the three `memassure workflow <name>` commands could not run (exit 3) | **fixed** — the operation types are now named constants shared by the call site and the registry | `core/src/memassure/core/contracts/operation_types.py`, `core/src/memassure/core/execution/operations.py`; M1-01 |
+| `MEMASSURE_DEPLOYMENT_CONFIG` could redirect the deployment trust root to another 0600 file, downgrading a production deployment to `basic` | **fixed** — the variable is now a fallback, consulted only when the default trust root does not exist | `core/src/memassure/core/execution/deployment_mode.py`; M1-08 |
 
 ## Rules for docs and diagrams
 

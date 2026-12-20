@@ -52,7 +52,9 @@ rm -rf "$CLEAN" && mkdir -p "$CLEAN"
 cp -r deploy/compose/basic/. "$CLEAN"/
 cp /path/to/live/.env "$CLEAN"/.env
 
-# 改 project 名、容器名与端口，去掉操作员凭据挂载
+# 改 project 名、容器名与端口。操作员凭据挂载是可选本地偏离，只在
+# hindsight.auth-mount.yaml 里，基础文件不含；干净演练不应带操作员凭据，
+# 所以不复制也不使用覆盖文件。
 python3 - "$CLEAN/hindsight.yaml" <<'PYEOF'
 import sys
 from pathlib import Path
@@ -63,9 +65,9 @@ t = t.replace("container_name: hindsight-app",  "container_name: hindsight-rehea
 t = t.replace('"8080:8080"',  '"18080:8080"')
 t = t.replace('"8888:8888"',  '"18888:8888"')
 t = t.replace('"9999:9999"',  '"19999:9999"')
-t = t.replace("      - /home/<user>/.hermes/auth.json:/home/hindsight/.hermes/auth.json:ro\n", "")
 p.write_text(t, encoding="utf-8")
 PYEOF
+rm -f "$CLEAN/hindsight.auth-mount.yaml"
 
 cd "$CLEAN" && docker compose --env-file .env -f hindsight.yaml -p hindsight-rehearsal up -d
 ```
