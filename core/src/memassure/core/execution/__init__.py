@@ -184,10 +184,12 @@ class Executor:
         # the deployment, resolved once here rather than discovered at
         # run time. A production executor refuses a side-effecting
         # operation without an event store.
+        # Production auditability is a non-overridable deployment
+        # invariant. The constructor flag may strengthen BASIC mode, but
+        # must never disable the production requirement (REV-010-F011).
         self._require_audit_trail = (
             self._deployment_mode is DeploymentMode.PRODUCTION
-            if require_audit_trail is None
-            else bool(require_audit_trail)
+            or bool(require_audit_trail)
         )
         # F01: only the canonical pipeline built for this authorization
         # may execute. An injected pipeline with the same guard names
