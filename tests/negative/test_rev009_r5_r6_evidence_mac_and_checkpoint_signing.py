@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.event_checkpoint import EventCheckpoint
+from memassure.core.contracts.event_checkpoint import CheckpointError, EventCheckpoint
 from memassure.core.contracts.event_store import JsonlEventStore
 from memassure.core.contracts.keyring import KeyringError
 from memassure.core.evidence.mac import attach_mac, verify_mac
@@ -443,7 +443,7 @@ def test_rev010_f018_external_anchor_inside_log_directory_is_refused(tmp_path):
     key = _write_key(tmp_path / "keys" / "anchor.key")
     external = log_dir / "anchors" / "external.json"
 
-    with pytest.raises(Exception, match="inside the event log directory"):
+    with pytest.raises(CheckpointError, match="inside the event log directory"):
         EventCheckpoint(
             log,
             anchor_key_path=key,
