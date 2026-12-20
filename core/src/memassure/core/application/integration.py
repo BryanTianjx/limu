@@ -13,6 +13,7 @@ from memassure.core.application import UseCaseContext, UseCaseResult, check
 from memassure.core.contracts.operation_types import AGENT_VALIDATE_CONNECTION, MEMORY_E2E
 from memassure.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
+    DeploymentMode,
     ProductionApproval,
     decide_isolation,
     load_isolation_proof_key,
@@ -282,8 +283,14 @@ def run_memory_e2e_test(
     timeout: float = 120.0,
     grant_id: Optional[str] = None,
     operation_id: Optional[str] = None,
+    deployment_mode: DeploymentMode = DeploymentMode.BASIC,
 ) -> UseCaseResult:
-    """Run a controlled E2E probe after Executor guards validate authorization."""
+    """Run a controlled E2E probe after Executor guards validate authorization.
+
+    The legacy deployment_mode argument is retained for source compatibility;
+    it is deliberately ignored. The handler uses the deployment mode injected
+    by the trusted composition root, never this caller-provided value.
+    """
     provider = context.provider
     proof = (
         provider.isolation_proof(bank_id)
