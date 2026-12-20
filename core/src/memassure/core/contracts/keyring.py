@@ -134,7 +134,7 @@ def load_key(
             # evidence/keys/mac.key is just as replaceable by the data
             # writer as evidence/mac.key (REV-010-F012).
             resolved_key = path.resolve(strict=True)
-            resolved_data = Path(data_dir).resolve(strict=True)
+            resolved_data = Path(data_dir).resolve(strict=False)
             if (
                 resolved_key == resolved_data
                 or resolved_data in resolved_key.parents
