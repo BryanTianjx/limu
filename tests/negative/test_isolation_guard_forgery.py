@@ -45,6 +45,7 @@ from memassure.core.contracts.isolation import (
 )
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, ExecutionMode
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.execution.guards import build_default_pipeline
 
 _OP_TYPE = "memory.e2e"
@@ -56,6 +57,21 @@ _PLAN = {
     "probe": "isolation-forgery",
     "version": 1,
 }
+
+
+def _executor_with_provider(authorization, evidence, pipeline, provider):
+    def write(_context, _arguments, runtime):
+        return runtime.write()
+
+    return Executor(
+        authorization=authorization,
+        evidence=evidence,
+        guards=pipeline,
+        implementation_registry=OperationImplementationRegistry({
+            "memory.e2e.v1": write,
+        }),
+        implementation_runtime=provider,
+    )
 
 
 def _principal(principal_id: str, roles) -> PrincipalIdentity:
@@ -97,11 +113,8 @@ def _granted_executor(tmp_path, *, provider_id: str = "fake"):
     pipeline = build_default_pipeline(
         authorization=authorization, provider_id=provider_id
     )
-    executor = Executor(
-        authorization=authorization,
-        evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
-        guards=pipeline,
-    )
+    evidence = EvidenceStore(Path(tmp_path) / "evidence.jsonl")
+    executor = _executor_with_provider(authorization, evidence, pipeline, None)
     return executor, grant_id, operation_id
 
 
@@ -119,6 +132,7 @@ class _CountingProvider:
 
 
 def _run(executor, provider, grant_id, operation_id, metadata):
+    executor._implementation_runtime = provider
     return executor.run(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -129,7 +143,6 @@ def _run(executor, provider, grant_id, operation_id, metadata):
         operation_id=operation_id,
         principal=_requester(),
         metadata=metadata,
-        body=lambda _op: provider.write(),
     )
 
 
