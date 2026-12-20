@@ -174,6 +174,13 @@ class EvidenceStore:
                 key_env_name=EVIDENCE_MAC_KEY_ENV,
                 key_file_env_name=EVIDENCE_MAC_KEY_FILE_ENV,
             )
+        configured_keyring = os.environ.get(EVIDENCE_MAC_KEYRING_FILE_ENV, "")
+        configured_key_file = os.environ.get(EVIDENCE_MAC_KEY_FILE_ENV, "")
+        self._mac_key_source_path = (
+            Path(configured_keyring or configured_key_file)
+            if configured_keyring or configured_key_file
+            else (Path(mac_key_path) if mac_key_path is not None else None)
+        )
         except KeyringError:
             raise
         if mac_key_path is not None and self._mac_key is None:
@@ -190,17 +197,8 @@ class EvidenceStore:
     @property
     def has_protected_authenticity_key(self) -> bool:
         """Whether the active key file is outside the service UID's write boundary."""
-        from memassure.core.evidence.mac import (
-            EVIDENCE_MAC_KEY_FILE_ENV,
-            EVIDENCE_MAC_KEYRING_FILE_ENV,
-        )
-
-        source = (
-            os.environ.get(EVIDENCE_MAC_KEYRING_FILE_ENV)
-            or os.environ.get(EVIDENCE_MAC_KEY_FILE_ENV)
-        )
         return self.has_authenticity_key and is_host_protected_file(
-            Path(source) if source else None
+            self._mac_key_source_path
         )
 
     # ── building ─────────────────────────────────────────────────────────
