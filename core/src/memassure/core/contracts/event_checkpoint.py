@@ -68,7 +68,7 @@ from memassure.core.contracts.keyring import (
 )
 from memassure.core.contracts.store import atomic_write_text
 
-#: The suffix of the checkpoint file.
+#: Environment variable pointing at the active/retired anchor keyring.
 KEYRING_FILE_ENV = "MEMASSURE_ANCHOR_KEYRING_FILE"
 
 #: The suffix of the checkpoint file.
