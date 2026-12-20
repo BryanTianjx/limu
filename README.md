@@ -123,6 +123,34 @@ cannot aggregate into a pass. The exit code reflects it (code 2).
 
 ---
 
+## Production integrity requirements
+
+A production deployment refuses to start unless evidence records and the
+event checkpoint are authenticated independently. Configure two distinct
+32-byte HMAC keys; do not reuse one key for both purposes:
+
+```bash
+umask 077
+openssl rand -hex 32 > /etc/memassure/evidence-mac.key
+openssl rand -hex 32 > /etc/memassure/event-anchor.key
+chown root:memassure /etc/memassure/*.key
+chmod 0640 /etc/memassure/*.key
+```
+
+Set the following variables in the trusted service environment:
+
+```bash
+MEMASSURE_EVIDENCE_MAC_KEY_FILE=/etc/memassure/evidence-mac.key
+MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
+```
+
+The key files must be outside their respective evidence and event-log
+directories. Protect them with host-level ownership and access controls,
+back them up securely, and document rotation/recovery procedures. The
+application currently requires the active key for verification; a
+historical-key rotation workflow is tracked separately and must be
+completed before claiming seamless key rotation.
+
 ## Architecture
 
 ```
