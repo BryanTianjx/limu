@@ -1,0 +1,51 @@
+name: ci-package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-builds:
+    name: package-builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Clean builds and full-resolution install
+        run: |
+          set -uo pipefail
+          bash ci/package_build_check.sh
+
+  pep420-matrix:
+    name: pep420-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Independent installs and PEP 420 orders
+        run: |
+          set -uo pipefail
+          bash ci/package_install_matrix.sh

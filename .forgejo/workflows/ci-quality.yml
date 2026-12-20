@@ -1,0 +1,61 @@
+name: ci-quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  type-check:
+    name: type-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Type check and byte-compile
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/type-check"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate mypy uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports
+          gate compileall uv run python -m compileall -q core apps providers interfaces
+          summary
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+          fi
+          uv --version
+
+      - name: Coverage and core threshold
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/coverage"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate pytest-cov uv run --with pytest-cov pytest --cov=memassure --cov-report=term --cov-report=xml -q
+          gate coverage-threshold uv run --with pytest-cov coverage report --include="*/memassure/core/*" --fail-under=75
+          summary
