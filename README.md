@@ -130,11 +130,10 @@ event checkpoint are authenticated independently. Configure two distinct
 32-byte HMAC keys; do not reuse one key for both purposes:
 
 ```bash
-umask 077
-openssl rand -hex 32 > /etc/memassure/evidence-mac.key
-openssl rand -hex 32 > /etc/memassure/event-anchor.key
-chown root:memassure /etc/memassure/*.key
-chmod 0640 /etc/memassure/*.key
+sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/evidence-mac.key'
+sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/event-anchor.key'
+sudo chown root:memassure /etc/memassure/*.key
+sudo chmod 0640 /etc/memassure/*.key
 ```
 
 Set the following variables in the trusted service environment:
