@@ -23,7 +23,7 @@ authorization service, the policy and the evidence store.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from memassure.core.authorization import AuthorizationDenied
 from memassure.core.authorization.identity import PrincipalIdentity
@@ -55,9 +55,6 @@ from memassure.core.execution.deployment_mode import (
 )
 from memassure.core.execution.operations import default_operation_registry
 from memassure.core.execution.implementations import OperationImplementationRegistry
-
-#: A use-case body: receives the operation context, returns a result dict.
-OperationBody = Callable[[OperationContext], Dict[str, Any]]
 
 
 @dataclass
@@ -423,7 +420,6 @@ class Executor:
         operation_type: str,
         mode: ExecutionMode,
         target: str,
-        body: Optional[OperationBody] = None,
         implementation_args: Optional[Mapping[str, Any]] = None,
         requested_by: str = "unknown",
         plan: Optional[Any] = None,
@@ -443,7 +439,6 @@ class Executor:
             operation_type: what kind of operation this is.
             mode: the execution mode.
             target: what the operation acts on.
-            body: the callable that does the work.
             requested_by: the principal asking for it.
             plan: the plan this operation would execute; bound into the
                 authorization check.
@@ -466,32 +461,18 @@ class Executor:
             caller can render it as evidence and exit with the REFUSED
             code rather than crashing.
         """
-        # F010 migration: registered operations always dispatch through
-        # trusted handlers and reject caller-supplied callables. The temporary
-        # fallback is limited to operation IDs not yet migrated; it is removed
-        # together with OperationBody when all application modules are moved.
-        implementation_handler = None
-        if self._implementation_registry is not None:
-            implementation_id = self._operations.implementation_id(operation_type)
-            if implementation_id in self._implementation_registry.implementation_ids:
-                if body is not None:
-                    raise ValueError(
-                        "caller-supplied operation bodies are forbidden for "
-                        "registered implementations (REV-010-F010)"
-                    )
-                implementation_handler = self._implementation_registry.resolve(
-                    implementation_id
-                )
-            elif body is None:
-                raise LookupError(
-                    f"operation implementation {implementation_id!r} has not "
-                    "been migrated (REV-010-F010)"
-                )
-        elif body is None:
-            raise ValueError(
-                "an operation body is required until the trusted implementation "
-                "registry is enabled (REV-010-F010 migration)"
+        # F010: every operation resolves to an immutable implementation identity
+        # and a handler supplied by the trusted composition root. There is no
+        # caller-provided callable path and no unregistered-operation fallback.
+        if self._implementation_registry is None:
+            raise LookupError(
+                "no trusted operation implementation registry is configured "
+                "(REV-010-F010)"
             )
+        implementation_id = self._operations.implementation_id(operation_type)
+        implementation_handler = self._implementation_registry.resolve(
+            implementation_id
+        )
 
         context = OperationContext(
             operation_type=operation_type,
@@ -819,17 +800,11 @@ class Executor:
                     ],
                 )
         try:
-            if implementation_handler is not None:
-                result = implementation_handler(
-                    context,
-                    dict(implementation_args or {}),
-                    self._implementation_runtime,
-                ) or {}
-            else:
-                # Temporary compatibility path; removed after all application
-                # use cases and tests migrate to trusted implementation IDs.
-                assert body is not None
-                result = body(context) or {}
+            result = implementation_handler(
+                context,
+                dict(implementation_args or {}),
+                self._implementation_runtime,
+            ) or {}
         except AuthorizationDenied as exc:
             if claim_id:
                 if executing:
@@ -1285,6 +1260,5 @@ def _worst(checks: List[Dict[str, Any]]) -> CheckResult:
 __all__ = [
     "Executor",
     "ExecutionOutcome",
-    "OperationBody",
     "OperationImplementationRegistry",
 ]
