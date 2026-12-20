@@ -16,6 +16,9 @@ jobs:
     steps:
       
 
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Ensure uv
         run: |
           set -euo pipefail
@@ -34,6 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       
+
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Ensure uv
         run: |
