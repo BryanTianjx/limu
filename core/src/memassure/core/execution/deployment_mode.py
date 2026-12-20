@@ -21,8 +21,8 @@ required for a write.
 This module separates two things that were conflated:
 
 * **the trusted configuration root** -- a file whose permissions say
-  who may set the deployment level, defaulting to a 0600 file under the
-  user's config directory;
+  who may set the deployment level, defaulting to a host-owned file
+  under /etc/memassure that is not writable by the service UID;
 * **the process environment** -- a *hint*, used only when no trusted
   root exists, and never allowed to *lower* a level the trusted root
   established.
