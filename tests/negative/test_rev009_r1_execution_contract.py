@@ -478,3 +478,23 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
         deployment_module.DeploymentConfigError, match="directory .* is writable"
     ):
         deployment_module._validate_production_trust_root(config, st)
+
+
+
+def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(
+    tmp_path, monkeypatch
+):
+    """A distinct owner and non-writable path satisfy the trust-root boundary."""
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    st = config.stat()
+    monkeypatch.setattr(
+        deployment_module.os, "geteuid", lambda: st.st_uid + 1000
+    )
+    monkeypatch.setattr(
+        deployment_module.os, "access", lambda *_args: False
+    )
+
+    deployment_module._validate_production_trust_root(config, st)
