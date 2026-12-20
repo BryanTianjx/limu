@@ -151,14 +151,13 @@ class EventCheckpoint:
         # Load the anchor key once; refuse it if co-located with the log
         # directory (the data directory the log lives in).
         data_dir = self.log_path.parent
-        try:
-            self._anchor_key, self._anchor_keys = load_keyring(
-                key_path=anchor_key_path,
-                data_dir=data_dir,
-                keyring_file_env_name=KEYRING_FILE_ENV,
-                key_env_name=KEY_ENV,
-                key_file_env_name=KEY_FILE_ENV,
-            )
+        self._anchor_key, self._anchor_keys = load_keyring(
+            key_path=anchor_key_path,
+            data_dir=data_dir,
+            keyring_file_env_name=KEYRING_FILE_ENV,
+            key_env_name=KEY_ENV,
+            key_file_env_name=KEY_FILE_ENV,
+        )
         configured_keyring = os.environ.get(KEYRING_FILE_ENV, "")
         configured_key_file = os.environ.get(KEY_FILE_ENV, "")
         self._anchor_key_source_path = (
@@ -166,8 +165,6 @@ class EventCheckpoint:
             if configured_keyring or configured_key_file
             else (Path(anchor_key_path) if anchor_key_path is not None else None)
         )
-        except KeyringError:
-            raise
         if anchor_key_path is not None and self._anchor_key is None:
             raise KeyringError(
                 f"an anchor key path was given ({anchor_key_path}) but no "
