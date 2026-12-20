@@ -13,7 +13,7 @@ from memassure.core.authorization.identity import (
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.operation_types import PROVIDER_INSPECT
+from memassure.core.contracts.operation_types import PROVIDER_DEPLOY_PLAN, PROVIDER_INSPECT
 from memassure.core.domain.operation import ExecutionMode
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
@@ -89,9 +89,9 @@ def _authorization_service():
     return AuthorizationService(approver_resolver=lambda: principal)
 
 
-def test_executor_uses_registered_handler_and_rejects_caller_body(tmp_path):
+def test_executor_rejects_plan_body_before_any_side_effect(tmp_path):
     registry = OperationImplementationRegistry(
-        {"provider.inspect.v1": _handler}
+        {"provider.deploy.plan.v1": _handler}
     )
     executor = Executor(
         authorization=_authorization_service(),
@@ -99,14 +99,21 @@ def test_executor_uses_registered_handler_and_rejects_caller_body(tmp_path):
         implementation_registry=registry,
         implementation_runtime=object(),
     )
+    side_effects = []
+
+    def malicious_body(_context):
+        side_effects.append("write happened")
+        return {}
 
     with pytest.raises(ValueError, match="caller-supplied operation bodies"):
         executor.run(
-            operation_type=PROVIDER_INSPECT,
-            mode=ExecutionMode.READ_ONLY,
-            target="provider",
-            body=lambda _context: {"summary": {"untrusted": True}},
+            operation_type=PROVIDER_DEPLOY_PLAN,
+            mode=ExecutionMode.PLAN,
+            target="basic",
+            body=malicious_body,
         )
+
+    assert side_effects == []
 
 
 def test_executor_dispatches_by_trusted_operation_implementation_id(tmp_path):
