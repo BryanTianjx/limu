@@ -40,31 +40,19 @@ ENV_FILE="$COMPOSE_DIR/.env"
 # is known. A unit that hardcoded the base file would silently drop the
 # mount, so the file list is baked in at install time.
 COMPOSE_FILES=("$COMPOSE_FILE")
-# Resolve the optional credential path with Docker Compose's precedence:
-# process environment overrides the profile .env file.
-CREDENTIAL_PATH=""
+# Process environment wins; otherwise detect the optional mount variable
+# in the profile .env. Compose parses the actual dotenv value at runtime.
 CREDENTIAL_CONFIGURED=0
 if [[ "${HERMES_AUTH_JSON_HOST+x}" ]]; then
-  CREDENTIAL_PATH="$HERMES_AUTH_JSON_HOST"
-  CREDENTIAL_CONFIGURED=1
-else
-  CREDENTIAL_LINE="$(grep -E '^[[:space:]]*(export[[:space:]]+)?HERMES_AUTH_JSON_HOST=' "$ENV_FILE" | tail -n 1 || true)"
-  if [[ -n "$CREDENTIAL_LINE" ]]; then
-    CREDENTIAL_PATH="${CREDENTIAL_LINE#*=}"
-    CREDENTIAL_PATH="$(printf '%s' "$CREDENTIAL_PATH" | tr -d '\r')"
-    if [[ "$CREDENTIAL_PATH" == \"*\" && "${#CREDENTIAL_PATH}" -ge 2 ]]; then
-      CREDENTIAL_PATH="${CREDENTIAL_PATH:1:${#CREDENTIAL_PATH}-2}"
-    elif [[ "$CREDENTIAL_PATH" == \'*\' && "${#CREDENTIAL_PATH}" -ge 2 ]]; then
-      CREDENTIAL_PATH="${CREDENTIAL_PATH:1:${#CREDENTIAL_PATH}-2}"
-    fi
-    CREDENTIAL_CONFIGURED=1
-  fi
-fi
-if [[ "$CREDENTIAL_CONFIGURED" == 1 ]]; then
-  [[ -n "$CREDENTIAL_PATH" ]] || {
-    echo "HERMES_AUTH_JSON_HOST is configured but empty; refusing to install." >&2
+  [[ -n "$HERMES_AUTH_JSON_HOST" ]] || {
+    echo "HERMES_AUTH_JSON_HOST is set but empty; refusing to install." >&2
     exit 1
   }
+  CREDENTIAL_CONFIGURED=1
+elif grep -Eq '^[[:space:]]*(export[[:space:]]+)?HERMES_AUTH_JSON_HOST=' "$ENV_FILE"; then
+  CREDENTIAL_CONFIGURED=1
+fi
+if [[ "$CREDENTIAL_CONFIGURED" == 1 ]]; then
   CRED_OVERRIDE="$COMPOSE_DIR/hindsight.auth-mount.yaml"
   [[ -f "$CRED_OVERRIDE" ]] || { echo "Missing credential override: $CRED_OVERRIDE" >&2; exit 1; }
   COMPOSE_FILES+=("$CRED_OVERRIDE")
