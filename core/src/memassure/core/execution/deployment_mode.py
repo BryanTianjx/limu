@@ -41,6 +41,25 @@ The rules:
 4. The resolved level and its *source* are recorded, so the audit says
    where the level came from and a downgrade attempt is visible.
 
+M1-08 added a rule about a *second* environment variable. The first
+fix made the level come from a file, but it also let the environment
+say *where that file is*::
+
+    MEMASSURE_DEPLOYMENT_CONFIG=/somewhere/else/deployment.json
+
+and that variable **replaced** the trust root. A process that could set
+it pointed it at another 0600 file declaring ``basic``, and the
+resolved mode became ``basic`` even though the real trust root said
+``production``. The environment did not lower the level -- it swapped
+in a weaker claimant, which has the same effect.
+
+So the variable is now a **fallback**: it is consulted only when the
+default trust root does not exist, and then the source is recorded as
+``environment`` -- the audit shows that no trusted root was in force.
+When the default trust root *does* exist, the variable is ignored and
+the attempt is recorded in the detail. A fallback cannot replace a
+trust root that is already there.
+
 The mode is resolved **once**, at composition time, and passed into
 the Executor and the guard pipeline explicitly. A caller cannot change
 it later, and a caller cannot supply it as an argument to ``run()``.
@@ -53,7 +72,7 @@ import stat
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
 
 from memassure.core.contracts.isolation import DeploymentMode
 
@@ -64,6 +83,17 @@ from memassure.core.contracts.isolation import DeploymentMode
 DEPLOYMENT_MODE_ENV = "MEMASSURE_DEPLOYMENT_MODE"
 
 #: The environment variable that points at the trusted configuration root.
+#:
+#: M1-08: this variable may **not** replace the trust root. Before
+#: M1-08 it did, and that was a downgrade path: a process that could
+#: set this variable pointed it at another 0600 file declaring
+#: ``basic``, and the resolved mode became ``basic`` even though the
+#: real trust root declared ``production``. The environment did not
+#: lower the level -- it swapped in a weaker claimant.
+#:
+#: It is now a **fallback only**: it is consulted *only* when the
+#: default trust root does not exist. When the default exists, it is
+#: ignored and the attempt is recorded in the audit detail.
 DEPLOYMENT_CONFIG_ENV = "MEMASSURE_DEPLOYMENT_CONFIG"
 
 #: Where the trusted configuration root lives by default.
@@ -114,10 +144,25 @@ class ResolvedDeploymentMode:
         }
 
 
+def _environment_config_path(environ: Mapping[str, str]) -> Optional[Path]:
+    """The fallback trust root named by the environment, if any.
+
+    M1-08: this is a *fallback*, never a replacement. It is consulted
+    only when the default trust root does not exist; see
+    :func:`resolve_deployment_mode`.
+    """
+    override = str(environ.get(DEPLOYMENT_CONFIG_ENV, "")).strip()
+    return Path(override) if override else None
+
+
 def _config_path() -> Path:
-    """Where the trusted configuration root is."""
-    override = os.environ.get(DEPLOYMENT_CONFIG_ENV, "").strip()
-    return Path(override) if override else DEFAULT_DEPLOYMENT_CONFIG
+    """Where the trusted configuration root is by default.
+
+    M1-08: the environment no longer participates in choosing this
+    path. The default trust root is a fixed location; a deployment that
+    needs it elsewhere passes ``config_path`` explicitly.
+    """
+    return DEFAULT_DEPLOYMENT_CONFIG
 
 
 def _read_trusted_config(path: Path) -> Optional[DeploymentMode]:
@@ -191,16 +236,33 @@ def resolve_deployment_mode(
 
     The rules, in order:
 
-    1. A trusted configuration root decides, and the environment cannot
-       override it.
-    2. The environment is honoured only when there is no trusted root,
-       and only to *raise* the level above the restrictive default.
-    3. With neither, the level is ``basic``.
+    1. An explicitly supplied ``config_path`` is the trust root.
+    2. Otherwise the default trust root is
+       :data:`DEFAULT_DEPLOYMENT_CONFIG`. It decides, and the
+       environment cannot override it.
+    3. The environment variable
+       :data:`DEPLOYMENT_CONFIG_ENV` is a **fallback only**: it is
+       consulted *only* when the default trust root does not exist.
+       When the default exists, the variable is ignored and the
+       attempt is recorded in the audit detail.
+    4. With no trust root at all, the environment may still *raise*
+       the level above the restrictive default -- but never lower it.
+    5. With neither, the level is ``basic``.
+
+    M1-08: rule 3 is the fix for the trust-root redirection. Before
+    it, :data:`DEPLOYMENT_CONFIG_ENV` *replaced* the trust root, so a
+    process that could set it pointed it at another 0600 file
+    declaring ``basic`` and the resolved mode became ``basic`` even
+    though the real trust root declared ``production``. The
+    environment did not lower the level -- it swapped in a weaker
+    claimant. A fallback cannot do that: with the default trust root
+    present, the environment no longer names anything.
 
     Args:
         config_path: where the trusted configuration root is. Defaults
-            to :data:`DEFAULT_DEPLOYMENT_CONFIG`, overridable through
-            ``MEMASSURE_DEPLOYMENT_CONFIG``.
+            to :data:`DEFAULT_DEPLOYMENT_CONFIG`. An explicit path is
+            the way a deployment with a non-default location declares
+            its trust root -- the environment is not.
         environ: the environment to read. Defaults to ``os.environ``.
 
     Returns:
@@ -212,6 +274,7 @@ def resolve_deployment_mode(
             at a weaker level than it was configured for.
     """
     env = os.environ if environ is None else environ
+    explicit = config_path is not None
     path = config_path if config_path is not None else _config_path()
 
     trusted = _read_trusted_config(path)
@@ -227,11 +290,40 @@ def resolve_deployment_mode(
                 "(a trusted configuration cannot be lowered by the "
                 "environment, REV-009-F002)"
             )
+        # M1-08: an environment that points elsewhere is a redirection
+        # attempt. The trust root already decided, so the pointer is
+        # ignored -- and the attempt is visible in the audit.
+        redirected = _environment_config_path(env)
+        if not explicit and redirected is not None and redirected != path:
+            detail += (
+                f"; {DEPLOYMENT_CONFIG_ENV} pointed at {redirected} and was "
+                "ignored (the environment may not replace the trust root, "
+                "M1-08)"
+            )
         return ResolvedDeploymentMode(
             mode=trusted,
             source=DeploymentModeSource.TRUSTED_CONFIG,
             detail=detail,
         )
+
+    # No trust root at the default location. The environment may name a
+    # fallback, but it is a fallback: the source says so, so the audit
+    # shows that no trusted root was in force.
+    if not explicit:
+        fallback = _environment_config_path(env)
+        if fallback is not None:
+            fallback_mode = _read_trusted_config(fallback)
+            if fallback_mode is not None:
+                return ResolvedDeploymentMode(
+                    mode=fallback_mode,
+                    source=DeploymentModeSource.ENVIRONMENT,
+                    detail=(
+                        f"declared by {DEPLOYMENT_CONFIG_ENV} at {fallback}; "
+                        f"no trusted configuration was found at {path}, so the "
+                        "environment named a fallback (M1-08: a fallback is "
+                        "not a trust root)"
+                    ),
+                )
 
     env_hint = str(env.get(DEPLOYMENT_MODE_ENV, "")).strip().lower()
     if env_hint:
