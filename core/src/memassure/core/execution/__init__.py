@@ -54,6 +54,7 @@ from memassure.core.execution.deployment_mode import (
     resolve_deployment_mode,
 )
 from memassure.core.execution.operations import default_operation_registry
+from memassure.core.execution.implementations import OperationImplementationRegistry
 
 #: A use-case body: receives the operation context, returns a result dict.
 OperationBody = Callable[[OperationContext], Dict[str, Any]]
@@ -124,6 +125,7 @@ class Executor:
         events: Optional[EventStorePort] = None,
         guards: Optional[GuardPipeline] = None,
         require_audit_trail: Optional[bool] = None,
+        implementation_registry: Optional[OperationImplementationRegistry] = None,
     ) -> None:
         """Create the executor.
 
@@ -238,6 +240,17 @@ class Executor:
         # F02: the grant requirement comes from the trusted operation
         # registry and the mode, never from the injectable policy.
         self._operations = default_operation_registry()
+        if implementation_registry is not None and not isinstance(
+            implementation_registry, OperationImplementationRegistry
+        ):
+            raise TypeError(
+                "implementation_registry must be a trusted "
+                "OperationImplementationRegistry (REV-010-F010)"
+            )
+        # The registry snapshots its handler mapping at construction time.
+        # It is injected only by the trusted composition root; run() never
+        # accepts an implementation or a handler from the caller.
+        self._implementation_registry = implementation_registry
 
     def _trusted_pipeline(
         self, candidate: GuardPipeline, authorization
