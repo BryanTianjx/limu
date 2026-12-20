@@ -197,10 +197,7 @@ def _context(tmp_path) -> UseCaseContext:
         provider_factory=_FakeProvider,
         operations_factory=_OperationsStub,
         authorization=authorization,
-        deployment_mode=__import__(
-            "memassure.core.execution.deployment_mode",
-            fromlist=["DeploymentMode"],
-        ).DeploymentMode.BASIC,
+        deployment_mode=DeploymentMode.BASIC,
     )
     from memassure.core.application.provider import provider_implementations
     from memassure.core.application.backup import backup_implementations
