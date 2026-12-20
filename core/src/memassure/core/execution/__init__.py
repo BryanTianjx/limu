@@ -466,20 +466,27 @@ class Executor:
             caller can render it as evidence and exit with the REFUSED
             code rather than crashing.
         """
-        # F010: resolve executable code exclusively from the trusted registry.
-        # A caller-supplied body is never accepted once registry dispatch is
-        # enabled; only structured business arguments cross this boundary.
+        # F010 migration: registered operations always dispatch through
+        # trusted handlers and reject caller-supplied callables. The temporary
+        # fallback is limited to operation IDs not yet migrated; it is removed
+        # together with OperationBody when all application modules are moved.
         implementation_handler = None
         if self._implementation_registry is not None:
-            if body is not None:
-                raise ValueError(
-                    "caller-supplied operation bodies are forbidden when the "
-                    "trusted implementation registry is enabled (REV-010-F010)"
-                )
             implementation_id = self._operations.implementation_id(operation_type)
-            implementation_handler = self._implementation_registry.resolve(
-                implementation_id
-            )
+            if implementation_id in self._implementation_registry.implementation_ids:
+                if body is not None:
+                    raise ValueError(
+                        "caller-supplied operation bodies are forbidden for "
+                        "registered implementations (REV-010-F010)"
+                    )
+                implementation_handler = self._implementation_registry.resolve(
+                    implementation_id
+                )
+            elif body is None:
+                raise LookupError(
+                    f"operation implementation {implementation_id!r} has not "
+                    "been migrated (REV-010-F010)"
+                )
         elif body is None:
             raise ValueError(
                 "an operation body is required until the trusted implementation "
