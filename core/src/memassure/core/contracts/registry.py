@@ -14,6 +14,7 @@ The fallback for an unregistered host is the generic adapter in
 :mod:`memassure.core.application.hosts`, which reports
 ``NOT_CHECKED`` rather than pretending the host is healthy.
 """
+
 from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional

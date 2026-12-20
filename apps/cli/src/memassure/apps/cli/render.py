@@ -18,6 +18,7 @@ commands themselves return a
 :class:`~memassure.core.application.UseCaseResult` and call
 :func:`emit`.
 """
+
 from __future__ import annotations
 
 import json
@@ -103,11 +104,18 @@ def emit(
 
 def _render_text(payload: Dict[str, Any], out: Any) -> None:
     """Render the human-readable form."""
-    print(f"operation: {payload.get('operation_id', '')} "
-          f"[{payload.get('operation_type', '')}]", file=out)
+    print(
+        f"operation: {payload.get('operation_id', '')} "
+        f"[{payload.get('operation_type', '')}]",
+        file=out,
+    )
     print(f"status:    {payload.get('status', '')}", file=out)
-    print(f"result:    {payload.get('summary', {}).get('overall', '')}"
-          if payload.get("summary") else "", file=out)
+    print(
+        f"result:    {payload.get('summary', {}).get('overall', '')}"
+        if payload.get("summary")
+        else "",
+        file=out,
+    )
     checks = payload.get("checks", [])
     if checks:
         print("", file=out)
@@ -118,8 +126,11 @@ def _render_text(payload: Dict[str, Any], out: Any) -> None:
                 "FAIL": "✗",
                 "NOT_CHECKED": "?",
             }.get(item.get("result", ""), "-")
-            print(f"  {marker} {item.get('result', ''):12} {item.get('name', '')}"
-                  f" — {item.get('detail', '')}", file=out)
+            print(
+                f"  {marker} {item.get('result', ''):12} {item.get('name', '')}"
+                f" — {item.get('detail', '')}",
+                file=out,
+            )
     if payload.get("evidence_ids"):
         print("", file=out)
         print("evidence:", file=out)

@@ -53,9 +53,7 @@ HASH_FIELD = "record_hash"
 def _canonical(record: Dict[str, Any]) -> bytes:
     """Canonical bytes of the record, excluding MAC and hash fields."""
     payload = {
-        k: v
-        for k, v in record.items()
-        if k not in MAC_FIELDS and k != HASH_FIELD
+        k: v for k, v in record.items() if k not in MAC_FIELDS and k != HASH_FIELD
     }
     return json.dumps(
         payload, sort_keys=True, separators=(",", ":"), default=str
@@ -86,9 +84,7 @@ def attach_mac(
     return out
 
 
-def verify_mac(
-    record: Dict[str, Any], key: bytes
-) -> Tuple[bool, str]:
+def verify_mac(record: Dict[str, Any], key: bytes) -> Tuple[bool, str]:
     """Check *record*'s MAC under *key*.
 
     Returns:

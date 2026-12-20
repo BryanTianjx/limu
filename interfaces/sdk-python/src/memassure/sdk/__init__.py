@@ -155,6 +155,7 @@ class MemAssure:
         # only when the default trust root does not exist.
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
+
         def default_provider_factory() -> Any:
             try:
                 from memassure.providers.hindsight.adapter import (
@@ -198,7 +199,9 @@ class MemAssure:
             deployment_mode=self._deployment_mode,
         )
 
-        from memassure.core.application.implementations import application_implementations
+        from memassure.core.application.implementations import (
+            application_implementations,
+        )
 
         implementations = application_implementations()
 
@@ -211,9 +214,7 @@ class MemAssure:
                 provider_id="hindsight",
                 deployment_mode=self._deployment_mode,
             ),
-            implementation_registry=OperationImplementationRegistry(
-                implementations
-            ),
+            implementation_registry=OperationImplementationRegistry(implementations),
             implementation_runtime=runtime,
         )
 

@@ -16,6 +16,7 @@ Two entry points:
 Both return the upstream data structures unchanged. The translation into
 the core's four-value vocabulary happens in the adapter, not here.
 """
+
 from __future__ import annotations
 
 from typing import List, Optional

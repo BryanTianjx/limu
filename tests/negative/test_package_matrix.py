@@ -21,6 +21,7 @@ These tests assert:
   distributions (PEP 420 implicit namespace packages); installing one
   distribution does not break another's sub-package.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -46,7 +47,11 @@ PACKAGES = [
 SMOKE = [
     ("memassure-core", "memassure.core.domain.check", "CheckResult"),
     ("memassure-cli", "memassure.apps.cli", "main"),
-    ("memassure-provider-hindsight", "memassure.providers.hindsight.adapter", "HindsightProvider"),
+    (
+        "memassure-provider-hindsight",
+        "memassure.providers.hindsight.adapter",
+        "HindsightProvider",
+    ),
     ("memassure", "memassure.sdk", "MemAssure"),
     ("memassure-mcp", "memassure.mcp", "MemAssureMCPServer"),
 ]
@@ -61,6 +66,7 @@ def _run(cmd: list, **kw) -> subprocess.CompletedProcess:
 
 
 # ── NEG-PKG-001 ─────────────────────────────────────────────────────────
+
 
 def test_neg_pkg_001_each_distribution_builds_and_installs_isolated() -> None:
     """NEG-PKG-001: every distribution builds a wheel and installs alone.
@@ -113,9 +119,13 @@ def test_neg_pkg_001_each_distribution_builds_and_installs_isolated() -> None:
             # venv. --find-links lets the sibling wheels resolve.
             result = _run(
                 [
-                    "uv", "pip", "install",
-                    "--python", str(venv / "bin" / "python"),
-                    "--find-links", str(wheels_dir),
+                    "uv",
+                    "pip",
+                    "install",
+                    "--python",
+                    str(venv / "bin" / "python"),
+                    "--find-links",
+                    str(wheels_dir),
                     str(wheels[0]),
                 ],
                 timeout=600,
@@ -137,13 +147,14 @@ def test_neg_pkg_001_each_distribution_imports_from_its_own_venv() -> None:
         wheels_dir = root / "wheels"
         wheels_dir.mkdir()
 
-        for (dist, subdir), (_d, module, symbol) in zip(
-            PACKAGES, SMOKE, strict=True
-        ):
+        for (dist, subdir), (_d, module, symbol) in zip(PACKAGES, SMOKE, strict=True):
             result = _run(
                 [
-                    "uv", "build", str(REPO_ROOT / subdir),
-                    "--out-dir", str(wheels_dir),
+                    "uv",
+                    "build",
+                    str(REPO_ROOT / subdir),
+                    "--out-dir",
+                    str(wheels_dir),
                 ],
                 timeout=300,
             )
@@ -165,9 +176,13 @@ def test_neg_pkg_001_each_distribution_imports_from_its_own_venv() -> None:
 
             result = _run(
                 [
-                    "uv", "pip", "install",
-                    "--python", str(venv / "bin" / "python"),
-                    "--find-links", str(wheels_dir),
+                    "uv",
+                    "pip",
+                    "install",
+                    "--python",
+                    str(venv / "bin" / "python"),
+                    "--find-links",
+                    str(wheels_dir),
                     str(wheels[0]),
                 ],
                 timeout=600,
@@ -180,15 +195,14 @@ def test_neg_pkg_001_each_distribution_imports_from_its_own_venv() -> None:
             # what was installed into it is importable.
             result = _run(
                 [
-                    str(venv / "bin" / "python"), "-c",
-                    f"import {module}; "
-                    f"assert hasattr({module}, {symbol!r})",
+                    str(venv / "bin" / "python"),
+                    "-c",
+                    f"import {module}; assert hasattr({module}, {symbol!r})",
                 ],
                 timeout=120,
             )
             assert result.returncode == 0, (
-                f"{dist} does not import on its own: "
-                f"{module}.{symbol}\n{result.stderr}"
+                f"{dist} does not import on its own: {module}.{symbol}\n{result.stderr}"
             )
 
 
@@ -197,12 +211,11 @@ def test_neg_pkg_001_public_modules_import_in_workspace() -> None:
     current uv environment (the workspace install)."""
     for dist, module, symbol in SMOKE:
         mod = importlib.import_module(module)
-        assert hasattr(mod, symbol), (
-            f"{dist}: {module} has no {symbol}"
-        )
+        assert hasattr(mod, symbol), f"{dist}: {module} has no {symbol}"
 
 
 # ── NEG-PKG-002 ─────────────────────────────────────────────────────────
+
 
 def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     """NEG-PKG-002: a missing optional provider fails clearly.
@@ -225,24 +238,33 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # the package. There is no test-friendly way to uninstall a package
     # mid-process, so we assert the contract at the source level:
     # every runtime import of the provider adapter is guarded.
-    sdk_src = (REPO_ROOT / "interfaces/sdk-python/src/memassure/sdk/__init__.py").read_text()
+    sdk_src = (
+        REPO_ROOT / "interfaces/sdk-python/src/memassure/sdk/__init__.py"
+    ).read_text()
     assert "ImportError" in sdk_src or "importlib" in sdk_src, (
         "the SDK must guard its provider import so a missing provider "
         "fails clearly rather than leaking a raw ImportError"
     )
 
-    mcp_src = (REPO_ROOT / "interfaces/mcp-server/src/memassure/mcp/__init__.py").read_text()
+    mcp_src = (
+        REPO_ROOT / "interfaces/mcp-server/src/memassure/mcp/__init__.py"
+    ).read_text()
     # The MCP server does not import the provider directly; it delegates
     # to the SDK's MemAssure client, which guards the provider import.
     # The guard contract is therefore satisfied transitively through the
     # SDK. Assert that the MCP server constructs a MemAssure client.
-    assert "MemAssure(" in mcp_src or "memassure.sdk" in mcp_src or "from memassure.sdk" in mcp_src, (
+    assert (
+        "MemAssure(" in mcp_src
+        or "memassure.sdk" in mcp_src
+        or "from memassure.sdk" in mcp_src
+    ), (
         "the MCP server must delegate provider construction to the SDK, "
         "which guards missing-provider failures clearly"
     )
 
 
 # ── NEG-PKG-003 ─────────────────────────────────────────────────────────
+
 
 def test_neg_pkg_003_pep420_namespace_is_shared_across_distributions() -> None:
     """NEG-PKG-003: the memassure namespace is an implicit namespace
@@ -280,6 +302,4 @@ def test_no_distribution_ships_memassure_init() -> None:
     """The namespace root must not be a regular package."""
     for _, subdir in PACKAGES:
         init = REPO_ROOT / subdir / "src" / "memassure" / "__init__.py"
-        assert not init.exists(), (
-            f"{subdir} must not ship memassure/__init__.py"
-        )
+        assert not init.exists(), f"{subdir} must not ship memassure/__init__.py"

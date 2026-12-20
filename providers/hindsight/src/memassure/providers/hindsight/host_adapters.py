@@ -9,6 +9,7 @@ Each adapter answers three questions:
 Everything is filesystem-local and reversible; nothing here mutates state
 without an explicit call.
 """
+
 from __future__ import annotations
 
 import json
@@ -26,13 +27,17 @@ class ConfigTarget:
     """One configuration file a client reads."""
 
     path: Path
-    kind: str = "json"          # json | toml
+    kind: str = "json"  # json | toml
     exists: bool = False
     writable: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"path": str(self.path), "kind": self.kind, "exists": self.exists,
-                "writable": self.writable}
+        return {
+            "path": str(self.path),
+            "kind": self.kind,
+            "exists": self.exists,
+            "writable": self.writable,
+        }
 
 
 @dataclass
@@ -93,8 +98,11 @@ class HermesAdapter(ClientAdapter):
         profiles_root = HOME / ".hermes" / "profiles"
         if not profiles_root.is_dir():
             return []
-        return sorted(p.name for p in profiles_root.iterdir()
-                      if p.is_dir() and (p / "hindsight" / "config.json").is_file())
+        return sorted(
+            p.name
+            for p in profiles_root.iterdir()
+            if p.is_dir() and (p / "hindsight" / "config.json").is_file()
+        )
 
     def targets(self) -> List[ConfigTarget]:
         found = [self._target(self.config_path())]
@@ -114,7 +122,9 @@ class HermesAdapter(ClientAdapter):
         bank_id = options.get("bank_id")
         changed: List[str] = []
         backups: List[str] = []
-        for path in [self.config_path()] + [self.config_path(p) for p in self.profiles()]:
+        for path in [self.config_path()] + [
+            self.config_path(p) for p in self.profiles()
+        ]:
             if not path.is_file():
                 continue
             backup = self._backup(path)
@@ -125,8 +135,9 @@ class HermesAdapter(ClientAdapter):
             data["apiUrl"] = api_url
             if bank_id:
                 data["bank_id"] = bank_id
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                            encoding="utf-8")
+            path.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
             try:
                 os.chmod(path, 0o600)
             except OSError:
@@ -139,7 +150,9 @@ class HermesAdapter(ClientAdapter):
         results = []
         consistent = True
         urls = set()
-        for path in [self.config_path()] + [self.config_path(p) for p in self.profiles()]:
+        for path in [self.config_path()] + [
+            self.config_path(p) for p in self.profiles()
+        ]:
             if not path.is_file():
                 continue
             try:
@@ -152,13 +165,15 @@ class HermesAdapter(ClientAdapter):
             # plugin actually consumes; apiUrl is the compatibility alias.
             url = data.get("api_url") or data.get("apiUrl")
             urls.add(url)
-            results.append({
-                "path": str(path),
-                "ok": data.get("mode") == "local_external" and bool(url),
-                "mode": data.get("mode"),
-                "api_url": url,
-                "bank_id": data.get("bank_id"),
-            })
+            results.append(
+                {
+                    "path": str(path),
+                    "ok": data.get("mode") == "local_external" and bool(url),
+                    "mode": data.get("mode"),
+                    "api_url": url,
+                    "bank_id": data.get("bank_id"),
+                }
+            )
         return {
             "client": self.name,
             "ok": bool(results) and consistent and all(r.get("ok") for r in results),
@@ -196,14 +211,18 @@ class CursorAdapter(ClientAdapter):
             data["mcpServers"] = servers
         else:
             data = {"mcpServers": {server_name: {"url": api_url.rstrip("/") + "/mcp/"}}}
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                        encoding="utf-8")
+        path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         try:
             os.chmod(path, 0o600)
         except OSError:
             pass
-        return {"client": self.name, "changed": [str(path)],
-                "servers": list(data.get("mcpServers", {}))}
+        return {
+            "client": self.name,
+            "changed": [str(path)],
+            "servers": list(data.get("mcpServers", {})),
+        }
 
     def verify(self) -> Dict[str, Any]:
         path = self.config_path()
@@ -264,8 +283,11 @@ class CodexAdapter(ClientAdapter):
         if not path.is_file():
             return {"client": self.name, "ok": False, "error": f"missing {path}"}
         text = path.read_text(encoding="utf-8")
-        servers = [line.split("]", 1)[0].replace("[mcp_servers.", "")
-                   for line in text.splitlines() if line.strip().startswith("[mcp_servers.")]
+        servers = [
+            line.split("]", 1)[0].replace("[mcp_servers.", "")
+            for line in text.splitlines()
+            if line.strip().startswith("[mcp_servers.")
+        ]
         return {"client": self.name, "ok": bool(servers), "servers": servers}
 
 
@@ -283,6 +305,7 @@ class GenericMcpAdapter(ClientAdapter):
 
     def verify(self) -> Dict[str, Any]:
         from .mcp_client import mcp_handshake, mcp_tools
+
         if not self.url:
             return {"client": self.name, "ok": False, "error": "no MCP url given"}
         try:
@@ -290,8 +313,12 @@ class GenericMcpAdapter(ClientAdapter):
             tools = mcp_tools(self.url, session)
         except Exception as exc:  # noqa: BLE001 - report verbatim
             return {"client": self.name, "ok": False, "error": str(exc)[:300]}
-        return {"client": self.name, "ok": True, "session": session[:12],
-                "tools": len(tools)}
+        return {
+            "client": self.name,
+            "ok": True,
+            "session": session[:12],
+            "tools": len(tools),
+        }
 
 
 _ADAPTERS: Dict[str, type] = {

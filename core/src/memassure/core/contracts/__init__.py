@@ -23,6 +23,7 @@ A Port is a Protocol, not an abstract base class. The core never imports
 an implementation, so the implementation can live in another distribution
 with its own version number and still satisfy the contract.
 """
+
 from __future__ import annotations
 
 __all__ = ["provider", "host", "store"]

@@ -18,6 +18,7 @@ This adapter makes that boundary operational:
   toolkit), not by the server, and
 * it produces a report showing which policy fields are actually enforced.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -64,9 +65,7 @@ class Policy:
                 )
                 return decision
 
-        excluded_raw = self.exclusions.get("patterns") or self.exclusions.get(
-            "content"
-        )
+        excluded_raw = self.exclusions.get("patterns") or self.exclusions.get("content")
         excluded: List[str] = (
             [excluded_raw]
             if isinstance(excluded_raw, str)
@@ -74,13 +73,16 @@ class Policy:
         )
         for pattern in excluded:
             if fnmatch.fnmatch(content.lower(), str(pattern).lower()):
-                decision.deny("exclusions", f"content matches excluded pattern {pattern!r}")
+                decision.deny(
+                    "exclusions", f"content matches excluded pattern {pattern!r}"
+                )
                 return decision
 
         mode = (self.recording_policy.get("mode") or "").lower()
         if mode in {"read_only", "readonly", "frozen"}:
-            decision.deny("recording_policy",
-                          f"recording_policy.mode={mode!r} forbids new writes")
+            decision.deny(
+                "recording_policy", f"recording_policy.mode={mode!r} forbids new writes"
+            )
             return decision
 
         decision.allow("policy", "no local rule forbids this write")
@@ -116,7 +118,7 @@ class GovernanceDecision:
             "decided_by": self.rule,
             "reason": self.reason,
             "enforcement": "local (toolkit-side); the Hindsight server does not "
-                           "enforce manifest ownership/scope/exclusions/recording_policy",
+            "enforce manifest ownership/scope/exclusions/recording_policy",
         }
 
 
@@ -138,7 +140,8 @@ class GovernanceAdapter:
         policy = self.policy_for(bank_id)
         if policy is None:
             return GovernanceDecision(bank_id, actor).allow(
-                "no_policy", "no governance policy declared for this bank")
+                "no_policy", "no governance policy declared for this bank"
+            )
         return policy.admits_write(actor, content)
 
     def report(self) -> Dict[str, Any]:
@@ -155,7 +158,7 @@ class GovernanceAdapter:
                     "enforced_locally": ["ownership", "exclusions", "recording_policy"],
                     "declared_but_not_enforced": ["scope"],
                     "note": "the Hindsight API does not enforce these fields; "
-                            "they are toolkit-side governance only",
+                    "they are toolkit-side governance only",
                 }
                 for policy in self.policies.values()
             ],

@@ -24,6 +24,7 @@ They are deliberately not convertible into one another. A successful
 operation can contain a failing check; a failing check does not make the
 operation itself have failed.
 """
+
 from __future__ import annotations
 
 __all__ = [

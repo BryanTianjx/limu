@@ -15,6 +15,7 @@ A workflow's result is the aggregate of its steps. The exit code is
 derived from the aggregated checks, so a workflow cannot report success
 when one of its steps failed.
 """
+
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional
@@ -120,7 +121,10 @@ def launch_workflow(context: UseCaseContext, *, mode: str = "basic") -> UseCaseR
 
 
 def reliability_workflow(
-    context: UseCaseContext, *, mode: str = "basic", restore_target: Optional[str] = None
+    context: UseCaseContext,
+    *,
+    mode: str = "basic",
+    restore_target: Optional[str] = None,
 ) -> UseCaseResult:
     """The reliability workflow: backup integrity, and restore when asked.
 

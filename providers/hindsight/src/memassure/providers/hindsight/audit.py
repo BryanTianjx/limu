@@ -36,6 +36,7 @@ so:
 
 The log file is 0600 and its directory 0700.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -95,7 +96,9 @@ class AuditLog:
     def _payload(entry: Dict[str, Any]) -> str:
         return json.dumps(
             {k: v for k, v in entry.items() if k != "entry_hash"},
-            sort_keys=True, ensure_ascii=False, default=str,
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
         )
 
     @classmethod
@@ -135,7 +138,9 @@ class AuditLog:
         """
         tmp = self.anchor_path.with_name(self.anchor_path.name + f".{os.getpid()}.tmp")
         try:
-            tmp.write_text(json.dumps(anchor, ensure_ascii=False) + "\n", encoding="utf-8")
+            tmp.write_text(
+                json.dumps(anchor, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
             os.replace(tmp, self.anchor_path)
         except OSError:
             try:
@@ -157,9 +162,15 @@ class AuditLog:
         self._write_anchor(anchor)
 
     # ── recording ────────────────────────────────────────────────────────
-    def record(self, action: str, actor: str = "", inputs: Optional[Dict[str, Any]] = None,
-               outcome: str = "", verified: Optional[bool] = None,
-               **fields: Any) -> Dict[str, Any]:
+    def record(
+        self,
+        action: str,
+        actor: str = "",
+        inputs: Optional[Dict[str, Any]] = None,
+        outcome: str = "",
+        verified: Optional[bool] = None,
+        **fields: Any,
+    ) -> Dict[str, Any]:
         """Append one action and return the stored entry.
 
         The signature keeps backwards compatibility with the original
@@ -203,8 +214,11 @@ class AuditLog:
         if anchor is None:
             self._update_anchor(entry["entry_hash"], entry["entry_hash"], count)
         else:
-            self._update_anchor(str(anchor.get("head_hash") or entry["entry_hash"]),
-                                entry["entry_hash"], count)
+            self._update_anchor(
+                str(anchor.get("head_hash") or entry["entry_hash"]),
+                entry["entry_hash"],
+                count,
+            )
         return entry
 
     # ── reading ──────────────────────────────────────────────────────────
@@ -236,12 +250,20 @@ class AuditLog:
         anchor = self._read_anchor()
         for index, entry in enumerate(entries):
             if entry.get("previous_hash") != previous:
-                return {"valid": False, "broken_at": index,
-                        "reason": "previous_hash mismatch", "entries": len(entries)}
+                return {
+                    "valid": False,
+                    "broken_at": index,
+                    "reason": "previous_hash mismatch",
+                    "entries": len(entries),
+                }
             expected = self._entry_hash(previous, entry)
             if entry.get("entry_hash") != expected:
-                return {"valid": False, "broken_at": index,
-                        "reason": "entry_hash mismatch", "entries": len(entries)}
+                return {
+                    "valid": False,
+                    "broken_at": index,
+                    "reason": "entry_hash mismatch",
+                    "entries": len(entries),
+                }
             previous = expected
 
         if anchor is not None:
@@ -250,42 +272,61 @@ class AuditLog:
             tail_hash = str(anchor.get("tail_hash") or "")
             if not entries:
                 if anchored_count:
-                    return {"valid": False, "broken_at": 0,
-                            "reason": "log is empty but the anchor recorded "
-                                      f"{anchored_count} entries (log was truncated)",
-                            "entries": 0}
+                    return {
+                        "valid": False,
+                        "broken_at": 0,
+                        "reason": "log is empty but the anchor recorded "
+                        f"{anchored_count} entries (log was truncated)",
+                        "entries": 0,
+                    }
             else:
                 if head_hash and entries[0].get("entry_hash") != head_hash:
-                    return {"valid": False, "broken_at": 0,
-                            "reason": "anchor head mismatch (log head was replaced "
-                                      "or truncated)", "entries": len(entries)}
+                    return {
+                        "valid": False,
+                        "broken_at": 0,
+                        "reason": "anchor head mismatch (log head was replaced "
+                        "or truncated)",
+                        "entries": len(entries),
+                    }
                 if len(entries) < anchored_count:
-                    return {"valid": False, "broken_at": len(entries),
-                            "reason": f"anchor records {anchored_count} entries but the "
-                                      f"log has {len(entries)} (entries were removed)",
-                            "entries": len(entries)}
+                    return {
+                        "valid": False,
+                        "broken_at": len(entries),
+                        "reason": f"anchor records {anchored_count} entries but the "
+                        f"log has {len(entries)} (entries were removed)",
+                        "entries": len(entries),
+                    }
                 if len(entries) > anchored_count:
                     # More entries than the anchor recorded: the anchor lagged
                     # behind (a crash between append and anchor update). The
                     # chain itself still verifies, so this is a warning, not
                     # a tampering verdict.
-                    return {"valid": True, "entries": len(entries),
-                            "warning": "anchor is stale (log has more entries than the "
-                                       "anchor recorded); chain integrity is intact"}
+                    return {
+                        "valid": True,
+                        "entries": len(entries),
+                        "warning": "anchor is stale (log has more entries than the "
+                        "anchor recorded); chain integrity is intact",
+                    }
                 if tail_hash and entries[-1].get("entry_hash") != tail_hash:
-                    return {"valid": False, "broken_at": len(entries) - 1,
-                            "reason": "anchor tail mismatch (the last entry was replaced)",
-                            "entries": len(entries)}
+                    return {
+                        "valid": False,
+                        "broken_at": len(entries) - 1,
+                        "reason": "anchor tail mismatch (the last entry was replaced)",
+                        "entries": len(entries),
+                    }
         elif entries:
             # The log exists but the anchor is gone. The chain itself is
             # still intact, but head tampering can no longer be detected:
             # the trust root is missing. Report it as valid-with-warning
             # rather than a hard failure — the chain really does verify —
             # but never let it pass silently.
-            return {"valid": True, "entries": len(entries),
-                    "warning": "anchor file is missing: the hash chain verifies, but "
-                               "head replacement and tail truncation can no longer "
-                               "be detected"}
+            return {
+                "valid": True,
+                "entries": len(entries),
+                "warning": "anchor file is missing: the hash chain verifies, but "
+                "head replacement and tail truncation can no longer "
+                "be detected",
+            }
         return {"valid": True, "entries": len(entries)}
 
     def summary(self) -> Dict[str, Any]:
@@ -306,4 +347,10 @@ class AuditLog:
         }
 
 
-__all__ = ["AuditLog", "DEFAULT_AUDIT_LOG", "AUDIT_VERSION", "ANCHOR_VERSION", "GENESIS_HASH"]
+__all__ = [
+    "AuditLog",
+    "DEFAULT_AUDIT_LOG",
+    "AUDIT_VERSION",
+    "ANCHOR_VERSION",
+    "GENESIS_HASH",
+]

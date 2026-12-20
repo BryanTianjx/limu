@@ -25,6 +25,7 @@ Reliability rules enforced here:
   existing backup directory is never overwritten.
 * Retention never deletes a backup whose manifest says ``restore_verified``.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -108,11 +109,17 @@ class DatabaseAdapter:
     of falling back to a guessed name (which could be the llama sidecar).
     """
 
-    def __init__(self, mode: str = "basic", compose_file: Optional[Path] = None,
-                 env_file: Optional[Path] = None,
-                 project_name: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        mode: str = "basic",
+        compose_file: Optional[Path] = None,
+        env_file: Optional[Path] = None,
+        project_name: Optional[str] = None,
+    ) -> None:
         self.mode = mode
-        self.compose_file = Path(compose_file) if compose_file else get_compose_file(mode)
+        self.compose_file = (
+            Path(compose_file) if compose_file else get_compose_file(mode)
+        )
         self.env_file = Path(env_file) if env_file else None
         self.project_name = project_name or get_project_name(mode)
 
@@ -120,12 +127,14 @@ class DatabaseAdapter:
     def api_container(self) -> ResolvedContainer:
         """Resolve the Hindsight API container of this compose project."""
         return resolve_service_container(
-            self.compose_file, self.project_name, API_SERVICE, self.env_file)
+            self.compose_file, self.project_name, API_SERVICE, self.env_file
+        )
 
     def db_container(self) -> ResolvedContainer:
         """Resolve the PostgreSQL container (production profile)."""
         return resolve_service_container(
-            self.compose_file, self.project_name, DB_SERVICE, self.env_file)
+            self.compose_file, self.project_name, DB_SERVICE, self.env_file
+        )
 
     def container_name(self) -> str:
         """Resolve the running Hindsight API container for this mode."""
@@ -139,26 +148,52 @@ class DatabaseAdapter:
             # container before we shell out to it.
             self.db_container()
             return compose_args(
-                self.compose_file, self.project_name,
-                ["exec", "-T", DB_SERVICE, "pg_dump", "-U", "hindsight",
-                 "-d", "hindsight", "-Fc"],
-                self.env_file)
+                self.compose_file,
+                self.project_name,
+                [
+                    "exec",
+                    "-T",
+                    DB_SERVICE,
+                    "pg_dump",
+                    "-U",
+                    "hindsight",
+                    "-d",
+                    "hindsight",
+                    "-Fc",
+                ],
+                self.env_file,
+            )
         # Basic: embedded pg0 inside the Hindsight container. Locate pg_dump
         # at runtime instead of pinning an installation version directory.
         container = container or self.container_name()
         pg_bin = self._locate_pg_dump(container)
         if not pg_bin:
             raise RuntimeError(f"could not locate pg_dump inside container {container}")
-        return ["docker", "exec", container, "bash", "-lc",
-                f"PGPASSWORD=${{POSTGRES_PASSWORD:-hindsight}} '{pg_bin}' "
-                "-U hindsight -h 127.0.0.1 -d hindsight -Fc"]
+        return [
+            "docker",
+            "exec",
+            container,
+            "bash",
+            "-lc",
+            f"PGPASSWORD=${{POSTGRES_PASSWORD:-hindsight}} '{pg_bin}' "
+            "-U hindsight -h 127.0.0.1 -d hindsight -Fc",
+        ]
 
     def _locate_pg_dump(self, container: str) -> str:
         try:
             result = subprocess.run(
-                ["docker", "exec", container, "bash", "-lc",
-                 "ls -d /home/hindsight/.pg0/installation/*/bin/pg_dump 2>/dev/null | sort -V | tail -1"],
-                capture_output=True, text=True, timeout=30, check=False,
+                [
+                    "docker",
+                    "exec",
+                    container,
+                    "bash",
+                    "-lc",
+                    "ls -d /home/hindsight/.pg0/installation/*/bin/pg_dump 2>/dev/null | sort -V | tail -1",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError):
             return ""
@@ -168,10 +203,17 @@ class DatabaseAdapter:
 class BackupManager:
     """Creates backups and manages the resulting artifacts."""
 
-    def __init__(self, output_dir: Optional[Path] = None, mode: str = "basic",
-                 compose_file: Optional[Path] = None, env_file: Optional[Path] = None,
-                 project_name: Optional[str] = None) -> None:
-        self.output_dir = Path(output_dir) if output_dir else Path.home() / ".hindsight" / "backups"
+    def __init__(
+        self,
+        output_dir: Optional[Path] = None,
+        mode: str = "basic",
+        compose_file: Optional[Path] = None,
+        env_file: Optional[Path] = None,
+        project_name: Optional[str] = None,
+    ) -> None:
+        self.output_dir = (
+            Path(output_dir) if output_dir else Path.home() / ".hindsight" / "backups"
+        )
         self.mode = mode
         self.adapter = DatabaseAdapter(mode, compose_file, env_file, project_name)
 
@@ -200,7 +242,8 @@ class BackupManager:
             directory.mkdir(parents=False, exist_ok=False)
         except FileExistsError as exc:
             raise RuntimeError(
-                f"refusing to overwrite an existing backup directory: {directory}") from exc
+                f"refusing to overwrite an existing backup directory: {directory}"
+            ) from exc
         self._chmod(directory, 0o700)
         artifact_path = directory / ARTIFACT_NAME
         method = "pg_dump"
@@ -210,10 +253,24 @@ class BackupManager:
         container = resolved.handle
         upstream_ok = False
         try:
-            upstream_ok = subprocess.run(
-                ["docker", "exec", "-i", container, "hindsight-admin", "backup", "/tmp/hs-backup.zip"],
-                capture_output=True, text=True, timeout=1800, check=False,
-            ).returncode == 0
+            upstream_ok = (
+                subprocess.run(
+                    [
+                        "docker",
+                        "exec",
+                        "-i",
+                        container,
+                        "hindsight-admin",
+                        "backup",
+                        "/tmp/hs-backup.zip",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=1800,
+                    check=False,
+                ).returncode
+                == 0
+            )
         except (OSError, subprocess.SubprocessError):
             upstream_ok = False
 
@@ -221,17 +278,25 @@ class BackupManager:
             method = "hindsight-admin backup"
             copied = subprocess.run(
                 ["docker", "cp", f"{container}:/tmp/hs-backup.zip", str(artifact_path)],
-                capture_output=True, text=True, timeout=1800, check=False,
+                capture_output=True,
+                text=True,
+                timeout=1800,
+                check=False,
             )
-            subprocess.run(["docker", "exec", container, "rm", "-f", "/tmp/hs-backup.zip"],
-                           capture_output=True, timeout=60, check=False)
+            subprocess.run(
+                ["docker", "exec", container, "rm", "-f", "/tmp/hs-backup.zip"],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
             if copied.returncode != 0:
                 raise RuntimeError(f"docker cp failed: {copied.stderr.strip()[:300]}")
         else:
             dump = self.adapter.pg_dump_command(container)
             with self._open_secure(artifact_path) as out:
-                result = subprocess.run(dump, stdout=out, stderr=subprocess.PIPE,
-                                        timeout=3600, check=False)
+                result = subprocess.run(
+                    dump, stdout=out, stderr=subprocess.PIPE, timeout=3600, check=False
+                )
             if result.returncode != 0:
                 artifact_path.unlink(missing_ok=True)
                 raise RuntimeError(
@@ -242,10 +307,20 @@ class BackupManager:
             raise RuntimeError("backup produced an empty artifact")
 
         checksum = self.write_checksum(artifact_path)
-        manifest = self.write_manifest(directory, artifact_path, checksum, method,
-                                       resolved.display, backup_id=backup_id)
-        return BackupArtifact(directory=directory, artifact=artifact_path,
-                              checksum=checksum, manifest=manifest)
+        manifest = self.write_manifest(
+            directory,
+            artifact_path,
+            checksum,
+            method,
+            resolved.display,
+            backup_id=backup_id,
+        )
+        return BackupArtifact(
+            directory=directory,
+            artifact=artifact_path,
+            checksum=checksum,
+            manifest=manifest,
+        )
 
     # ── artifact management ──────────────────────────────────────────────
     @staticmethod
@@ -269,7 +344,9 @@ class BackupManager:
     @classmethod
     def _open_secure(cls, path: Path):
         """Open a file for writing with 0600 from the start (never umask)."""
-        return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb")
+        return os.fdopen(
+            os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb"
+        )
 
     @staticmethod
     def write_checksum(artifact_path: Path) -> str:
@@ -285,9 +362,15 @@ class BackupManager:
         BackupManager._chmod(artifact_path, 0o600)
         return checksum
 
-    def write_manifest(self, directory: Path, artifact_path: Path, checksum: str,
-                       method: str, container: str,
-                       backup_id: Optional[str] = None) -> Dict[str, Any]:
+    def write_manifest(
+        self,
+        directory: Path,
+        artifact_path: Path,
+        checksum: str,
+        method: str,
+        container: str,
+        backup_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         manifest: Dict[str, Any] = {
             "backup_version": BACKUP_VERSION,
             "deployment_mode": self.mode,
@@ -302,7 +385,9 @@ class BackupManager:
         if backup_id:
             manifest["backup_id"] = backup_id
         path = directory / MANIFEST_NAME
-        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        path.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         self._chmod(path, 0o600)
         return manifest
 
@@ -333,7 +418,9 @@ class BackupManager:
             return {}, f"{MANIFEST_NAME} is not a JSON object"
         return data, None
 
-    def _inspect_directory(self, directory: Path) -> Tuple[Optional[BackupArtifact], Optional[str]]:
+    def _inspect_directory(
+        self, directory: Path
+    ) -> Tuple[Optional[BackupArtifact], Optional[str]]:
         """Resolve one backup directory.
 
         Returns (backup, None) for a usable backup, (None, reason) when the
@@ -345,21 +432,26 @@ class BackupManager:
             return None, None
         if len(artifacts) > 1:
             names = ", ".join(a.name for a in artifacts)
-            return None, (f"ambiguous backup directory: {len(artifacts)} artifacts "
-                          f"({names}); refusing to pick one")
+            return None, (
+                f"ambiguous backup directory: {len(artifacts)} artifacts "
+                f"({names}); refusing to pick one"
+            )
         artifact = artifacts[0]
         manifest, _ = self.read_manifest(directory)
         named = manifest.get("artifact")
         if named and named != artifact.name:
-            return None, (f"{MANIFEST_NAME} names artifact {named!r} but the "
-                          f"directory holds {artifact.name!r}")
+            return None, (
+                f"{MANIFEST_NAME} names artifact {named!r} but the "
+                f"directory holds {artifact.name!r}"
+            )
         sidecar = Path(str(artifact) + CHECKSUM_SUFFIX)
         checksum = None
         if sidecar.is_file():
             parts = sidecar.read_text(encoding="utf-8").split()
             checksum = parts[0] if parts else None
-        return BackupArtifact(directory=directory, artifact=artifact,
-                              checksum=checksum, manifest=manifest), None
+        return BackupArtifact(
+            directory=directory, artifact=artifact, checksum=checksum, manifest=manifest
+        ), None
 
     def list_backups(self) -> List[BackupArtifact]:
         """All usable backups, newest first.
@@ -456,9 +548,12 @@ class BackupManager:
         for backup in plan["removable"]:
             shutil.rmtree(backup.directory, ignore_errors=True)
             removed.append(str(backup.directory))
-        return {"kept": plan["total"] - len(removed), "removed": removed,
-                "protected": [str(b.directory) for b in plan["protected"]],
-                "total_before": plan["total"]}
+        return {
+            "kept": plan["total"] - len(removed),
+            "removed": removed,
+            "protected": [str(b.directory) for b in plan["protected"]],
+            "total_before": plan["total"],
+        }
 
     # ── export ───────────────────────────────────────────────────────────
     def export(self, target: Path, backup: Path) -> Path:

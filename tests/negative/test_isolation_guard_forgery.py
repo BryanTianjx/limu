@@ -67,9 +67,11 @@ def _executor_with_provider(authorization, evidence, pipeline, provider):
         authorization=authorization,
         evidence=evidence,
         guards=pipeline,
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": write,
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": write,
+            }
+        ),
         implementation_runtime=provider,
     )
 

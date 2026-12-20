@@ -6,6 +6,7 @@ concrete :class:`~memassure.core.evidence.store.EvidenceStore`.
 This port declares exactly what an execution needs: build an evidence
 record and persist it. Nothing else.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, Optional, Protocol, runtime_checkable

@@ -21,6 +21,7 @@ Layer map (SAD-001 §4):
 The import direction is enforced by
 ``tests/architecture/test_layer_dependencies.py``.
 """
+
 from __future__ import annotations
 
 __all__ = ["__version__"]

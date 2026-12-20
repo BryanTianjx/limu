@@ -60,16 +60,19 @@ def docker_compose_cmd(
     env_file = compose_file.parent / ".env"
     if not env_file.is_file():
         raise FileNotFoundError(
-            f"缺少 {env_file}：Compose 文件声明 env_file: [\".env\"]，而 .env.example 不能替代。"
+            f'缺少 {env_file}：Compose 文件声明 env_file: [".env"]，而 .env.example 不能替代。'
             f"请先 `cp {compose_file.parent / '.env.example'} {env_file}` 并填入真实值。"
         )
     args.extend(["--env-file", str(env_file)])
-    args.extend([
-        "-f",
-        str(compose_file),
-        "--project-name",
-        project_name,
-    ] + command)
+    args.extend(
+        [
+            "-f",
+            str(compose_file),
+            "--project-name",
+            project_name,
+        ]
+        + command
+    )
     return run_cmd(args, cwd=cwd or compose_file.parent, timeout=timeout)
 
 
@@ -225,7 +228,9 @@ def file_copy_cmd(src: Path, dst: Path, *, follow_symlinks: bool = True) -> None
 
 def systemd_status_cmd(service_name: str) -> str:
     """Return the active status of a systemd service."""
-    result = run_cmd(["systemctl", "show-active", service_name], timeout=30, check=False)
+    result = run_cmd(
+        ["systemctl", "show-active", service_name], timeout=30, check=False
+    )
     if result.returncode == 3:
         return "failed"
     if result.returncode == 1:

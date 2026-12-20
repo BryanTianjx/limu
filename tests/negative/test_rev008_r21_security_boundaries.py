@@ -212,9 +212,7 @@ def test_migration_backup_names_are_unique(tmp_path: Path) -> None:
         path = tmp_path / f"store-{index}.json"
         _write_v10_store(path, grant_version=0)
         AuthorizationStore(path).list_grants()
-        names |= {
-            p.name for p in tmp_path.glob(f"store-{index}.json.bak-*")
-        }
+        names |= {p.name for p in tmp_path.glob(f"store-{index}.json.bak-*")}
     assert len(names) == 3, f"backup names collided: {sorted(names)}"
 
 
@@ -275,9 +273,7 @@ def _declare_production_deployment(tmp_path: Path, monkeypatch) -> None:
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module,
         "_validate_production_trust_root",
@@ -311,9 +307,7 @@ def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
-    monkeypatch.setattr(
-        checkpoint_module, "is_host_protected_file", lambda _path: True
-    )
+    monkeypatch.setattr(checkpoint_module, "is_host_protected_file", lambda _path: True)
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
 
 
@@ -327,7 +321,9 @@ def _production_event_store(tmp_path: Path):
 def test_deployment_mode_strength_ordering() -> None:
     """F03: production is strictly stronger than basic."""
     assert deployment_mode_at_least(DeploymentMode.PRODUCTION, DeploymentMode.BASIC)
-    assert deployment_mode_at_least(DeploymentMode.PRODUCTION, DeploymentMode.PRODUCTION)
+    assert deployment_mode_at_least(
+        DeploymentMode.PRODUCTION, DeploymentMode.PRODUCTION
+    )
     assert deployment_mode_at_least(DeploymentMode.BASIC, DeploymentMode.BASIC)
     assert not deployment_mode_at_least(DeploymentMode.BASIC, DeploymentMode.PRODUCTION)
 
@@ -447,9 +443,7 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     basic_config.chmod(0o600)
     from memassure.core.execution import deployment_mode as deployment_module
 
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config)
     client = MemAssure()
     assert client.executor.guards.deployment_mode is DeploymentMode.BASIC
     assert client._deployment_mode is DeploymentMode.BASIC
@@ -475,9 +469,7 @@ def test_cli_composition_root_uses_the_trusted_deployment_mode(
     basic_config.chmod(0o600)
     from memassure.core.execution import deployment_mode as deployment_module
 
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config)
     executor = build_executor(
         evidence=EvidenceStore(tmp_path / "evidence"),
         events=_production_event_store(tmp_path),
@@ -550,9 +542,7 @@ def test_routing_missing_header(tmp_path: Path) -> None:
     """F04: a routing section without a header row is malformed."""
     path = _write_routing(
         tmp_path,
-        "## 路由表\n\n"
-        "|---|---|---|\n"
-        "| agent-a | `bank-prod` | production |\n",
+        "## 路由表\n\n|---|---|---|\n| agent-a | `bank-prod` | production |\n",
     )
     with pytest.raises(RoutingError):
         routed_bank_ids(path)
@@ -604,9 +594,7 @@ def test_routing_empty_but_valid_table_is_an_empty_set(tmp_path: Path) -> None:
     """
     path = _write_routing(
         tmp_path,
-        "## 路由表\n\n"
-        "| Agent | Bank | Description |\n"
-        "|---|---|---|\n",
+        "## 路由表\n\n| Agent | Bank | Description |\n|---|---|---|\n",
     )
     assert routed_bank_ids(path) == set()
 

@@ -20,6 +20,7 @@ These tests assert:
 * NEG-OP-001 -- an illegal transition out of a terminal state is
   refused.
 """
+
 from __future__ import annotations
 
 import json
@@ -56,6 +57,7 @@ def _event(name: str = "started") -> dict:
 
 
 # ── NEG-EVENT-001 ───────────────────────────────────────────────────────
+
 
 def test_neg_event_001_the_default_cli_path_persists_events() -> None:
     """NEG-EVENT-001: a CLI run leaves queryable events behind."""
@@ -111,9 +113,7 @@ def test_neg_event_001_the_default_sdk_path_persists_events() -> None:
         log = Path(home) / "memassure" / "events" / "operations.jsonl"
         assert log.exists(), f"the SDK did not create the event log at {log}"
         events = [
-            json.loads(line)
-            for line in log.read_text().splitlines()
-            if line.strip()
+            json.loads(line) for line in log.read_text().splitlines() if line.strip()
         ]
         assert events, "the SDK's event log is empty"
         assert JsonlEventStore(log).verify_chain() is True
@@ -162,6 +162,7 @@ def test_the_events_can_be_queried_for_one_operation() -> None:
 
 
 # ── the event store must fail loudly ───────────────────────────────────
+
 
 def test_an_unwritable_event_store_raises_rather_than_pretending() -> None:
     """A store that cannot be written must not report success."""
@@ -217,6 +218,7 @@ def test_a_corrupt_line_is_reported_rather_than_hidden() -> None:
 
 # ── NEG-EVID-001: the chain ─────────────────────────────────────────────
 
+
 def test_neg_evidence_001_tampering_with_a_historical_event_breaks_the_chain() -> None:
     """NEG-EVID-001: editing an old event is detected.
 
@@ -241,9 +243,7 @@ def test_neg_evidence_001_tampering_with_a_historical_event_breaks_the_chain() -
     log.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     report = store.integrity()
-    assert report["chain_valid"] is False, (
-        "the tampering was not detected"
-    )
+    assert report["chain_valid"] is False, "the tampering was not detected"
     assert report["broken_at"] == 1
     assert "altered" in report["reason"]
 
@@ -299,7 +299,8 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
         operation_id="op_x",
         evidence_type="execution",
         subject="s",
-        status=None or __import__(
+        status=None
+        or __import__(
             "memassure.core.domain.check", fromlist=["CheckResult"]
         ).CheckResult.PASS,
     )
@@ -328,6 +329,7 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
 
 # ── NEG-OP-001: the operation state machine ─────────────────────────────
 
+
 def test_neg_op_001_a_terminal_operation_cannot_move_again() -> None:
     """NEG-OP-001: a terminal state is terminal."""
     from memassure.core.domain.operation import (
@@ -336,9 +338,7 @@ def test_neg_op_001_a_terminal_operation_cannot_move_again() -> None:
     )
     from memassure.core.domain.operation import ExecutionMode
 
-    context = OperationContext(
-        operation_type="test", mode=ExecutionMode.READ_ONLY
-    )
+    context = OperationContext(operation_type="test", mode=ExecutionMode.READ_ONLY)
     context.mark_running()
     context.mark_succeeded()
 
@@ -347,9 +347,7 @@ def test_neg_op_001_a_terminal_operation_cannot_move_again() -> None:
             getattr(context, method)()
 
     # A cancelled operation is terminal too.
-    context2 = OperationContext(
-        operation_type="test", mode=ExecutionMode.READ_ONLY
-    )
+    context2 = OperationContext(operation_type="test", mode=ExecutionMode.READ_ONLY)
     context2.mark_cancelled()
     with pytest.raises(IllegalOperationTransition):
         context2.mark_succeeded()
@@ -360,9 +358,7 @@ def test_neg_op_001_the_transition_matrix_is_the_only_source_of_truth() -> None:
     from memassure.core.domain.operation import OPERATION_TRANSITIONS
 
     for status in OperationStatus:
-        assert status in OPERATION_TRANSITIONS, (
-            f"{status} has no declared transitions"
-        )
+        assert status in OPERATION_TRANSITIONS, f"{status} has no declared transitions"
 
     # The terminal states have no outgoing transition.
     for terminal in (
@@ -370,9 +366,7 @@ def test_neg_op_001_the_transition_matrix_is_the_only_source_of_truth() -> None:
         OperationStatus.FAILED,
         OperationStatus.CANCELLED,
     ):
-        assert OPERATION_TRANSITIONS[terminal] == (), (
-            f"{terminal} must be terminal"
-        )
+        assert OPERATION_TRANSITIONS[terminal] == (), f"{terminal} must be terminal"
         assert not can_transition(terminal, OperationStatus.RUNNING)
 
 
@@ -384,6 +378,4 @@ def test_the_legal_transitions_are_accepted() -> None:
     assert can_transition(
         OperationStatus.PENDING, OperationStatus.AWAITING_AUTHORIZATION
     )
-    assert not can_transition(
-        OperationStatus.PENDING, OperationStatus.SUCCEEDED
-    )
+    assert not can_transition(OperationStatus.PENDING, OperationStatus.SUCCEEDED)

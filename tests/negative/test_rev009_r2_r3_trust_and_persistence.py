@@ -80,12 +80,8 @@ def _host_owned_trust_root(monkeypatch):
     from memassure.core.execution import deployment_mode as deployment_module
 
     real_uid = os.geteuid()
-    monkeypatch.setattr(
-        deployment_module.os, "geteuid", lambda: real_uid + 1000
-    )
-    monkeypatch.setattr(
-        deployment_module.os, "access", lambda *_args: False
-    )
+    monkeypatch.setattr(deployment_module.os, "geteuid", lambda: real_uid + 1000)
+    monkeypatch.setattr(deployment_module.os, "access", lambda *_args: False)
 
 
 def test_f002_the_environment_cannot_lower_a_trusted_production_mode(tmp_path):
@@ -195,9 +191,7 @@ def _principal(level: TrustLevel) -> PrincipalIdentity:
         display_name="operator",
         roles=(PrincipalRole.APPROVER,),
         trust_level=level,
-        verification=VerificationContext(
-            mechanism="os-user", details={"uid": 1000}
-        ),
+        verification=VerificationContext(mechanism="os-user", details={"uid": 1000}),
     )
 
 

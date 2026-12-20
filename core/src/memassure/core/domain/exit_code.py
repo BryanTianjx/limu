@@ -28,6 +28,7 @@ Refusal outranks failure because a refused operation never ran: reporting
 "1, something failed" would imply an attempt happened. Failure outranks
 warning because a FAIL is a strictly stronger statement than a WARN.
 """
+
 from __future__ import annotations
 
 from enum import IntEnum
@@ -71,9 +72,7 @@ def exit_code(
     """
     items = list(results)
     if not items and not operation_failed and not refused:
-        raise ValueError(
-            "cannot derive an exit code from no results and no failure"
-        )
+        raise ValueError("cannot derive an exit code from no results and no failure")
 
     if refused:
         return ExitCode.REFUSED

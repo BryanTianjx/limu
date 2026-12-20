@@ -19,6 +19,7 @@ forward explicitly. It is the thing that evidence records and audit entries
 point at, which is what makes "Operation and Evidence are linked" (SAD
 §13, auditable) checkable rather than aspirational.
 """
+
 from __future__ import annotations
 
 import time
@@ -166,8 +167,7 @@ class OperationContext:
             return self
         if not can_transition(self.status, target):
             raise IllegalOperationTransition(
-                f"an operation in {self.status.value} cannot move to "
-                f"{target.value}"
+                f"an operation in {self.status.value} cannot move to {target.value}"
             )
         self.status = target
         return self

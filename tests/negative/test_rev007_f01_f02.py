@@ -69,10 +69,12 @@ def _executor(
     handler=None,
     **kwargs,
 ) -> Executor:
-    registry = OperationImplementationRegistry({
-        implementation_id: _dispatch
-        for implementation_id in DEFAULT_IMPLEMENTATION_IDS.values()
-    })
+    registry = OperationImplementationRegistry(
+        {
+            implementation_id: _dispatch
+            for implementation_id in DEFAULT_IMPLEMENTATION_IDS.values()
+        }
+    )
     runtime = {"handler": handler or (lambda _context: {"ok": True})}
     return Executor(
         authorization=authorization,
@@ -156,7 +158,7 @@ def test_lookalike_never_reaches_the_body(tmp_path):
             operation_type=PROVIDER_DEPLOY,
             mode=ExecutionMode.APPLY,
             target="target",
-            )
+        )
     assert body.calls == 0
 
 
@@ -186,7 +188,9 @@ def test_permissive_policy_cannot_skip_isolated_test_grant(tmp_path):
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
-    executor = _executor(authorization, evidence, handler=body, policy=_PermissivePolicy())
+    executor = _executor(
+        authorization, evidence, handler=body, policy=_PermissivePolicy()
+    )
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.ISOLATED_TEST,
@@ -266,4 +270,3 @@ def test_plan_refuses_a_write_operation(tmp_path):
     assert outcome.refused is True
     assert body.calls == 0
     assert "mode" in outcome.error.lower()
-

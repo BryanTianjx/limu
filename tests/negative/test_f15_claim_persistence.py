@@ -117,9 +117,11 @@ def _executor(
     return Executor(
         authorization=service,
         evidence=EvidenceStore(evidence_path),
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": run_e2e,
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": run_e2e,
+            }
+        ),
         implementation_runtime=body,
     )
 

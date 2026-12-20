@@ -202,9 +202,7 @@ class Executor:
                     "production deployment requires an authenticated event "
                     "store with a checkpoint anchor key (REV-010-F016)"
                 )
-            if not bool(
-                getattr(self.events, "has_authenticated_checkpoint", False)
-            ):
+            if not bool(getattr(self.events, "has_authenticated_checkpoint", False)):
                 raise ValueError(
                     "production deployment requires an event checkpoint "
                     "anchor MAC key stored outside the service UID write "
@@ -800,11 +798,14 @@ class Executor:
                     ],
                 )
         try:
-            result = implementation_handler(
-                context,
-                dict(implementation_args or {}),
-                self._implementation_runtime,
-            ) or {}
+            result = (
+                implementation_handler(
+                    context,
+                    dict(implementation_args or {}),
+                    self._implementation_runtime,
+                )
+                or {}
+            )
         except AuthorizationDenied as exc:
             if claim_id:
                 if executing:

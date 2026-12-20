@@ -210,9 +210,11 @@ def _context(
     executor = Executor(
         authorization=authorization,
         evidence=store,
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": integration_implementations()["memory.e2e.v1"],
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": integration_implementations()["memory.e2e.v1"],
+            }
+        ),
         implementation_runtime=runtime,
     )
 

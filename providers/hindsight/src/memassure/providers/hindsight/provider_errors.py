@@ -32,6 +32,7 @@ DNS failure. The tests pin each of those boundaries.
 Provider-specific parsing stays inside this module, so a consumer (the
 report model) sees only the category and never a provider's raw payload.
 """
+
 from __future__ import annotations
 
 import json
@@ -179,8 +180,9 @@ class ProviderDiagnostic:
         }
 
 
-def _stage_for(category: ProviderErrorCategory,
-                status_code: Optional[int]) -> FailureStage:
+def _stage_for(
+    category: ProviderErrorCategory, status_code: Optional[int]
+) -> FailureStage:
     """The request-path stage a failure belongs to.
 
     The stage is derived from the same observable as the category, so
@@ -265,8 +267,12 @@ def _exception_category(exc: BaseException) -> ProviderErrorCategory:
     return ProviderErrorCategory.UNKNOWN
 
 
-def _summary(category: ProviderErrorCategory, status_code: Optional[int],
-             provider: str = "", model: str = "") -> str:
+def _summary(
+    category: ProviderErrorCategory,
+    status_code: Optional[int],
+    provider: str = "",
+    model: str = "",
+) -> str:
     """A short, safe description of the failure."""
     target = ""
     if provider:
@@ -368,8 +374,9 @@ def classify_provider_error(
     )
 
 
-def diagnostic_from_http_status(status: int, body: str = "", *,
-                                provider: str = "", model: str = "") -> ProviderDiagnostic:
+def diagnostic_from_http_status(
+    status: int, body: str = "", *, provider: str = "", model: str = ""
+) -> ProviderDiagnostic:
     """Classify a raw HTTP status (no exception in hand)."""
     category = _http_category(status, body)
     info = _CATEGORY_INFO[category]
@@ -387,14 +394,15 @@ def diagnostic_from_http_status(status: int, body: str = "", *,
     )
 
 
-def unknown_diagnostic(reason: str = "", *, provider: str = "",
-                        model: str = "") -> ProviderDiagnostic:
+def unknown_diagnostic(
+    reason: str = "", *, provider: str = "", model: str = ""
+) -> ProviderDiagnostic:
     """Build an explicit UNKNOWN diagnostic."""
     info = _CATEGORY_INFO[ProviderErrorCategory.UNKNOWN]
     return ProviderDiagnostic(
         category=ProviderErrorCategory.UNKNOWN,
         summary=f"UNKNOWN{(' (' + provider + ')') if provider else ''}: "
-                f"{reason or 'unclassified provider failure'}",
+        f"{reason or 'unclassified provider failure'}",
         retryable=bool(info["retryable"]),
         remediation=str(info["remediation"]),
         excerpt=redact_text(reason),

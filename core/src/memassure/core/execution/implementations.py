@@ -39,9 +39,7 @@ class OperationImplementationRegistry:
                     f"duplicate operation implementation ID: {implementation_id!r}"
                 )
             if not callable(handler):
-                raise TypeError(
-                    f"implementation {implementation_id!r} is not callable"
-                )
+                raise TypeError(f"implementation {implementation_id!r} is not callable")
             copied[implementation_id] = handler
         self._implementations = MappingProxyType(copied)
 

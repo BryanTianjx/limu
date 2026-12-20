@@ -18,6 +18,7 @@ validation. A host that does not understand a non-standard metadata field
 must still accept the skill, so extra metadata is optional by contract
 (NEG-025).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

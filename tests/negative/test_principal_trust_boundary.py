@@ -113,9 +113,11 @@ def _granted_executor(tmp_path, principal: PrincipalIdentity, *, grant: bool = T
         authorization=authorization,
         evidence=EvidenceStore(Path(tmp_path) / "evidence.jsonl"),
         guards=pipeline,
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": run_e2e,
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": run_e2e,
+            }
+        ),
         # The trusted runtime is a constructor argument (REV-010-F010).
         # The placeholder is never reached: ``_run`` recomposes the
         # Executor with the real provider before executing.
@@ -175,9 +177,11 @@ def _run(executor, provider, grant_id, operation_id, principal):
         authorization=executor.authorization,
         evidence=executor.evidence,
         guards=executor.guards,
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": run_e2e,
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": run_e2e,
+            }
+        ),
         implementation_runtime=provider,
     )
     return executor.run(

@@ -5,6 +5,7 @@ The console script ``memassure`` calls
 package can also be run as a module, which is how the negative tests
 invoke the CLI without depending on the script being installed.
 """
+
 from __future__ import annotations
 
 import sys

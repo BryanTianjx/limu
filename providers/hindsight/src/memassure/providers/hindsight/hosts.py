@@ -10,6 +10,7 @@ Importing this module registers the hosts. The CLI does it once at
 start-up, so that ``memassure agent check --host hermes`` finds the
 Hermes adapter without the core importing it.
 """
+
 from __future__ import annotations
 
 from typing import Callable, Dict

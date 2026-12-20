@@ -15,6 +15,7 @@ So the vocabulary is a closed enum of four values, and the type refuses to
 be constructed from anything else. An unknown verdict is a schema error, not
 a silent PASS (NEG-013, NEG-047).
 """
+
 from __future__ import annotations
 
 from enum import Enum

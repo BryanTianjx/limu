@@ -14,6 +14,7 @@ The provider also owns its own diagnosis vocabulary: it returns
 :class:`~memassure.core.domain.check.CheckResult` values so that the
 four-value verdict reaches the CLI unchanged.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

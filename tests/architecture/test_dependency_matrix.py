@@ -111,9 +111,10 @@ def test_negative_matrix_composition_root_exception_is_honoured(tmp_path):
         "from memassure.providers.hindsight.adapter import HindsightProvider\n",
         "composition.py",
     )
-    assert _violations_for(
-        root, ("memassure.providers",), allowed=("composition.py",)
-    ) == []
+    assert (
+        _violations_for(root, ("memassure.providers",), allowed=("composition.py",))
+        == []
+    )
     _write(
         root,
         "from memassure.providers.hindsight.adapter import HindsightProvider\n",

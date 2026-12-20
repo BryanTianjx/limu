@@ -7,6 +7,7 @@ This port declares exactly what an execution needs: whether a mode may
 be entered at all, and whether it needs an authorization grant.
 Nothing else.
 """
+
 from __future__ import annotations
 
 from typing import Protocol, runtime_checkable

@@ -824,8 +824,9 @@ def deployment_mode_at_least(
     proof key is mandatory, unsigned proofs are refused), so it may not
     be injected into a production Executor (REV-008-F03).
     """
-    return _DEPLOYMENT_MODE_STRENGTH[DeploymentMode(candidate)] >= (
-        _DEPLOYMENT_MODE_STRENGTH[DeploymentMode(required)]
+    return (
+        _DEPLOYMENT_MODE_STRENGTH[DeploymentMode(candidate)]
+        >= (_DEPLOYMENT_MODE_STRENGTH[DeploymentMode(required)])
     )
 
 

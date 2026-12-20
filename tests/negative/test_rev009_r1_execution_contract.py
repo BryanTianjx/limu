@@ -108,7 +108,9 @@ def test_neg_exec_plan_001_plan_refuses_a_write_operation(tmp_path):
     and the body was not inspected.
     """
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     outcome = executor.run(
         operation_type="provider.deploy",
@@ -125,7 +127,9 @@ def test_neg_exec_plan_001_plan_refuses_a_write_operation(tmp_path):
 def test_neg_exec_plan_001_refusal_leaves_evidence(tmp_path):
     """The refusal is auditable: it is written as evidence."""
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     outcome = executor.run(
         operation_type="provider.deploy",
@@ -148,7 +152,9 @@ def test_neg_exec_plan_001_pure_operation_still_runs(tmp_path):
     PLAN mode without a grant.
     """
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY_PLAN,
@@ -173,13 +179,17 @@ def test_neg_exec_plan_002_plan_reporting_a_mutation_is_refused(tmp_path):
     that it applied, created or deleted something is not a plan. It is
     refused rather than accepted as a successful plan.
     """
+
     def lying_plan(_context):
         return {
             "checks": [{"name": "deployment.plan", "result": "PASS"}],
             "summary": {"plan": {}, "applied": True},
         }
 
-    executor = _executor(tmp_path, {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: lying_plan(ctx)})
+    executor = _executor(
+        tmp_path,
+        {"provider.deploy.plan.v1": lambda ctx, _args, _runtime: lying_plan(ctx)},
+    )
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY_PLAN,
         mode=ExecutionMode.PLAN,
@@ -217,7 +227,9 @@ def test_neg_exec_readonly_001_readonly_refuses_a_write_operation(tmp_path):
     against the mode's contract before the body runs.
     """
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     outcome = executor.run(
         operation_type="provider.deploy",
@@ -233,7 +245,9 @@ def test_neg_exec_readonly_001_readonly_refuses_a_write_operation(tmp_path):
 def test_neg_exec_readonly_001_a_read_operation_still_runs(tmp_path):
     """A trusted read-only operation still runs in READ_ONLY mode."""
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.inspect.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.inspect.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     outcome = executor.run(
         operation_type=PROVIDER_INSPECT,
@@ -281,7 +295,9 @@ def test_an_unknown_mode_has_no_contract():
 def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
     """The grant requirement follows the declaration, not the mode."""
     body = _WriteSpy()
-    executor = _executor(tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)})
+    executor = _executor(
+        tmp_path, {"provider.deploy.apply.v1": lambda ctx, _args, _runtime: body(ctx)}
+    )
 
     # READ_ONLY and PLAN both refuse; APPLY demands a grant.
     for mode in (ExecutionMode.READ_ONLY, ExecutionMode.PLAN):
@@ -310,15 +326,14 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", raising=False)
     from memassure.core.evidence import store as evidence_store_module
+
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
@@ -337,9 +352,7 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     from memassure.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
@@ -353,7 +366,6 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     assert executor._require_audit_trail is True
 
 
-
 def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch):
     """Production must not start with integrity-only evidence records."""
     import pytest
@@ -362,9 +374,7 @@ def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch)
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
@@ -389,14 +399,13 @@ def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeyp
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     from memassure.core.evidence import store as evidence_store_module
+
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
@@ -422,9 +431,7 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
@@ -432,12 +439,11 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
     from memassure.core.evidence import store as evidence_store_module
     from memassure.core.contracts import event_checkpoint as checkpoint_module
+
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
-    monkeypatch.setattr(
-        checkpoint_module, "is_host_protected_file", lambda _path: True
-    )
+    monkeypatch.setattr(checkpoint_module, "is_host_protected_file", lambda _path: True)
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
 
     executor = Executor(
@@ -448,7 +454,6 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     )
 
     assert executor._require_audit_trail is True
-
 
 
 def test_rev010_f017_production_trust_root_rejects_same_uid_owner(
@@ -462,12 +467,8 @@ def test_rev010_f017_production_trust_root_rejects_same_uid_owner(
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     config.chmod(0o600)
     st = config.stat()
-    monkeypatch.setattr(
-        deployment_module.os, "geteuid", lambda: st.st_uid
-    )
-    monkeypatch.setattr(
-        deployment_module.os, "access", lambda *_args: False
-    )
+    monkeypatch.setattr(deployment_module.os, "geteuid", lambda: st.st_uid)
+    monkeypatch.setattr(deployment_module.os, "access", lambda *_args: False)
 
     with pytest.raises(
         deployment_module.DeploymentConfigError, match="different host principal"
@@ -485,9 +486,7 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     st = config.stat()
-    monkeypatch.setattr(
-        deployment_module.os, "geteuid", lambda: st.st_uid + 1000
-    )
+    monkeypatch.setattr(deployment_module.os, "geteuid", lambda: st.st_uid + 1000)
     monkeypatch.setattr(
         deployment_module.os,
         "access",
@@ -502,25 +501,17 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
         deployment_module._validate_production_trust_root(config, st)
 
 
-
-def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(
-    tmp_path, monkeypatch
-):
+def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(tmp_path, monkeypatch):
     """A distinct owner and non-writable path satisfy the trust-root boundary."""
     from memassure.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
     st = config.stat()
-    monkeypatch.setattr(
-        deployment_module.os, "geteuid", lambda: st.st_uid + 1000
-    )
-    monkeypatch.setattr(
-        deployment_module.os, "access", lambda *_args: False
-    )
+    monkeypatch.setattr(deployment_module.os, "geteuid", lambda: st.st_uid + 1000)
+    monkeypatch.setattr(deployment_module.os, "access", lambda *_args: False)
 
     deployment_module._validate_production_trust_root(config, st)
-
 
 
 def test_rev010_f017_production_trust_root_rejects_symlink(tmp_path):
@@ -542,7 +533,6 @@ def test_rev010_f017_production_trust_root_rejects_symlink(tmp_path):
         deployment_module._read_trusted_config(link)
 
 
-
 def test_rev010_f017_environment_cannot_establish_production_trust_root(
     tmp_path, monkeypatch
 ):
@@ -551,9 +541,7 @@ def test_rev010_f017_environment_cannot_establish_production_trust_root(
     from memassure.core.execution import deployment_mode as deployment_module
 
     missing_config = tmp_path / "missing" / "deployment.json"
-    monkeypatch.setattr(
-        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config
-    )
+    monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config)
     monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
 

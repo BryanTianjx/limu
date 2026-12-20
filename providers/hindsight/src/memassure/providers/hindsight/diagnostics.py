@@ -39,6 +39,7 @@ for them not to be collapsed into one boolean):
 * dependency status — are the services this one depends on present and
   ready (``service_healthy`` means the dependency must be healthy).
 """
+
 from __future__ import annotations
 
 import json
@@ -51,8 +52,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .settings import get_compose_file, get_project_name
 from .client import HindsightAPIError, HindsightClient
-from .compose import (ContainerResolutionError, compose_service_ids,
-                      resolve_env_file)
+from .compose import ContainerResolutionError, compose_service_ids, resolve_env_file
 
 # Every docker/compose probe is a short, read-only query.
 COMMAND_TIMEOUT = 30
@@ -82,8 +82,14 @@ class Check:
     detail: str
     evidence: Dict[str, Any]
 
-    def __init__(self, name: str, ok: bool, detail: str = "",
-                 evidence: Optional[Dict[str, Any]] = None, **extra: Any) -> None:
+    def __init__(
+        self,
+        name: str,
+        ok: bool,
+        detail: str = "",
+        evidence: Optional[Dict[str, Any]] = None,
+        **extra: Any,
+    ) -> None:
         self.name = name
         self.ok = ok
         self.detail = detail
@@ -92,8 +98,12 @@ class Check:
         self.evidence = merged
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"name": self.name, "ok": self.ok, "detail": self.detail,
-                "evidence": self.evidence}
+        return {
+            "name": self.name,
+            "ok": self.ok,
+            "detail": self.detail,
+            "evidence": self.evidence,
+        }
 
 
 @dataclass
@@ -235,10 +245,14 @@ def _parse_state(raw: str) -> Tuple[Optional[str], Optional[str]]:
 class HealthMonitor:
     """Runs the deployment health checks."""
 
-    def __init__(self, mode: str = "basic", client: Optional[HindsightClient] = None,
-                 compose_file: Optional[Path] = None,
-                 project_name: Optional[str] = None,
-                 provider_name: str = "") -> None:
+    def __init__(
+        self,
+        mode: str = "basic",
+        client: Optional[HindsightClient] = None,
+        compose_file: Optional[Path] = None,
+        project_name: Optional[str] = None,
+        provider_name: str = "",
+    ) -> None:
         self.mode = mode
         self.client = client
         # The provider label is only used to label diagnostics; it is
@@ -264,7 +278,9 @@ class HealthMonitor:
         except ValueError:
             return None, ""
 
-    def _load_services(self, compose_file: Optional[Path]) -> Tuple[Dict[str, ServiceSpec], str]:
+    def _load_services(
+        self, compose_file: Optional[Path]
+    ) -> Tuple[Dict[str, ServiceSpec], str]:
         """Read the service list from the compose file.
 
         Returns the services plus a note describing any fallback that was
@@ -293,8 +309,13 @@ class HealthMonitor:
             }
         return services, note
 
-    def _compose_ps(self, compose_file: Optional[Path], project: str, service: str,
-                    profiles: Sequence[str] = ()) -> Tuple[Optional[str], Optional[str]]:
+    def _compose_ps(
+        self,
+        compose_file: Optional[Path],
+        project: str,
+        service: str,
+        profiles: Sequence[str] = (),
+    ) -> Tuple[Optional[str], Optional[str]]:
         """Resolve one service's container id via Compose.
 
         Returns ``(container_id, error)``; a missing container is not an
@@ -306,7 +327,9 @@ class HealthMonitor:
             return None, "no compose file for this deployment"
         try:
             ids = compose_service_ids(
-                compose_file, project, service,
+                compose_file,
+                project,
+                service,
                 env_file=resolve_env_file(compose_file),
                 profiles=profiles,
                 include_stopped=True,
@@ -344,7 +367,9 @@ class HealthMonitor:
         try:
             result = subprocess.run(
                 ["docker", "inspect", "--format", "{{json .State}}", container_id],
-                capture_output=True, text=True, timeout=COMMAND_TIMEOUT,
+                capture_output=True,
+                text=True,
+                timeout=COMMAND_TIMEOUT,
             )
         except (OSError, subprocess.SubprocessError):
             return None, None
@@ -367,7 +392,8 @@ class HealthMonitor:
         probes: List[ServiceProbe] = []
         for spec in services.values():
             container_id, error = self._compose_ps(
-                compose_file, project, spec.name, spec.profiles)
+                compose_file, project, spec.name, spec.profiles
+            )
             state = ServiceState(
                 name=spec.name,
                 exists=container_id is not None,
@@ -380,11 +406,7 @@ class HealthMonitor:
             # (COMPOSE_PROFILES) or when the operator actually deployed it
             # (a container for it exists in this project — Compose only
             # creates one when the profile was active at `up` time).
-            required = (
-                spec.required
-                or _profile_enabled(spec.profiles)
-                or state.exists
-            )
+            required = spec.required or _profile_enabled(spec.profiles) or state.exists
             probes.append(ServiceProbe(spec=spec, state=state, required=required))
         self._probe_cache = (probes, note)
         return probes, note
@@ -419,8 +441,9 @@ class HealthMonitor:
         return False, health
 
     @staticmethod
-    def _dependency_verdict(spec: ServiceSpec,
-                            probes: Dict[str, ServiceProbe]) -> Tuple[bool, str]:
+    def _dependency_verdict(
+        spec: ServiceSpec, probes: Dict[str, ServiceProbe]
+    ) -> Tuple[bool, str]:
         if not spec.depends_on:
             return True, "no dependencies"
         parts: List[str] = []
@@ -446,8 +469,11 @@ class HealthMonitor:
                 parts.append(f"{dependency}={health or 'no healthcheck'}")
                 ok = False
                 continue
-            parts.append(f"{dependency}=healthy" if health == "healthy"
-                         else f"{dependency}=running")
+            parts.append(
+                f"{dependency}=healthy"
+                if health == "healthy"
+                else f"{dependency}=running"
+            )
         return ok, "depends on " + ", ".join(parts)
 
     def _service_checks(self, probes: List[ServiceProbe]) -> List[Check]:
@@ -459,19 +485,26 @@ class HealthMonitor:
             if not probe.required:
                 detail = "optional"
                 if spec.profiles:
-                    detail = ("optional (profile " + ", ".join(spec.profiles)
-                              + " not enabled)")
-                checks.append(Check(
-                    f"service:{spec.name}", True, detail,
-                    evidence={
-                        "service": spec.name,
-                        "required": False,
-                        "profiles": spec.profiles,
-                        "exists": state.exists,
-                        "state": state.state,
-                        "health": state.health,
-                    },
-                ))
+                    detail = (
+                        "optional (profile "
+                        + ", ".join(spec.profiles)
+                        + " not enabled)"
+                    )
+                checks.append(
+                    Check(
+                        f"service:{spec.name}",
+                        True,
+                        detail,
+                        evidence={
+                            "service": spec.name,
+                            "required": False,
+                            "profiles": spec.profiles,
+                            "exists": state.exists,
+                            "state": state.state,
+                            "health": state.health,
+                        },
+                    )
+                )
                 continue
             startup_ok, startup_detail = self._startup_verdict(state)
             health_ok, health_detail = self._health_verdict(state)
@@ -491,27 +524,51 @@ class HealthMonitor:
             }
             if state.probe_error:
                 evidence["error"] = state.probe_error
-            checks.append(Check(
-                f"service:{spec.name}",
-                startup_ok and health_ok and deps_ok,
-                f"{spec.name}: {startup_detail}; {health_detail}",
-                evidence=evidence,
-            ))
-            checks.append(Check(
-                f"service:{spec.name}:startup", startup_ok, startup_detail,
-                evidence={"service": spec.name, "exists": state.exists,
-                          "state": state.state, "container_id": state.container_id},
-            ))
-            checks.append(Check(
-                f"service:{spec.name}:health", health_ok, health_detail,
-                evidence={"service": spec.name, "health": state.health,
-                          "has_healthcheck": spec.has_healthcheck},
-            ))
-            checks.append(Check(
-                f"service:{spec.name}:dependencies", deps_ok, deps_detail,
-                evidence={"service": spec.name, "depends_on": spec.depends_on,
-                          "conditions": spec.conditions},
-            ))
+            checks.append(
+                Check(
+                    f"service:{spec.name}",
+                    startup_ok and health_ok and deps_ok,
+                    f"{spec.name}: {startup_detail}; {health_detail}",
+                    evidence=evidence,
+                )
+            )
+            checks.append(
+                Check(
+                    f"service:{spec.name}:startup",
+                    startup_ok,
+                    startup_detail,
+                    evidence={
+                        "service": spec.name,
+                        "exists": state.exists,
+                        "state": state.state,
+                        "container_id": state.container_id,
+                    },
+                )
+            )
+            checks.append(
+                Check(
+                    f"service:{spec.name}:health",
+                    health_ok,
+                    health_detail,
+                    evidence={
+                        "service": spec.name,
+                        "health": state.health,
+                        "has_healthcheck": spec.has_healthcheck,
+                    },
+                )
+            )
+            checks.append(
+                Check(
+                    f"service:{spec.name}:dependencies",
+                    deps_ok,
+                    deps_detail,
+                    evidence={
+                        "service": spec.name,
+                        "depends_on": spec.depends_on,
+                        "conditions": spec.conditions,
+                    },
+                )
+            )
         return checks
 
     @staticmethod
@@ -551,7 +608,9 @@ class HealthMonitor:
         try:
             result = subprocess.run(
                 ["docker", "info", "--format", "{{.ServerVersion}}"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             return Check("docker", False, f"docker unavailable: {exc}")
@@ -577,9 +636,13 @@ class HealthMonitor:
             return Check("api", False, str(exc)[:200])
         healthy = isinstance(doc, dict) and doc.get("status") == "healthy"
         database = doc.get("database") if isinstance(doc, dict) else None
-        return Check("api", healthy,
-                     f"status={doc.get('status') if isinstance(doc, dict) else 'unknown'}",
-                     database=database, response=doc if isinstance(doc, dict) else {})
+        return Check(
+            "api",
+            healthy,
+            f"status={doc.get('status') if isinstance(doc, dict) else 'unknown'}",
+            database=database,
+            response=doc if isinstance(doc, dict) else {},
+        )
 
     def check_database(self) -> Check:
         """The API reports the database connection; verify it explicitly."""
@@ -600,9 +663,12 @@ class HealthMonitor:
         api_version = doc.get("api_version", "unknown")
         return Check("version", True, f"api_version={api_version}", version=doc)
 
-    def check_llm_reachable(self, base_url: Optional[str] = None,
-                            api_key: Optional[str] = None,
-                            model: Optional[str] = None) -> Check:
+    def check_llm_reachable(
+        self,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> Check:
         """Probe the configured LLM provider with a real completion.
 
         The container healthcheck does not exercise inference, so a stack can
@@ -622,45 +688,67 @@ class HealthMonitor:
         base_url = (base_url or "").rstrip("/")
         if not base_url:
             return Check("llm", False, "no LLM base URL configured")
-        payload = json.dumps({
-            "model": model or "",
-            "messages": [{"role": "user", "content": "ping"}],
-            "max_tokens": 5,
-        }).encode("utf-8")
+        payload = json.dumps(
+            {
+                "model": model or "",
+                "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 5,
+            }
+        ).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        request = urllib.request.Request(base_url + "/chat/completions",
-                                         data=payload, headers=headers, method="POST")
+        request = urllib.request.Request(
+            base_url + "/chat/completions", data=payload, headers=headers, method="POST"
+        )
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:200]
             diagnostic = classify_provider_error(
-                exc, provider=self.provider_name, model=model or "", body=detail)
-            return Check("llm", False, diagnostic.summary,
-                         provider_diagnostic=diagnostic.to_dict(),
-                         category=diagnostic.category.value,
-                         retryable=diagnostic.retryable,
-                         remediation=diagnostic.remediation)
+                exc, provider=self.provider_name, model=model or "", body=detail
+            )
+            return Check(
+                "llm",
+                False,
+                diagnostic.summary,
+                provider_diagnostic=diagnostic.to_dict(),
+                category=diagnostic.category.value,
+                retryable=diagnostic.retryable,
+                remediation=diagnostic.remediation,
+            )
         except (urllib.error.URLError, OSError, ValueError) as exc:
             diagnostic = classify_provider_error(
-                exc, provider=self.provider_name, model=model or "")
-            return Check("llm", False, diagnostic.summary,
-                         provider_diagnostic=diagnostic.to_dict(),
-                         category=diagnostic.category.value,
-                         retryable=diagnostic.retryable,
-                         remediation=diagnostic.remediation)
+                exc, provider=self.provider_name, model=model or ""
+            )
+            return Check(
+                "llm",
+                False,
+                diagnostic.summary,
+                provider_diagnostic=diagnostic.to_dict(),
+                category=diagnostic.category.value,
+                retryable=diagnostic.retryable,
+                remediation=diagnostic.remediation,
+            )
         choices = body.get("choices") if isinstance(body, dict) else None
-        return Check("llm", bool(choices), f"model={body.get('model', '?')}",
-                     model=body.get("model"),
-                     provider=self.provider_name,
-                     category="PASS" if choices else "API_INCOMPATIBLE")
+        return Check(
+            "llm",
+            bool(choices),
+            f"model={body.get('model', '?')}",
+            model=body.get("model"),
+            provider=self.provider_name,
+            category="PASS" if choices else "API_INCOMPATIBLE",
+        )
 
     # ── aggregate ────────────────────────────────────────────────────────
-    def run(self, check_llm: bool = False, llm_base_url: Optional[str] = None,
-            llm_api_key: Optional[str] = None, llm_model: Optional[str] = None) -> HealthReport:
+    def run(
+        self,
+        check_llm: bool = False,
+        llm_base_url: Optional[str] = None,
+        llm_api_key: Optional[str] = None,
+        llm_model: Optional[str] = None,
+    ) -> HealthReport:
         report = HealthReport()
         report.add_check(self.check_docker())
         report.add_check(self.check_containers())
@@ -670,7 +758,9 @@ class HealthMonitor:
         report.add_check(self.check_database())
         report.add_check(self.check_version())
         if check_llm:
-            report.add_check(self.check_llm_reachable(llm_base_url, llm_api_key, llm_model))
+            report.add_check(
+                self.check_llm_reachable(llm_base_url, llm_api_key, llm_model)
+            )
         return report
 
 

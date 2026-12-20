@@ -19,6 +19,7 @@ So this module provides:
 The rule that matters: an unknown value is ``NOT_CHECKED``, never a
 guess and never a PASS (NEG-028..NEG-032).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

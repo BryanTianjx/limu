@@ -16,6 +16,7 @@ These tests assert:
 * NEG-HIN-003: an exception body that contains a token is redacted before
   it leaves the provider error type.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List
@@ -32,6 +33,7 @@ from memassure.providers.hindsight.provider_errors import (
 
 
 # ── NEG-HIN-001 ─────────────────────────────────────────────────────────
+
 
 def test_neg_hin_001_command_execution_is_list_based_without_shell() -> None:
     """NEG-HIN-001: commands run as argument lists, never through a shell.
@@ -70,6 +72,7 @@ def test_neg_hin_001_command_execution_is_list_based_without_shell() -> None:
 
 # ── NEG-HIN-002 ─────────────────────────────────────────────────────────
 
+
 def test_neg_hin_002_api_failure_is_not_disguised_as_an_empty_list() -> None:
     """NEG-HIN-002: a failure is classified as a failure, not as empty."""
     diagnostic = diagnostic_from_http_status(
@@ -82,14 +85,13 @@ def test_neg_hin_002_api_failure_is_not_disguised_as_an_empty_list() -> None:
 
 def test_neg_hin_002_classify_provider_error_structures_the_failure() -> None:
     """The taxonomy returns a category and a stage, not free text."""
-    result = classify_provider_error(
-        ConnectionError("network is unreachable")
-    )
+    result = classify_provider_error(ConnectionError("network is unreachable"))
     assert result.category is ProviderErrorCategory.CONNECTION
     assert result.stage is not None  # a stage is always assigned
 
 
 # ── NEG-HIN-003 ─────────────────────────────────────────────────────────
+
 
 def test_neg_hin_003_a_token_in_an_error_body_is_redacted_at_the_boundary() -> None:
     """NEG-HIN-003: an error body that carries a token is redacted before
@@ -101,10 +103,7 @@ def test_neg_hin_003_a_token_in_an_error_body_is_redacted_at_the_boundary() -> N
     """
     from memassure.core.application import UseCaseResult
 
-    body = (
-        "failed to connect: Authorization: Bearer ghp_abcdefghijklmnop "
-        "timeout"
-    )
+    body = "failed to connect: Authorization: Bearer ghp_abcdefghijklmnop timeout"
     result = UseCaseResult(
         operation_id="op_x",
         operation_type="provider.connect",
@@ -118,8 +117,6 @@ def test_neg_hin_003_a_token_in_an_error_body_is_redacted_at_the_boundary() -> N
 
     # The category is still recorded structurally, so the failure is not
     # disguised as success.
-    diagnostic = diagnostic_from_http_status(
-        502, body, provider="hindsight"
-    )
+    diagnostic = diagnostic_from_http_status(502, body, provider="hindsight")
     assert diagnostic.category is not None
     assert diagnostic.summary  # a summary is always produced

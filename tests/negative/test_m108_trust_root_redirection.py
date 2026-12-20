@@ -76,12 +76,8 @@ def _host_owned_trust_root(monkeypatch):
     from memassure.core.execution import deployment_mode as deployment_module
 
     real_uid = os.geteuid()
-    monkeypatch.setattr(
-        deployment_module.os, "geteuid", lambda: real_uid + 1000
-    )
-    monkeypatch.setattr(
-        deployment_module.os, "access", lambda *_args: False
-    )
+    monkeypatch.setattr(deployment_module.os, "geteuid", lambda: real_uid + 1000)
+    monkeypatch.setattr(deployment_module.os, "access", lambda *_args: False)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -119,9 +115,7 @@ def test_m108_the_environment_cannot_redirect_a_production_trust_root(
     assert resolved.source is DeploymentModeSource.TRUSTED_CONFIG
 
 
-def test_m108_the_redirection_attempt_is_visible_in_the_audit(
-    tmp_path, monkeypatch
-):
+def test_m108_the_redirection_attempt_is_visible_in_the_audit(tmp_path, monkeypatch):
     """The attempt must be visible, not silently dropped.
 
     A downgrade that leaves no trace is a downgrade that will be
@@ -182,9 +176,7 @@ def test_m108_the_redirection_is_refused_even_when_the_fake_is_stricter(
 # ═══════════════════════════════════════════════════════════════════════
 
 
-def test_m108_the_redirection_is_refused_for_the_json_form_too(
-    tmp_path, monkeypatch
-):
+def test_m108_the_redirection_is_refused_for_the_json_form_too(tmp_path, monkeypatch):
     """The trust root has two accepted encodings; both are protected.
 
     The parser accepts a bare mode or a JSON object. A redirection
@@ -209,9 +201,7 @@ def test_m108_the_redirection_is_refused_for_the_json_form_too(
     assert resolved.source is DeploymentModeSource.TRUSTED_CONFIG
 
 
-def test_m108_an_explicit_config_path_wins_over_the_environment(
-    tmp_path, monkeypatch
-):
+def test_m108_an_explicit_config_path_wins_over_the_environment(tmp_path, monkeypatch):
     """An explicit path is how a deployment declares a non-default root.
 
     The environment must not interfere with it either.

@@ -66,9 +66,11 @@ def _executor(authorization, evidence):
         authorization=authorization,
         evidence=evidence,
         guards=build_default_pipeline(authorization=authorization),
-        implementation_registry=OperationImplementationRegistry({
-            "memory.e2e.v1": lambda _context, _arguments, _runtime: {"ok": True},
-        }),
+        implementation_registry=OperationImplementationRegistry(
+            {
+                "memory.e2e.v1": lambda _context, _arguments, _runtime: {"ok": True},
+            }
+        ),
         implementation_runtime=object(),
     )
 

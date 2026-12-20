@@ -9,6 +9,7 @@ The fallback is a *generic* adapter that reports the host as unknown
 rather than pretending. That matters: an unknown host is
 ``NOT_CHECKED``, not a PASS.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List

@@ -248,9 +248,7 @@ def build_context(
         evidence=evidence,
         events=events,
         provider_id="hindsight",
-        implementation_registry=OperationImplementationRegistry(
-            implementations
-        ),
+        implementation_registry=OperationImplementationRegistry(implementations),
         implementation_runtime=runtime,
     )
 

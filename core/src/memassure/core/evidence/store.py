@@ -390,8 +390,9 @@ class EvidenceStore:
             key_id = record.get("mac_key_id")
             verification_key = self._mac_keys.get(key_id)
             if verification_key is None:
-                ok, reason = False, (
-                    f"no retained evidence MAC key matches key id {key_id!r}"
+                ok, reason = (
+                    False,
+                    (f"no retained evidence MAC key matches key id {key_id!r}"),
                 )
             else:
                 ok, reason = verify_mac(record, verification_key)

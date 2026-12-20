@@ -1,10 +1,14 @@
 """Deployment planning and execution with distinct trusted PLAN/APPLY handlers."""
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
-from memassure.core.contracts.operation_types import PROVIDER_DEPLOY, PROVIDER_DEPLOY_PLAN
+from memassure.core.contracts.operation_types import (
+    PROVIDER_DEPLOY,
+    PROVIDER_DEPLOY_PLAN,
+)
 from memassure.core.authorization import plan_digest
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
