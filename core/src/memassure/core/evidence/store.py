@@ -38,7 +38,11 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.contracts.store import atomic_write_text
 from memassure.core.domain.check import CheckResult
-from memassure.core.contracts.keyring import KeyringError, load_keyring
+from memassure.core.contracts.keyring import (
+    KeyringError,
+    is_host_protected_file,
+    load_keyring,
+)
 from memassure.core.evidence.mac import verify_mac
 from memassure.core.evidence.redaction import (
     RedactionLevel,
@@ -182,6 +186,22 @@ class EvidenceStore:
     def has_authenticity_key(self) -> bool:
         """Whether evidence records are authenticated with an HMAC key."""
         return self._mac_key is not None and bool(self._mac_keys)
+
+    @property
+    def has_protected_authenticity_key(self) -> bool:
+        """Whether the active key file is outside the service UID's write boundary."""
+        from memassure.core.evidence.mac import (
+            EVIDENCE_MAC_KEY_FILE_ENV,
+            EVIDENCE_MAC_KEYRING_FILE_ENV,
+        )
+
+        source = (
+            os.environ.get(EVIDENCE_MAC_KEYRING_FILE_ENV)
+            or os.environ.get(EVIDENCE_MAC_KEY_FILE_ENV)
+        )
+        return self.has_authenticity_key and is_host_protected_file(
+            Path(source) if source else None
+        )
 
     # ── building ─────────────────────────────────────────────────────────
     def build(
