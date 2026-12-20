@@ -298,3 +298,52 @@ def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
     )
     assert outcome.refused is True, "APPLY without a grant must be refused"
     assert body.calls == 0
+
+
+def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch):
+    """REV-010-F011: explicit False cannot weaken production enforcement."""
+    import os
+    from memassure.core.execution import deployment_mode as deployment_module
+    from memassure.core.contracts.operation_types import PROVIDER_DEPLOY
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+
+    executor = Executor(
+        authorization=_service(),
+        evidence=EvidenceStore(tmp_path / "evidence"),
+        events=None,
+        require_audit_trail=False,
+    )
+    body = _WriteSpy()
+    outcome = executor.run(
+        operation_type=PROVIDER_DEPLOY,
+        mode=ExecutionMode.APPLY,
+        target="production",
+        body=body,
+    )
+
+    assert outcome.refused is True
+    assert "no event store" in outcome.error
+    assert body.calls == 0
+
+
+def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
+    """The explicit flag can strengthen BASIC mode, never weaken PROD."""
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    executor = Executor(
+        authorization=_service(),
+        evidence=EvidenceStore(tmp_path / "evidence"),
+        events=None,
+        require_audit_trail=True,
+    )
+    assert executor._require_audit_trail is True
