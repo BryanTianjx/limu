@@ -23,11 +23,14 @@ from memassure.core.authorization.identity import (
     VerificationContext,
 )
 from memassure.core.contracts.operation_types import (
+    PROVIDER_DEPLOY,
     PROVIDER_DEPLOY_PLAN,
     PROVIDER_INSPECT,
 )
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
+from memassure.core.execution.operations import DEFAULT_IMPLEMENTATION_IDS
 from memassure.core.execution.guards import (
     REQUIRED_GUARDS,
     GuardPipeline,
@@ -55,12 +58,29 @@ def _evidence(tmp_path: Path) -> EvidenceStore:
     return EvidenceStore(tmp_path / "evidence")
 
 
+def _dispatch(context, _arguments, runtime):
+    return runtime["handler"](context)
+
+
 def _executor(
     authorization: AuthorizationService,
     evidence: EvidenceStore,
+    *,
+    handler=None,
     **kwargs,
 ) -> Executor:
-    return Executor(authorization=authorization, evidence=evidence, **kwargs)
+    registry = OperationImplementationRegistry({
+        implementation_id: _dispatch
+        for implementation_id in DEFAULT_IMPLEMENTATION_IDS.values()
+    })
+    runtime = {"handler": handler or (lambda _context: {"ok": True})}
+    return Executor(
+        authorization=authorization,
+        evidence=evidence,
+        implementation_registry=registry,
+        implementation_runtime=runtime,
+        **kwargs,
+    )
 
 
 class _CountingBody:
@@ -131,13 +151,12 @@ def test_lookalike_never_reaches_the_body(tmp_path):
     body = _CountingBody()
     lookalike = _allow_pipeline(authorization)
     with pytest.raises(ValueError):
-        executor = _executor(authorization, evidence, guards=lookalike)
+        executor = _executor(authorization, evidence, handler=body, guards=lookalike)
         executor.run(
-            operation_type="test.apply",
+            operation_type=PROVIDER_DEPLOY,
             mode=ExecutionMode.APPLY,
             target="target",
-            body=body,
-        )
+            )
     assert body.calls == 0
 
 
@@ -152,12 +171,12 @@ def test_permissive_policy_cannot_skip_apply_grant(tmp_path):
         authorization,
         evidence,
         policy=_PermissivePolicy(),
+        handler=body,
     )
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.APPLY,
         target="target",
-        body=body,
     )
     assert outcome.refused is True
     assert body.calls == 0
@@ -167,12 +186,11 @@ def test_permissive_policy_cannot_skip_isolated_test_grant(tmp_path):
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
-    executor = _executor(authorization, evidence, policy=_PermissivePolicy())
+    executor = _executor(authorization, evidence, handler=body, policy=_PermissivePolicy())
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.ISOLATED_TEST,
         target="target",
-        body=body,
     )
     assert outcome.refused is True
     assert body.calls == 0
@@ -182,12 +200,11 @@ def test_read_only_write_operation_requires_grant(tmp_path):
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
-    executor = _executor(authorization, evidence)
+    executor = _executor(authorization, evidence, handler=body)
     outcome = executor.run(
-        operation_type="test.apply",  # not a trusted read-only operation
+        operation_type=PROVIDER_DEPLOY,  # not a trusted read-only operation
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=body,
     )
     assert outcome.refused is True
     assert body.calls == 0
@@ -197,12 +214,11 @@ def test_read_only_inspection_operation_needs_no_grant(tmp_path):
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
-    executor = _executor(authorization, evidence)
+    executor = _executor(authorization, evidence, handler=body)
     outcome = executor.run(
         operation_type=PROVIDER_INSPECT,  # trusted read-only
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=body,
     )
     assert outcome.refused is False
     assert body.calls == 1
@@ -220,12 +236,11 @@ def test_plan_needs_no_grant(tmp_path):
     authorization = _service()
     evidence = _evidence(tmp_path)
     body = _CountingBody()
-    executor = _executor(authorization, evidence)
+    executor = _executor(authorization, evidence, handler=body)
     outcome = executor.run(
         operation_type=PROVIDER_DEPLOY_PLAN,  # trusted pure operation
         mode=ExecutionMode.PLAN,
         target="target",
-        body=body,
     )
     assert outcome.refused is False
     assert body.calls == 1
@@ -244,10 +259,9 @@ def test_plan_refuses_a_write_operation(tmp_path):
     body = _CountingBody()
     executor = _executor(authorization, evidence)
     outcome = executor.run(
-        operation_type="test.apply",  # not a trusted pure operation
+        operation_type=PROVIDER_DEPLOY,  # not a trusted pure operation
         mode=ExecutionMode.PLAN,
         target="target",
-        body=body,
     )
     assert outcome.refused is True
     assert body.calls == 0
