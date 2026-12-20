@@ -186,7 +186,7 @@ class JsonlEventStore:
     @property
     def has_authenticated_checkpoint(self) -> bool:
         """Whether the event checkpoint is protected by an HMAC anchor key."""
-        return self._checkpoint._anchor_key is not None
+        return self._checkpoint.has_protected_anchor_key
 
     # ── file handling ────────────────────────────────────────────────────
     def _ensure_ready(self) -> None:
