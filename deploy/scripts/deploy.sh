@@ -69,13 +69,222 @@ chmod 600 "$ENV_FILE"
 # host that does not set the variable. Include it only when the path is
 # known; deploy.sh wires it up here so the base file stays valid everywhere.
 COMPOSE_FILES=("$COMPOSE_FILE")
-if [[ -n "${HERMES_AUTH_JSON_HOST:-}" ]]; then
+# Docker Compose reads the env file for interpolation, but the shell does
+# not. Resolve the optional mount selector with the same precedence:
+# exported process environment first, then the profile .env file.
+CREDENTIAL_PATH=""
+CREDENTIAL_CONFIGURED=0
+if [[ "${HERMES_AUTH_JSON_HOST+x}" ]]; then
+  CREDENTIAL_PATH="$HERMES_AUTH_JSON_HOST"
+  CREDENTIAL_CONFIGURED=1
+else
+  CREDENTIAL_LINE="$(grep -E '^[[:space:]]*(export[[:space:]]+)?HERMES_AUTH_JSON_HOST=' "$ENV_FILE" | tail -n 1 || true)"
+  if [[ -n "$CREDENTIAL_LINE" ]]; then
+    CREDENTIAL_PATH="${CREDENTIAL_LINE#*=}"
+    CREDENTIAL_PATH="${CREDENTIAL_PATH%
+
+# ── 1. Preflight ────────────────────────────────────────────────────────
+echo "==> [1/10] Preflight"
+command -v docker >/dev/null 2>&1 || { echo "Docker is required." >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker daemon is unavailable." >&2; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "Docker Compose V2 is required." >&2; exit 1; }
+echo "    ✓ docker and compose available"
+
+# ── 2. Configuration validation ─────────────────────────────────────────
+echo "==> [2/10] Configuration validation"
+cd "$COMPOSE_DIR"
+COMPOSE_ARGS=()
+for compose_file in "${COMPOSE_FILES[@]}"; do
+  COMPOSE_ARGS+=(-f "$compose_file")
+done
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" config >/dev/null
+echo "    ✓ compose configuration valid"
+
+# ── 3/4. Image digest resolution and signature verification ─────────────
+HINDSIGHT_IMAGE_REPOSITORY="${HINDSIGHT_IMAGE_REPOSITORY:-ghcr.io/vectorize-io/hindsight}"
+HINDSIGHT_IMAGE_REFERENCE_TAG="$(grep -E '^HINDSIGHT_IMAGE_TAG=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+[[ -n "$HINDSIGHT_IMAGE_REFERENCE_TAG" ]] || {
+  echo "HINDSIGHT_IMAGE_TAG is missing from $ENV_FILE; refusing to deploy an unreviewed image." >&2
+  exit 1
+}
+RESOLVED_DIGEST=""
+RESOLVED_IMAGE=""
+
+# Resolve the digest FIRST, then verify the signature against that immutable
+# reference. Verifying the tag first would leave a window in which the tag
+# could be re-pointed at different content between verification and pull
+# (DEP-04): the signature must cover exactly what gets deployed.
+echo "==> [3/10] Digest resolution"
+docker pull --quiet "${HINDSIGHT_IMAGE_REPOSITORY}:${HINDSIGHT_IMAGE_REFERENCE_TAG}" >/dev/null \
+  || { echo "Failed to resolve image ${HINDSIGHT_IMAGE_REPOSITORY}:${HINDSIGHT_IMAGE_REFERENCE_TAG} from the registry." >&2; exit 1; }
+REPO_DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' \
+  "${HINDSIGHT_IMAGE_REPOSITORY}:${HINDSIGHT_IMAGE_REFERENCE_TAG}" 2>/dev/null || true)"
+if [[ -z "$REPO_DIGEST" || "$REPO_DIGEST" != *@sha256:* ]]; then
+  echo "Could not resolve an immutable digest for ${HINDSIGHT_IMAGE_REPOSITORY}:${HINDSIGHT_IMAGE_REFERENCE_TAG}" >&2
+  exit 1
+fi
+RESOLVED_DIGEST="${REPO_DIGEST#*@}"
+RESOLVED_IMAGE="$REPO_DIGEST"
+echo "    ✓ resolved digest: $RESOLVED_DIGEST"
+
+echo "==> [4/10] Image signature verification"
+if [[ "$VERIFY" == 1 ]]; then
+  command -v cosign >/dev/null 2>&1 || {
+    echo "--verify requires cosign. Install: https://github.com/sigstore/cosign/releases" >&2
+    exit 1
+  }
+  echo "    verifying $RESOLVED_IMAGE"
+  cosign verify "$RESOLVED_IMAGE" \
+    --certificate-identity-regexp '^https://github\.com/vectorize-io/hindsight/' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null \
+    || { echo "Cosign verification FAILED for $RESOLVED_IMAGE; aborting deploy." >&2; exit 1; }
+  echo "    ✓ cosign verification PASSED (signature covers the deployed digest)"
+else
+  echo "    skipped (pass --verify to enable)"
+fi
+
+# Pin the deployment to the digest: the tag can never shift under us, and the
+# signature we verified above applies to exactly this content.
+export HINDSIGHT_IMAGE="$RESOLVED_IMAGE"
+
+# ── 5. Backup gate ──────────────────────────────────────────────────────
+echo "==> [5/10] Backup gate"
+if [[ "$UPGRADE" == 1 && "$SKIP_BACKUP_GATE" == 0 ]]; then
+  BACKUP_SCRIPT="$REPO_ROOT/toolkit/scripts/hindsight_backup_cron.sh"
+  if [[ ! -x "$BACKUP_SCRIPT" ]]; then
+    echo "    backup script missing or not executable: $BACKUP_SCRIPT" >&2
+    exit 1
+  fi
+  "$BACKUP_SCRIPT" --mode "$MODE"
+  echo "    ✓ fresh backup created"
+elif [[ "$SKIP_BACKUP_GATE" == 1 && "$UPGRADE" == 1 ]]; then
+  echo "    ⚠ skipped by --skip-backup-gate"
+else
+  echo "    not required (use --upgrade to enforce)"
+fi
+
+# ── 6. Deployment ───────────────────────────────────────────────────────
+echo "==> [6/10] Deployment"
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" up -d
+docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" ps
+
+# ── 7. Migration check ──────────────────────────────────────────────────
+echo "==> [7/10] Database migration check"
+APP_CONTAINER="hindsight-app"
+[[ "$MODE" == "production" ]] && APP_CONTAINER="hindsight-prod-app"
+if docker exec -i "$APP_CONTAINER" hindsight-admin run-db-migration >/tmp/hs-migration.log 2>&1; then
+  echo "    ✓ migrations up to date"
+  MIGRATION_STATUS="ok"
+else
+  echo "    ✗ migration failed:" >&2
+  tail -20 /tmp/hs-migration.log >&2 || true
+  MIGRATION_STATUS="failed"
+fi
+
+# ── 8. Health check ─────────────────────────────────────────────────────
+echo "==> [8/10] Health check"
+API_PORT=8888
+[[ "$MODE" == "production" ]] && API_PORT=8889
+HEALTH_OK=0
+for _ in $(seq 1 30); do
+  if curl -fsS --max-time 5 "http://127.0.0.1:${API_PORT}/health" >/tmp/hs-health.json 2>/dev/null; then
+    HEALTH_OK=1; break
+  fi
+  sleep 2
+done
+if [[ "$HEALTH_OK" == 1 ]]; then
+  DB_STATE="$(python3 -c "
+import json,sys
+try:
+    print(json.load(open('/tmp/hs-health.json')).get('database','unknown'))
+except Exception:
+    print('unknown')
+" 2>/dev/null || echo unknown)"
+  echo "    ✓ API healthy (database=$DB_STATE)"
+else
+  echo "    ✗ API did not become healthy in time" >&2
+fi
+
+# ── 9. LLM inference check ─────────────────────────────────────────────
+echo "==> [9/10] LLM inference check"
+LLM_STATUS="skipped"
+if [[ "$SKIP_LLM_CHECK" == 1 ]]; then
+  echo "    skipped by --skip-llm-check"
+else
+  # A healthy API says nothing about the inference path: the container can be
+  # healthy while its LLM provider is unreachable. Ask the provider directly.
+  if docker exec -i "$APP_CONTAINER" python3 - <<'PY' >/tmp/hs-llm.log 2>&1
+import os, urllib.request, json
+base = os.environ.get("HINDSIGHT_API_LLM_BASE_URL", "").rstrip("/")
+key  = os.environ.get("HINDSIGHT_API_LLM_API_KEY", "")
+model= os.environ.get("HINDSIGHT_API_LLM_MODEL", "")
+if not base:
+    print("NO_BASE_URL"); raise SystemExit(2)
+req = urllib.request.Request(base + "/chat/completions",
+    data=json.dumps({"model": model, "messages":[{"role":"user","content":"ping"}], "max_tokens":5}).encode(),
+    headers={"Content-Type":"application/json", "Authorization": f"Bearer {key}"}, method="POST")
+with urllib.request.urlopen(req, timeout=60) as r:
+    body = json.loads(r.read().decode())
+print("OK", body.get("model",""), len(body.get("choices",[])))
+PY
+  then
+    echo "    ✓ LLM inference OK ($(cat /tmp/hs-llm.log))"
+    LLM_STATUS="ok"
+  else
+    echo "    ✗ LLM inference failed:" >&2
+    tail -5 /tmp/hs-llm.log >&2 || true
+    LLM_STATUS="failed"
+  fi
+fi
+
+# ── 10. Deployment evidence ─────────────────────────────────────────────
+echo "==> [10/10] Deployment evidence"
+mkdir -p "$REPORT_DIR"
+EVIDENCE_FILE="${EVIDENCE_FILE:-$REPORT_DIR/deployment-evidence-$(date -u +%Y%m%dT%H%M%SZ).json}"
+cat > "$EVIDENCE_FILE" <<JSON
+{
+  "evidence_version": "1.0",
+  "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "deployment_mode": "$MODE",
+  "image_repository": "$HINDSIGHT_IMAGE_REPOSITORY",
+  "image_tag": "$HINDSIGHT_IMAGE_REFERENCE_TAG",
+  "image_digest": "$RESOLVED_DIGEST",
+  "deployed_image": "$RESOLVED_IMAGE",
+  "signature_verified": $([[ "$VERIFY" == 1 ]] && echo true || echo false),
+  "backup_gate": $([[ "$UPGRADE" == 1 && "$SKIP_BACKUP_GATE" == 0 ]] && echo true || echo false),
+  "migration_status": "$MIGRATION_STATUS",
+  "api_healthy": $([[ "$HEALTH_OK" == 1 ]] && echo true || echo false),
+  "llm_inference": "$LLM_STATUS"
+}
+JSON
+chmod 600 "$EVIDENCE_FILE"
+echo "    ✓ evidence: $EVIDENCE_FILE"
+
+echo
+echo "Deployment finished for profile: $MODE"
+echo "  image   : $RESOLVED_IMAGE"
+echo "  evidence: $EVIDENCE_FILE"
+if [[ "$HEALTH_OK" != 1 || "$LLM_STATUS" == "failed" || "$MIGRATION_STATUS" == "failed" ]]; then
+  echo "  ⚠ one or more post-deployment checks failed — review the evidence file" >&2
+  exit 1
+fi
+\\r'}"
+    if [[ "$CREDENTIAL_PATH" == \\"*\\" && "${#CREDENTIAL_PATH}" -ge 2 ]]; then
+      CREDENTIAL_PATH="${CREDENTIAL_PATH:1:${#CREDENTIAL_PATH}-2}"
+    elif [[ "$CREDENTIAL_PATH" == \\'*\\' && "${#CREDENTIAL_PATH}" -ge 2 ]]; then
+      CREDENTIAL_PATH="${CREDENTIAL_PATH:1:${#CREDENTIAL_PATH}-2}"
+    fi
+    CREDENTIAL_CONFIGURED=1
+  fi
+fi
+if [[ "$CREDENTIAL_CONFIGURED" == 1 ]]; then
+  [[ -n "$CREDENTIAL_PATH" ]] || {
+    echo "HERMES_AUTH_JSON_HOST is configured but empty; refusing to deploy." >&2
+    exit 1
+  }
   CRED_OVERRIDE="$COMPOSE_DIR/hindsight.auth-mount.yaml"
   [[ -f "$CRED_OVERRIDE" ]] || { echo "Missing credential override: $CRED_OVERRIDE" >&2; exit 1; }
   COMPOSE_FILES+=("$CRED_OVERRIDE")
-elif [[ -n "${HERMES_AUTH_JSON_HOST+x}" ]]; then
-  echo "HERMES_AUTH_JSON_HOST is set but empty; refusing to deploy without a credential path." >&2
-  exit 1
 fi
 
 # ── 1. Preflight ────────────────────────────────────────────────────────
