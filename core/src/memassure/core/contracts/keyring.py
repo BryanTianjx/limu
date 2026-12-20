@@ -83,10 +83,11 @@ def is_host_protected_file(path: Optional[Path]) -> bool:
         return False
     candidate = Path(path)
     try:
-        st = candidate.stat()
-        if st.st_uid == os.geteuid() or os.access(candidate, os.W_OK):
+        resolved = candidate.resolve(strict=True)
+        st = resolved.stat()
+        if st.st_uid == os.geteuid() or os.access(resolved, os.W_OK):
             return False
-        for directory in (candidate.parent, *candidate.parent.parents):
+        for directory in (resolved.parent, *resolved.parent.parents):
             if os.access(directory, os.W_OK):
                 return False
         return True
