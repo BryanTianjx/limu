@@ -66,14 +66,11 @@ def _aggregate(
                 }
             )
 
-    def body(_op: Any) -> Dict[str, Any]:
-        return {"checks": checks, "summary": summary}
-
     outcome = context.executor.run(
         operation_type=operation_type,
         mode=ExecutionMode.READ_ONLY,
         target=operation_type,
-        body=body,
+        implementation_args={"checks": checks, "summary": summary},
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         evidence_type="validation",
@@ -138,6 +135,26 @@ def reliability_workflow(
     return _aggregate(steps, operation_type=WORKFLOW_RELIABILITY, context=context)
 
 
+def _handle_workflow_aggregate(
+    _op: Any, args: Dict[str, Any], _runtime: Any
+) -> Dict[str, Any]:
+    """Return the already-computed workflow aggregation as structured data."""
+    checks = args.get("checks", [])
+    summary = args.get("summary", {})
+    if not isinstance(checks, list) or not isinstance(summary, dict):
+        raise TypeError("workflow aggregate arguments have an invalid shape")
+    return {"checks": checks, "summary": summary}
+
+
+def workflow_implementations() -> Dict[str, Any]:
+    """Return the trusted handlers for the three workflow operation types."""
+    return {
+        "workflow.audit.v1": _handle_workflow_aggregate,
+        "workflow.launch.v1": _handle_workflow_aggregate,
+        "workflow.reliability.v1": _handle_workflow_aggregate,
+    }
+
+
 #: The workflows the CLI exposes.
 WORKFLOWS: Dict[str, Callable[..., UseCaseResult]] = {
     "audit": audit_workflow,
@@ -176,4 +193,5 @@ __all__ = [
     "reliability_workflow",
     "workflow_catalogue",
     "WORKFLOWS",
+    "workflow_implementations",
 ]
