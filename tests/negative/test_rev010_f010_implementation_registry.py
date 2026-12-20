@@ -2,6 +2,7 @@
 
 import pytest
 
+from memassure.core.application.implementations import application_implementations
 from memassure.core.contracts.operation_types import KNOWN_OPERATION_TYPES
 from memassure.core.execution.operations import (
     DEFAULT_IMPLEMENTATION_IDS,
@@ -16,6 +17,14 @@ def test_every_known_operation_has_a_unique_trusted_implementation_id():
     assert set(DEFAULT_IMPLEMENTATION_IDS) == set(KNOWN_OPERATION_TYPES)
     ids = [registry.implementation_id(name) for name in KNOWN_OPERATION_TYPES]
     assert len(ids) == len(set(ids))
+
+
+
+def test_application_composition_registers_every_known_implementation():
+    implementations = application_implementations()
+
+    assert set(implementations) == set(DEFAULT_IMPLEMENTATION_IDS.values())
+
 
 
 def test_operation_spec_carries_its_trusted_implementation_identity():
