@@ -41,6 +41,7 @@ import pytest
 from memassure.core.contracts.provider import CheckResult
 
 from memassure.core.application import UseCaseContext
+from memassure.core.application.runtime import ApplicationRuntime
 from memassure.core.application.workflow import (
     audit_workflow,
     launch_workflow,
@@ -192,10 +193,31 @@ def _context(tmp_path) -> UseCaseContext:
     """
     store = EvidenceStore(Path(tmp_path))
     authorization = AuthorizationService()
-    executor = Executor(authorization=authorization, evidence=store)
-    return UseCaseContext(
-        executor=executor, provider=_FakeProvider(), operations=_OperationsStub()
+    runtime = ApplicationRuntime(
+        provider_factory=_FakeProvider,
+        operations_factory=_OperationsStub,
+        authorization=authorization,
+        deployment_mode=__import__(
+            "memassure.core.execution.deployment_mode",
+            fromlist=["DeploymentMode"],
+        ).DeploymentMode.BASIC,
     )
+    from memassure.core.application.provider import provider_implementations
+    from memassure.core.application.backup import backup_implementations
+    from memassure.core.application.deployment import deployment_implementations
+    from memassure.core.application.workflow import workflow_implementations
+
+    implementations = provider_implementations()
+    implementations.update(backup_implementations())
+    implementations.update(deployment_implementations())
+    implementations.update(workflow_implementations())
+    executor = Executor(
+        authorization=authorization,
+        evidence=store,
+        implementation_registry=OperationImplementationRegistry(implementations),
+        implementation_runtime=runtime,
+    )
+    return UseCaseContext(executor=executor, runtime=runtime)
 
 
 def test_m101_every_workflow_runs_in_a_read_only_mode(tmp_path):
