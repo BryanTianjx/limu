@@ -159,6 +159,13 @@ class EventCheckpoint:
                 key_env_name=KEY_ENV,
                 key_file_env_name=KEY_FILE_ENV,
             )
+        configured_keyring = os.environ.get(KEYRING_FILE_ENV, "")
+        configured_key_file = os.environ.get(KEY_FILE_ENV, "")
+        self._anchor_key_source_path = (
+            Path(configured_keyring or configured_key_file)
+            if configured_keyring or configured_key_file
+            else (Path(anchor_key_path) if anchor_key_path is not None else None)
+        )
         except KeyringError:
             raise
         if anchor_key_path is not None and self._anchor_key is None:
@@ -173,12 +180,8 @@ class EventCheckpoint:
     @property
     def has_protected_anchor_key(self) -> bool:
         """Whether the active anchor key file is outside the service UID's write boundary."""
-        source = (
-            os.environ.get(KEYRING_FILE_ENV)
-            or os.environ.get(KEY_FILE_ENV)
-        )
         return self._anchor_key is not None and is_host_protected_file(
-            Path(source) if source else None
+            self._anchor_key_source_path
         )
 
     # ── reading ────────────────────────────────────────────────────────
