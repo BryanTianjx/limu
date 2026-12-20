@@ -28,6 +28,7 @@ import pytest
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import AuthorizationService
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.domain.operation import ExecutionMode
 
 
@@ -100,6 +101,10 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
         events=None,  # deliberately no audit trail
         guards=None,
         require_audit_trail=True,  # the production requirement
+        implementation_registry=OperationImplementationRegistry({
+            "provider.deploy.apply.v1": lambda _context, _arguments, _runtime: {"ok": True}
+        }),
+        implementation_runtime=object(),
     )
 
     calls: list[int] = []
@@ -109,10 +114,9 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
         return {"ok": True}
 
     outcome = executor.run(
-        operation_type="memory.write",  # a write in the registry
+        operation_type="provider.deploy",  # a trusted write operation
         mode=ExecutionMode.PLAN,  # and a mode that must not run it
         target="bank",
-        body=body,
     )
 
     assert outcome.refused is True
