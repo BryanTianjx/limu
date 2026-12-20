@@ -181,7 +181,9 @@ class Executor:
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
         if self._deployment_mode is DeploymentMode.PRODUCTION:
-            if not bool(getattr(self.evidence, "has_protected_authenticity_key", False)):
+            if not bool(
+                getattr(self.evidence, "has_protected_authenticity_key", False)
+            ):
                 raise ValueError(
                     "production deployment requires an EvidenceStore with "
                     "a host-protected evidence MAC key (REV-010-F016)"
@@ -196,9 +198,9 @@ class Executor:
             ):
                 raise ValueError(
                     "production deployment requires an event checkpoint "
-                    "anchor MAC key stored outside the service UID write boundary (REV-010-F016)"
+                    "anchor MAC key stored outside the service UID write "
+                    "boundary (REV-010-F016)"
                 )
-        self._deployment_mode = self._deployment.mode
         # REV-009-F004: the audit-trail requirement is a property of
         # the deployment, resolved once here rather than discovered at
         # run time. A production executor refuses a side-effecting
