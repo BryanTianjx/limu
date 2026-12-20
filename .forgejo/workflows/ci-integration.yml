@@ -19,12 +19,17 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+          mkdir -p "$WORKSPACE"
           rm -rf /tmp/memassure-checkout
           git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
           git -C /tmp/memassure-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
           git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          cp -a /tmp/memassure-checkout/. .
+          find "$WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/memassure-checkout/. "$WORKSPACE"/
+          cd "$WORKSPACE"
+          test -f ci/gate.sh
+          echo "workspace ready: $WORKSPACE at $(git rev-parse HEAD)"
       - name: Ensure uv
         run: |
           set -euo pipefail
@@ -48,12 +53,17 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+          mkdir -p "$WORKSPACE"
           rm -rf /tmp/memassure-checkout
           git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/memassure.git" /tmp/memassure-checkout
           git -C /tmp/memassure-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
           git -C /tmp/memassure-checkout checkout --force "${GITHUB_SHA}"
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          cp -a /tmp/memassure-checkout/. .
+          find "$WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/memassure-checkout/. "$WORKSPACE"/
+          cd "$WORKSPACE"
+          test -f ci/gate.sh
+          echo "workspace ready: $WORKSPACE at $(git rev-parse HEAD)"
       - name: Ensure uv
         run: |
           set -euo pipefail
