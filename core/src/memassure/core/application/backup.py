@@ -1,17 +1,7 @@
 """Backup and restore use cases.
 
-The distinction the audit insists on (PRD-001 §E, R11-T13): **backup
-integrity and restore availability are different claims.** A checksum
-proves the file is intact; only a drill proves the backup can be
-restored. So this module keeps them apart:
-
-* :func:`verify_backup` -- integrity only. Read-only.
-* :func:`test_restore` -- a real restore into an isolated target. A
-  controlled side effect, and therefore gated.
-* :func:`create_backup` -- writes a new backup. Gated.
-
-A report that says "backup verified" without saying "restore verified"
-is not allowed to imply the second.
+Integrity verification, backup creation and isolated restore drills are
+implemented by trusted handlers registered at the application composition root.
 """
 from __future__ import annotations
 
@@ -22,9 +12,95 @@ from memassure.core.contracts.operation_types import BACKUP_CREATE, BACKUP_VERIF
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
-#: The scope names a backup or restore operation needs authorized.
 BACKUP_SCOPE = ("backup.read", "backup.write")
 RESTORE_SCOPE = ("backup.read", "restore.write")
+
+
+def _handle_verify_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+    operations = runtime.operations
+    target = args.get("target")
+    mode = str(args.get("mode", "basic"))
+    checks: List[Dict[str, Any]] = []
+    summary: Dict[str, Any] = {"mode": mode}
+    artifacts = operations.list_backups()
+    summary["backup_count"] = len(artifacts)
+    if not artifacts:
+        checks.append(
+            check(
+                "backup.inventory",
+                CheckResult.NOT_CHECKED,
+                "no backup artifact was found to verify",
+            )
+        )
+    else:
+        checks.append(
+            check(
+                "backup.inventory",
+                CheckResult.PASS,
+                f"{len(artifacts)} backup artifact(s) found",
+            )
+        )
+    problems = operations.verify_backups()
+    summary["problems"] = problems
+    checks.append(
+        check(
+            "backup.integrity",
+            CheckResult.FAIL if problems else CheckResult.PASS,
+            f"{len(problems)} problem(s)" if problems else "all checksums agree",
+        )
+    )
+    if target:
+        try:
+            verdict = operations.verify_backup(str(target))
+            summary["target"] = verdict
+            checks.append(
+                check(
+                    "backup.target",
+                    CheckResult.PASS if verdict.get("valid") else CheckResult.FAIL,
+                    str(verdict.get("reason", "")) or "verified",
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - adapter boundary
+            checks.append(check("backup.target", CheckResult.FAIL, str(exc)))
+    summary["restore_verified"] = False
+    summary["note"] = "integrity was verified; restore availability was NOT tested"
+    return {"checks": checks, "summary": summary}
+
+
+def _handle_create_backup(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+    artifact = runtime.operations.create_backup(label=args.get("label"))
+    return {
+        "checks": [
+            check(
+                "backup.create",
+                CheckResult.PASS,
+                f"backup {artifact.backup_id} created",
+            )
+        ],
+        "summary": {
+            "backup": artifact.to_dict(),
+            "restore_verified": artifact.restore_verified,
+        },
+    }
+
+
+def _handle_test_restore(_op: Any, args: Dict[str, Any], runtime: Any) -> Dict[str, Any]:
+    target = str(args["target"])
+    container_name = str(args.get("container_name", "hindsight-restore-drill"))
+    result = runtime.operations.test_restore(target, container_name=container_name)
+    return {
+        "checks": [
+            check(
+                "restore.drill",
+                CheckResult.PASS if result.ok else CheckResult.FAIL,
+                result.detail,
+            )
+        ],
+        "summary": {
+            "drill": result.report,
+            "restore_verified": result.restore_verified,
+        },
+    }
 
 
 def verify_backup(
@@ -33,72 +109,12 @@ def verify_backup(
     target: Optional[str] = None,
     mode: str = "basic",
 ) -> UseCaseResult:
-    """Verify the *integrity* of backups.
-
-    This does not prove that a backup can be restored. It proves that the
-    artifact and its checksum agree.
-    """
-    def body(_op: Any) -> Dict[str, Any]:
-        operations = context.operations
-        checks: List[Dict[str, Any]] = []
-        summary: Dict[str, Any] = {"mode": mode}
-
-        artifacts = operations.list_backups()
-        summary["backup_count"] = len(artifacts)
-        if not artifacts:
-            checks.append(
-                check(
-                    "backup.inventory",
-                    CheckResult.NOT_CHECKED,
-                    "no backup artifact was found to verify",
-                )
-            )
-        else:
-            checks.append(
-                check(
-                    "backup.inventory",
-                    CheckResult.PASS,
-                    f"{len(artifacts)} backup artifact(s) found",
-                )
-            )
-
-        problems = operations.verify_backups()
-        summary["problems"] = problems
-        checks.append(
-            check(
-                "backup.integrity",
-                CheckResult.FAIL if problems else CheckResult.PASS,
-                f"{len(problems)} problem(s)" if problems else "all checksums agree",
-            )
-        )
-
-        if target:
-            try:
-                verdict = operations.verify_backup(target)
-                summary["target"] = verdict
-                checks.append(
-                    check(
-                        "backup.target",
-                        CheckResult.PASS if verdict.get("valid") else CheckResult.FAIL,
-                        str(verdict.get("reason", "")) or "verified",
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 - adapter boundary
-                checks.append(
-                    check("backup.target", CheckResult.FAIL, str(exc))
-                )
-
-        summary["restore_verified"] = False
-        summary["note"] = (
-            "integrity was verified; restore availability was NOT tested"
-        )
-        return {"checks": checks, "summary": summary}
-
+    """Verify backup integrity without claiming restore availability."""
     outcome = context.executor.run(
         operation_type=BACKUP_VERIFY,
         mode=ExecutionMode.READ_ONLY,
         target=target or mode,
-        body=body,
+        implementation_args={"target": target, "mode": mode},
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         evidence_type="backup_restore",
@@ -114,34 +130,13 @@ def create_backup(
     mode: str = "basic",
     grant_id: Optional[str] = None,
 ) -> UseCaseResult:
-    """Create a new backup.
-
-    This writes to the deployment's backup directory, so it needs a grant.
-    """
+    """Create a backup under an authorization grant."""
     plan = {"operation": "backup.create", "label": label or "", "mode": mode}
-
-    def body(_op: Any) -> Dict[str, Any]:
-        artifact = context.operations.create_backup(label=label)
-        checks = [
-            check(
-                "backup.create",
-                CheckResult.PASS,
-                f"backup {artifact.backup_id} created",
-            )
-        ]
-        return {
-            "checks": checks,
-            "summary": {
-                "backup": artifact.to_dict(),
-                "restore_verified": artifact.restore_verified,
-            },
-        }
-
     outcome = context.executor.run(
         operation_type=BACKUP_CREATE,
         mode=ExecutionMode.APPLY,
         target=mode,
-        body=body,
+        implementation_args={"label": label},
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         plan=plan,
@@ -161,42 +156,18 @@ def test_restore(
     container_name: str = "hindsight-restore-drill",
     grant_id: Optional[str] = None,
 ) -> UseCaseResult:
-    """Prove a backup can be restored -- in an isolated target.
-
-    The drill restores into a throwaway container, never over the
-    production deployment (ADR-020).
-    """
+    """Prove a backup can be restored into a disposable target."""
     plan = {
         "operation": "restore.drill",
         "target": target,
         "mode": mode,
         "container": container_name,
     }
-
-    def body(_op: Any) -> Dict[str, Any]:
-        result = context.operations.test_restore(
-            target, container_name=container_name
-        )
-        checks = [
-            check(
-                "restore.drill",
-                CheckResult.PASS if result.ok else CheckResult.FAIL,
-                result.detail,
-            )
-        ]
-        return {
-            "checks": checks,
-            "summary": {
-                "drill": result.report,
-                "restore_verified": result.restore_verified,
-            },
-        }
-
     outcome = context.executor.run(
         operation_type=RESTORE_DRILL,
         mode=ExecutionMode.ISOLATED_TEST,
         target=target,
-        body=body,
+        implementation_args={"target": target, "container_name": container_name},
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         plan=plan,
@@ -212,8 +183,16 @@ def test_restore(
     return _to_result(outcome)
 
 
+def backup_implementations() -> Dict[str, Any]:
+    """Return fixed backup handlers for trusted composition."""
+    return {
+        "backup.verify.v1": _handle_verify_backup,
+        "backup.create.v1": _handle_create_backup,
+        "restore.drill.v1": _handle_test_restore,
+    }
+
+
 def _to_result(outcome: Any) -> UseCaseResult:
-    """Convert an execution outcome into the shared use-case result."""
     return UseCaseResult(
         operation_id=outcome.context.operation_id,
         operation_type=outcome.context.operation_type,
@@ -227,4 +206,4 @@ def _to_result(outcome: Any) -> UseCaseResult:
     )
 
 
-__all__ = ["verify_backup", "create_backup", "test_restore"]
+__all__ = ["verify_backup", "create_backup", "test_restore", "backup_implementations"]
