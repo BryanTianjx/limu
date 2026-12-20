@@ -42,7 +42,7 @@ ENV_FILE="$COMPOSE_DIR/.env"
 COMPOSE_FILES=("$COMPOSE_FILE")
 CREDENTIAL_CONFIGURED=0
 CREDENTIAL_ENV_LINE=""
-if [[ "\${HERMES_AUTH_JSON_HOST+x}" ]]; then
+if [[ "${HERMES_AUTH_JSON_HOST+x}" ]]; then
   [[ -n "$HERMES_AUTH_JSON_HOST" ]] || {
     echo "HERMES_AUTH_JSON_HOST is set but empty; refusing to install." >&2
     exit 1
@@ -51,7 +51,7 @@ if [[ "\${HERMES_AUTH_JSON_HOST+x}" ]]; then
     echo "Hermes credential file does not exist: $HERMES_AUTH_JSON_HOST" >&2
     exit 1
   }
-  [[ "$HERMES_AUTH_JSON_HOST" != *[[:space:]\\"\\\\%]* ]] || {
+  [[ "$HERMES_AUTH_JSON_HOST" != *[[:space:]]* && "$HERMES_AUTH_JSON_HOST" != *\\"* && "$HERMES_AUTH_JSON_HOST" != *\\\\* && "$HERMES_AUTH_JSON_HOST" != *%* ]] || {
     echo "Hermes credential path contains unsupported systemd characters." >&2
     exit 1
   }
