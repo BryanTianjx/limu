@@ -1,25 +1,28 @@
-"""Trusted lazy runtime dependencies for operation implementations.
-
-The composition root creates this object. Operation handlers receive it as a
-separate trusted dependency; it is never accepted in caller-controlled
-implementation arguments.
-"""
+"""Trusted lazy runtime dependencies for operation implementations."""
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
 
 class ApplicationRuntime:
-    """Lazily constructed provider and operations collaborators."""
+    """Lazily constructed provider and operations collaborators.
+
+    Instances are created by a trusted composition root. Authorization and
+    deployment-mode context are supplied separately from operation arguments.
+    """
 
     def __init__(
         self,
         *,
         provider_factory: Optional[Callable[[], Any]] = None,
         operations_factory: Optional[Callable[[], Any]] = None,
+        authorization: Optional[Any] = None,
+        deployment_mode: Optional[Any] = None,
     ) -> None:
         self._provider_factory = provider_factory
         self._operations_factory = operations_factory
+        self.authorization = authorization
+        self.deployment_mode = deployment_mode
         self._provider: Optional[Any] = None
         self._operations: Optional[Any] = None
 
