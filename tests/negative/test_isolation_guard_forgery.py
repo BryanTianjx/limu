@@ -132,7 +132,14 @@ class _CountingProvider:
 
 
 def _run(executor, provider, grant_id, operation_id, metadata):
-    executor._implementation_runtime = provider
+    # Recompose a test Executor with the provider runtime injected at
+    # construction time; never mutate the Executor's private runtime.
+    executor = _executor_with_provider(
+        executor.authorization,
+        executor.evidence,
+        executor.guards,
+        provider,
+    )
     return executor.run(
         operation_type=_OP_TYPE,
         mode=ExecutionMode.ISOLATED_TEST,
