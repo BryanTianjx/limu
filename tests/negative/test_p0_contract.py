@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.operation_types import TEST_READ
+from memassure.core.contracts.operation_types import MEMORY_E2E, PROVIDER_DEPLOY, TEST_READ
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import (
     AuthorizationDenied,
@@ -48,9 +48,32 @@ from memassure.core.domain.operation import ExecutionMode
 from memassure.core.evidence import EvidenceStore, RedactionLevel, redact_text
 from memassure.core.evidence.redaction import contains_secret
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
+from memassure.core.application.runtime import ApplicationRuntime
 from memassure.core.policy import ExecutionPolicy, PolicyError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+def _test_handler(_operation, arguments, runtime):
+    if arguments.get("record_execution") and isinstance(runtime, list):
+        runtime.append("ran")
+    return arguments["result"]
+
+
+def _executor(authorization, evidence, *, runtime=None, handlers=None):
+    implementations = {
+        "provider.deploy.apply.v1": _test_handler,
+        "test.read.v1": _test_handler,
+    }
+    if handlers:
+        implementations.update(handlers)
+    return Executor(
+        authorization=authorization,
+        evidence=evidence,
+        implementation_registry=OperationImplementationRegistry(implementations),
+        implementation_runtime=[] if runtime is None else runtime,
+    )
+
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -84,19 +107,14 @@ def test_neg_002_unauthorized_apply_is_refused() -> None:
     """NEG-002: an Apply without a grant must be refused and leave evidence."""
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
     authorization = AuthorizationService()
-    executor = Executor(authorization=authorization, evidence=store)
-
     applied: list[str] = []
-
-    def body(_op):  # pragma: no cover - must never run
-        applied.append("ran")
-        return {"checks": []}
+    executor = _executor(authorization, store, runtime=applied)
 
     outcome = executor.run(
-        operation_type="test.apply",
+        operation_type=PROVIDER_DEPLOY,
         mode=ExecutionMode.APPLY,
         target="target",
-        body=body,
+        implementation_args={"record_execution": True, "result": {"checks": []}},
         scope=["deployment.apply"],
     )
 
@@ -118,13 +136,13 @@ def test_neg_003_apply_through_a_non_cli_path_is_also_refused() -> None:
     confirms the refusal.
     """
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = _executor(AuthorizationService(), store)
 
     outcome = executor.run(
         operation_type="test.apply",
         mode=ExecutionMode.APPLY,
         target="target",
-        body=lambda _op: {"checks": []},  # pragma: no cover - must never run
+        implementation_args={"result": lambda _op: {"checks": []}},  # pragma: no cover - must never run
         scope=["deployment.apply"],
     )
     assert outcome.refused is True
@@ -140,10 +158,10 @@ def test_neg_004_read_only_needs_no_mode_flag() -> None:
         operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=lambda _op: {
+        implementation_args={"result": lambda _op: {
             "checks": [{"name": "x", "result": "PASS", "detail": ""}],
             "summary": {},
-        },
+        }},
     )
     assert outcome.refused is False
     assert outcome.context.status.value == "SUCCEEDED"
@@ -327,7 +345,7 @@ def test_neg_009_a_refusal_is_never_recorded_as_success() -> None:
         operation_type="test.apply",
         mode=ExecutionMode.APPLY,
         target="target",
-        body=lambda _op: {"checks": []},  # pragma: no cover
+        implementation_args={"result": lambda _op: {"checks": []}},  # pragma: no cover
         scope=["deployment.apply"],
     )
     assert outcome.context.status.value == "FAILED"
@@ -349,16 +367,16 @@ def test_neg_010_a_failing_check_never_yields_exit_zero() -> None:
     executor = Executor(authorization=AuthorizationService(), evidence=store)
 
     outcome = executor.run(
-        operation_type="test.mixed",
+        operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=lambda _op: {
+        implementation_args={"result": lambda _op: {
             "checks": [
                 {"name": "ok", "result": "PASS", "detail": ""},
                 {"name": "bad", "result": "FAIL", "detail": "it failed"},
             ],
             "summary": {},
-        },
+        }},
     )
     # A FAIL check means the operation did not succeed.
     assert outcome.context.status.value == "FAILED"
@@ -383,9 +401,9 @@ def test_neg_012_fail_and_refusal_both_keep_their_evidence() -> None:
         operation_type="test.mixed",
         mode=ExecutionMode.APPLY,
         target="target",
-        body=lambda _op: {  # pragma: no cover - the refusal comes first
+        implementation_args={"result": lambda _op: {  # pragma: no cover - the refusal comes first
             "checks": [{"name": "bad", "result": "FAIL", "detail": ""}],
-        },
+        }},
         scope=["deployment.apply"],
     )
     assert outcome.refused is True
@@ -405,13 +423,13 @@ def test_neg_013_an_unknown_check_result_is_rejected() -> None:
     executor = Executor(authorization=AuthorizationService(), evidence=store)
 
     outcome = executor.run(
-        operation_type="test.badverdict",
+        operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=lambda _op: {
+        implementation_args={"result": lambda _op: {
             "checks": [{"name": "weird", "result": "MAYBE", "detail": ""}],
             "summary": {},
-        },
+        }},
     )
     # The run must not report success for an unknown verdict.
     assert outcome.context.status.value != "SUCCEEDED"
@@ -466,16 +484,16 @@ def test_neg_016_a_cleanup_failure_is_not_a_clean_pass() -> None:
     executor = Executor(authorization=AuthorizationService(), evidence=store)
 
     outcome = executor.run(
-        operation_type="test.cleanup",
+        operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
-        body=lambda _op: {
+        implementation_args={"result": lambda _op: {
             "checks": [
                 {"name": "e2e.write", "result": "PASS", "detail": ""},
                 {"name": "e2e.cleanup", "result": "FAIL", "detail": "cleanup failed"},
             ],
             "summary": {},
-        },
+        }},
     )
     assert int(exit_code(results=outcome.results)) == int(ExitCode.FAILURE)
 
