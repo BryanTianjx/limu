@@ -9,8 +9,10 @@ rules slightly wrong), this module owns it once.
 The pattern is the one already used for isolation proofs
 (``MEMASSURE_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
 0600 file preferred over the environment, or root-owned 0640 for a
-dedicated service group; refused if group/world writable (group read is allowed only for a dedicated service group), base64 or hex encoded, with a short fingerprint so a key can
-be identified and rotated without guessing.
+dedicated service group; refused if group/world writable. Group read is
+allowed only for a dedicated service group. Keys are base64 or hex
+encoded, with a short fingerprint so a key can be identified and rotated
+without guessing.
 
 Two invariants are enforced here and inherited by both users:
 
