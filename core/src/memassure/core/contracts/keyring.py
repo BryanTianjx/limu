@@ -75,6 +75,34 @@ def key_fingerprint(key: bytes) -> str:
     return hashlib.sha256(key).hexdigest()[:16]
 
 
+
+def _read_key_file(path: Path) -> tuple[os.stat_result, str]:
+    """Read a key file through one stable descriptor, refusing final symlinks."""
+    try:
+        before = path.stat()
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(str(path), flags)
+        try:
+            opened = os.fstat(descriptor)
+            if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+                raise KeyringError(
+                    f"the key file at {path} changed while it was being opened"
+                )
+            chunks = []
+            while True:
+                chunk = os.read(descriptor, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            return opened, b"".join(chunks).decode("utf-8")
+        finally:
+            os.close(descriptor)
+    except KeyringError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
+        raise KeyringError(f"the key file at {path} is unreadable: {exc}") from exc
+
+
 def load_key(
     *,
     key_path: Optional[Path] = None,
@@ -115,10 +143,7 @@ def load_key(
         return _decode_key(raw)
 
     path = Path(path)
-    try:
-        st = path.stat()
-    except OSError as exc:
-        raise KeyringError(f"the key at {path} is unreadable: {exc}") from exc
+    st, raw = _read_key_file(path)
     # A dedicated service group may need read access when the key is
     # provisioned by root and consumed by an unprivileged service account.
     # Group write/execute and every world permission remain forbidden.
@@ -150,7 +175,7 @@ def load_key(
                 f"the key at {path} could not be resolved against "
                 f"the data directory {data_dir}"
             ) from None
-    return _decode_key(path.read_text(encoding="utf-8"))
+    return _decode_key(raw)
 
 
 
@@ -182,10 +207,7 @@ def load_keyring(
         return active, ({key_fingerprint(active): active} if active else {})
 
     path = Path(configured)
-    try:
-        st = path.stat()
-    except OSError as exc:
-        raise KeyringError(f"the keyring at {path} is unreadable: {exc}") from exc
+    st, raw = _read_key_file(path)
     if st.st_mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
         raise KeyringError(
             f"the keyring at {path} has unsafe group/world permissions; "
@@ -204,7 +226,7 @@ def load_keyring(
                 f"the keyring at {path} could not be resolved against {data_dir}"
             ) from exc
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(raw)
     except (OSError, ValueError) as exc:
         raise KeyringError(f"the keyring at {path} is not valid JSON: {exc}") from exc
     if not isinstance(document, dict) or not isinstance(document.get("keys"), dict):
