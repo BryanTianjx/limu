@@ -1,18 +1,20 @@
 """Real-filesystem tests for the REV-010-F017 production trust-root validator.
 
 The existing F017 tests monkeypatch ``os.geteuid`` and ``os.access`` to
-manufacture the ownership and writability conditions. That makes them
-runnable in a single-user environment, but it also means the validator's
-own decisions are exercised against injected values rather than the real
-filesystem. These tests call the validator with real ``stat`` results and
-real ``os.access`` judgements, so a defect in the validator cannot hide
-behind a mock.
+manufacture the ownership and writability conditions. These tests aim to
+exercise the validator against the real filesystem instead.
 
-The one exception is the writability case: without root we cannot create
+Two of the three cases are fully mock-free: the allow path uses the real
+root-owned ``/etc/hostname`` with a real ``stat``, and the ownership deny
+uses a real self-owned file with a real ``stat``.
+
+The writability case is the one exception: without root we cannot create
 a file owned by another UID inside a writable directory, so the service
-identity is shifted by a constant for that single case to isolate the
-writability branch. The W_OK decision itself still comes from real
-``os.access`` on a real, writable path.
+identity (the only dimension that cannot be produced without privileged
+access) is shifted by a constant for that single case. That substitution
+is labeled here and in the test; the W_OK decision itself is real
+``os.access`` on a real, writable path. This does not claim mock-free
+coverage for the identity dimension.
 """
 
 from __future__ import annotations
