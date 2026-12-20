@@ -14,8 +14,7 @@ jobs:
     name: vuln-scan
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      
 
       - name: Ensure uv
         run: |
@@ -38,8 +37,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      
 
       - name: Ensure uv
         run: |
@@ -62,8 +60,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      
 
       - name: Tracked-file secret scan
         run: |

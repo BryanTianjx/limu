@@ -14,8 +14,7 @@ jobs:
     name: integration-contract
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      
 
       - name: Ensure uv
         run: |
@@ -35,8 +34,7 @@ jobs:
     name: live-hindsight
     runs-on: integration-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      
 
       - name: Ensure uv
         run: |
