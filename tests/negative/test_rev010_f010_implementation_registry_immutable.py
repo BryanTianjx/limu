@@ -22,7 +22,7 @@ from memassure.core.execution.implementations import (
 )
 
 
-def _handler(_context, arguments):
+def _handler(_context, arguments, _runtime):
     return {"summary": dict(arguments)}
 
 
@@ -97,6 +97,7 @@ def test_executor_uses_registered_handler_and_rejects_caller_body(tmp_path):
         authorization=_authorization_service(),
         evidence=EvidenceStore(tmp_path / "evidence"),
         implementation_registry=registry,
+        implementation_runtime=object(),
     )
 
     with pytest.raises(ValueError, match="caller-supplied operation bodies"):
