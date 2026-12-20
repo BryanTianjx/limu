@@ -183,6 +183,11 @@ class JsonlEventStore:
             external_anchor_path=external_anchor_path,
         )
 
+    @property
+    def has_authenticated_checkpoint(self) -> bool:
+        """Whether the event checkpoint is protected by an HMAC anchor key."""
+        return self._checkpoint._anchor_key is not None
+
     # ── file handling ────────────────────────────────────────────────────
     def _ensure_ready(self) -> None:
         """Create the directory and file with safe permissions.
