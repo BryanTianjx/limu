@@ -302,7 +302,6 @@ def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
 
 def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch):
     """REV-010-F011: explicit False cannot weaken production enforcement."""
-    import os
     from memassure.core.execution import deployment_mode as deployment_module
     from memassure.core.contracts.operation_types import PROVIDER_DEPLOY
 
