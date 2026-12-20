@@ -9,13 +9,13 @@ rules slightly wrong), this module owns it once.
 The pattern is the one already used for isolation proofs
 (``MEMASSURE_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
 0600 file preferred over the environment, refused if group/world
-readable, base64 or hex encoded, with a short fingerprint so a key can
+writable (group read is allowed only for a dedicated service group), base64 or hex encoded, with a short fingerprint so a key can
 be identified and rotated without guessing.
 
 Two invariants are enforced here and inherited by both users:
 
-1. The key file must not be group/world accessible, else the "secret"
-   is not a secret.
+1. The key file must not be group/world writable. Group read is allowed
+   only for a dedicated service group; world access is always refused.
 2. The caller passes the *directory the data lives in*; if the key is
    inside that directory, loading is refused, because whoever can write
    the data can then also write/replace the key. This is the property
@@ -40,7 +40,7 @@ from typing import Optional
 
 #: Environment variable holding the raw/base64/hex key.
 KEY_ENV = "MEMASSURE_ANCHOR_KEY"
-#: Path to a 0600 file holding the key (preferred over the environment).
+#: Path to a 0600 or root-owned 0640 file holding the key.
 KEY_FILE_ENV = "MEMASSURE_ANCHOR_KEY_FILE"
 
 #: Key length in bytes (HMAC-SHA256 with a 32-byte key).
