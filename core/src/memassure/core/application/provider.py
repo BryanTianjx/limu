@@ -13,6 +13,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.operation_types import (
+    ENVIRONMENT_INSPECT,
+    PROVIDER_BANKS_INSPECT,
+    PROVIDER_DIAGNOSE,
+    PROVIDER_INSPECT,
+)
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
@@ -62,7 +68,7 @@ def inspect_environment(
         }
 
     outcome = context.executor.run(
-        operation_type="environment.inspect",
+        operation_type=ENVIRONMENT_INSPECT,
         mode=ExecutionMode.READ_ONLY,
         target=provider.provider_id,
         body=body,
@@ -112,7 +118,7 @@ def inspect_provider(
         }
 
     outcome = context.executor.run(
-        operation_type="provider.inspect",
+        operation_type=PROVIDER_INSPECT,
         mode=ExecutionMode.READ_ONLY,
         target=provider.provider_id,
         body=body,
@@ -183,7 +189,7 @@ def diagnose_provider(
         return {"checks": checks, "summary": {"diagnostics": health.to_dict()}}
 
     outcome = context.executor.run(
-        operation_type="provider.diagnose",
+        operation_type=PROVIDER_DIAGNOSE,
         mode=ExecutionMode.READ_ONLY,
         target=provider.provider_id,
         body=body,
@@ -213,7 +219,7 @@ def inspect_memory_banks(context: UseCaseContext) -> UseCaseResult:
         }
 
     outcome = context.executor.run(
-        operation_type="provider.banks.inspect",
+        operation_type=PROVIDER_BANKS_INSPECT,
         mode=ExecutionMode.READ_ONLY,
         target=provider.provider_id,
         body=body,

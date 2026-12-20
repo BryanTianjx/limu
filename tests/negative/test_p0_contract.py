@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from memassure.core.contracts.operation_types import TEST_READ
 from memassure.core.application import UseCaseContext
 from memassure.core.authorization import (
     AuthorizationDenied,
@@ -136,7 +137,7 @@ def test_neg_004_read_only_needs_no_mode_flag() -> None:
     executor = Executor(authorization=AuthorizationService(), evidence=store)
 
     outcome = executor.run(
-        operation_type="test.read",
+        operation_type=TEST_READ,
         mode=ExecutionMode.READ_ONLY,
         target="target",
         body=lambda _op: {

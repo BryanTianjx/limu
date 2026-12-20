@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.operation_types import BACKUP_CREATE, BACKUP_VERIFY, RESTORE_DRILL
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
@@ -94,7 +95,7 @@ def verify_backup(
         return {"checks": checks, "summary": summary}
 
     outcome = context.executor.run(
-        operation_type="backup.verify",
+        operation_type=BACKUP_VERIFY,
         mode=ExecutionMode.READ_ONLY,
         target=target or mode,
         body=body,
@@ -137,7 +138,7 @@ def create_backup(
         }
 
     outcome = context.executor.run(
-        operation_type="backup.create",
+        operation_type=BACKUP_CREATE,
         mode=ExecutionMode.APPLY,
         target=mode,
         body=body,
@@ -192,7 +193,7 @@ def test_restore(
         }
 
     outcome = context.executor.run(
-        operation_type="restore.drill",
+        operation_type=RESTORE_DRILL,
         mode=ExecutionMode.ISOLATED_TEST,
         target=target,
         body=body,

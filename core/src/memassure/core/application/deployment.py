@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.operation_types import PROVIDER_DEPLOY, PROVIDER_DEPLOY_PLAN
 from memassure.core.authorization import plan_digest
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
@@ -45,10 +46,10 @@ DEPLOY_SCOPE = ("deployment.apply",)
 #: it may run in PLAN mode; the apply is a write, so it needs a grant.
 #: Before this split, both used ``provider.deploy`` and the mode alone
 #: decided whether a grant was needed.
-DEPLOY_PLAN_OPERATION = "provider.deploy.plan"
+DEPLOY_PLAN_OPERATION = PROVIDER_DEPLOY_PLAN
 
 #: The operation type of the *apply* half of a deployment.
-DEPLOY_APPLY_OPERATION = "provider.deploy"
+DEPLOY_APPLY_OPERATION = PROVIDER_DEPLOY
 
 
 def build_deployment_plan(mode: str, operations: Any) -> Dict[str, Any]:

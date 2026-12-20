@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from memassure.core.contracts.operation_types import MEMORY_E2E
 from memassure.core.authorization import AuthorizationService
 from memassure.core.authorization.approval import (
     FileApprovalProvider,
@@ -482,7 +483,7 @@ def test_f005_the_migration_keeps_a_grant_written_by_another_process(tmp_path):
         grant_id="grant_new",
         request_id="req_new",
         operation_id="op_new",
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         target_id="bank-new",
         allowed_scope=["memory.write"],
         plan_digest="digest-new",

@@ -13,6 +13,12 @@ Three families:
 * :mod:`memassure.core.contracts.store` -- the persistence seam (ADR-010).
   Files, JSONL and evidence directories, no business database.
 
+Not every module here is a Port. Some are *shared vocabularies* that
+both the application layer and the execution layer must agree on --
+for instance :mod:`memassure.core.contracts.operation_types`, which
+names the operation types the trusted registry classifies (M1-01).
+Such a module declares no protocol and nothing implements it.
+
 A Port is a Protocol, not an abstract base class. The core never imports
 an implementation, so the implementation can live in another distribution
 with its own version number and still satisfy the contract.

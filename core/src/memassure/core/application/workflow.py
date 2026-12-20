@@ -20,6 +20,11 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult
+from memassure.core.contracts.operation_types import (
+    WORKFLOW_AUDIT,
+    WORKFLOW_LAUNCH,
+    WORKFLOW_RELIABILITY,
+)
 from memassure.core.domain.check import CheckResult
 from memassure.core.domain.operation import ExecutionMode
 
@@ -102,7 +107,7 @@ def audit_workflow(
         ("provider", inspect_provider(context, check_llm=check_llm)),
         ("banks", inspect_memory_banks(context)),
     ]
-    return _aggregate(steps, operation_type="workflow.audit", context=context)
+    return _aggregate(steps, operation_type=WORKFLOW_AUDIT, context=context)
 
 
 def launch_workflow(context: UseCaseContext, *, mode: str = "basic") -> UseCaseResult:
@@ -114,7 +119,7 @@ def launch_workflow(context: UseCaseContext, *, mode: str = "basic") -> UseCaseR
         ("plan", plan_deployment(context, mode=mode, plan_only=True)),
         ("environment", inspect_environment(context)),
     ]
-    return _aggregate(steps, operation_type="workflow.launch", context=context)
+    return _aggregate(steps, operation_type=WORKFLOW_LAUNCH, context=context)
 
 
 def reliability_workflow(
@@ -130,7 +135,7 @@ def reliability_workflow(
     steps = [
         ("backup", verify_backup(context, target=restore_target, mode=mode)),
     ]
-    return _aggregate(steps, operation_type="workflow.reliability", context=context)
+    return _aggregate(steps, operation_type=WORKFLOW_RELIABILITY, context=context)
 
 
 #: The workflows the CLI exposes.

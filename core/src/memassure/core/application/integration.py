@@ -27,6 +27,10 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from memassure.core.application import UseCaseContext, UseCaseResult, check
+from memassure.core.contracts.operation_types import (
+    AGENT_VALIDATE_CONNECTION,
+    MEMORY_E2E,
+)
 from memassure.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     DeploymentMode,
@@ -220,7 +224,7 @@ def validate_agent_connection(
         return {"checks": checks, "summary": summary}
 
     outcome = context.executor.run(
-        operation_type="agent.validate_connection",
+        operation_type=AGENT_VALIDATE_CONNECTION,
         mode=ExecutionMode.READ_ONLY,
         target=host,
         body=body,
@@ -328,7 +332,7 @@ def run_memory_e2e_test(
     if not capabilities.synthetic_e2e:
         mode = ExecutionMode.ISOLATED_TEST
         outcome = context.executor.run(
-            operation_type="memory.e2e",
+            operation_type=MEMORY_E2E,
             mode=mode,
             target=bank_id,
             body=lambda _op: {
@@ -490,7 +494,7 @@ def run_memory_e2e_test(
 
     mode = ExecutionMode.ISOLATED_TEST
     outcome = context.executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=mode,
         target=bank_id,
         body=body,

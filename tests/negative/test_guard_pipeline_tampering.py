@@ -24,6 +24,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from memassure.core.contracts.operation_types import MEMORY_E2E
 from memassure.core.authorization import AuthorizationService
 from memassure.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
@@ -167,7 +168,7 @@ def test_mutating_required_guards_cannot_bypass_execution() -> None:
     # Untampered: the pipeline still enforces its canonical guards.
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -198,7 +199,7 @@ def test_mutating_guard_registry_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -228,7 +229,7 @@ def test_mutating_guard_order_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -334,7 +335,7 @@ def test_provider_is_never_called_after_pipeline_tampering() -> None:
             authorization=authorization, evidence=store, guards=pipeline
         )
         outcome = executor.run(
-            operation_type="memory.e2e",
+            operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
             body=lambda _op: provider.run_e2e(),
@@ -377,7 +378,7 @@ def test_replacing_principal_guard_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -404,7 +405,7 @@ def test_replacing_isolation_guard_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -431,7 +432,7 @@ def test_replacing_grant_guard_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -473,7 +474,7 @@ def test_reordering_guard_order_cannot_bypass_execution() -> None:
 
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -530,7 +531,7 @@ def test_duplicate_guard_result_cannot_bypass_execution(
     )
 
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -582,7 +583,7 @@ def test_forged_guard_result_cannot_bypass_execution(monkeypatch) -> None:
     )
 
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -628,7 +629,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
         )
         provider.write_calls = 0
         outcome = executor.run(
-            operation_type="memory.e2e",
+            operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
             body=lambda _op: provider.run_e2e(),
@@ -654,7 +655,7 @@ def test_all_tampering_modes_provider_write_calls_zero(monkeypatch) -> None:
             authorization=authorization, evidence=store, guards=pipeline
         )
         outcome = executor.run(
-            operation_type="memory.e2e",
+            operation_type=MEMORY_E2E,
             mode=ExecutionMode.ISOLATED_TEST,
             target="bank",
             body=lambda _op: provider.run_e2e(),
@@ -723,7 +724,7 @@ def test_a_dropped_guard_result_is_refused(monkeypatch) -> None:
     )
 
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
@@ -751,7 +752,7 @@ def test_the_integrity_refusal_is_recorded_as_evidence(monkeypatch) -> None:
     executor = Executor(authorization=authorization, evidence=store, guards=pipeline)
 
     outcome = executor.run(
-        operation_type="memory.e2e",
+        operation_type=MEMORY_E2E,
         mode=ExecutionMode.ISOLATED_TEST,
         target="bank",
         body=lambda _op: provider.run_e2e(),
