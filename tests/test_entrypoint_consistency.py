@@ -51,19 +51,28 @@ def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
 
     import tempfile
 
+    from memassure.core.contracts.operation_types import PROVIDER_INSPECT
+    from memassure.core.execution.implementations import OperationImplementationRegistry
+
     store = EvidenceStore(Path(tempfile.mkdtemp()))
-    executor = Executor(authorization=AuthorizationService(), evidence=store)
+    executor = Executor(
+        authorization=AuthorizationService(),
+        evidence=store,
+        implementation_registry=OperationImplementationRegistry({
+            "provider.inspect.v1": lambda _context, _arguments, _runtime: {
+                "checks": [{"name": "a", "result": "PASS", "detail": ""}],
+                "summary": {"k": "v"},
+            }
+        }),
+        implementation_runtime=object(),
+    )
 
     outcome = executor.run(
-        operation_type="test.shape",
+        operation_type=PROVIDER_INSPECT,
         mode=__import__(
             "memassure.core.domain.operation", fromlist=["ExecutionMode"]
         ).ExecutionMode.READ_ONLY,
         target="target",
-        body=lambda _op: {
-            "checks": [{"name": "a", "result": "PASS", "detail": ""}],
-            "summary": {"k": "v"},
-        },
     )
 
     sdk_result = UseCaseResult(
