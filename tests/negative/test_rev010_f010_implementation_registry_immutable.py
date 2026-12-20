@@ -117,6 +117,7 @@ def test_executor_dispatches_by_trusted_operation_implementation_id(tmp_path):
         authorization=_authorization_service(),
         evidence=EvidenceStore(tmp_path / "evidence"),
         implementation_registry=registry,
+        implementation_runtime=object(),
     )
 
     outcome = executor.run(
