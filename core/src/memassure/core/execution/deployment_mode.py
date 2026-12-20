@@ -98,10 +98,9 @@ DEPLOYMENT_CONFIG_ENV = "MEMASSURE_DEPLOYMENT_CONFIG"
 
 #: Where the trusted configuration root lives by default.
 #:
-#: A 0600 file under the user's config directory: writable only by
-#: the account that runs the tool, which is the same trust boundary
-#: the approval secret uses (ADR-028).
-DEFAULT_DEPLOYMENT_CONFIG = Path.home() / ".config" / "memassure" / "deployment.json"
+#: Production trust root: provisioned by the host administrator and
+#: readable, but not writable, by the unprivileged MemAssure service user.
+DEFAULT_DEPLOYMENT_CONFIG = Path("/etc/memassure/deployment.json")
 
 
 class DeploymentModeSource(str, Enum):
@@ -185,10 +184,11 @@ def _read_trusted_config(path: Path) -> Optional[DeploymentMode]:
         raise DeploymentConfigError(
             f"the deployment configuration at {path} cannot be inspected: {exc}"
         ) from exc
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+    if mode & (stat.S_IWGRP | stat.S_IXGRP | stat.S_IRWXO):
         raise DeploymentConfigError(
-            f"the deployment configuration at {path} is readable by others; "
-            f"it must be mode 0600 (chmod 600 {path})"
+            f"the deployment configuration at {path} has unsafe "
+            "group/world permissions; use root-owned 0640 with a "
+            "dedicated read-only service group"
         )
     try:
         raw = path.read_text(encoding="utf-8")
@@ -219,12 +219,46 @@ def _read_trusted_config(path: Path) -> Optional[DeploymentMode]:
             )
         candidate = str(document.get("deployment_mode", "")).strip()
     try:
-        return DeploymentMode(candidate)
+        resolved_mode = DeploymentMode(candidate)
     except ValueError as exc:
         raise DeploymentConfigError(
             f"the deployment configuration at {path} declares an unknown "
             f"deployment mode {candidate!r}; expected 'basic' or 'production'"
         ) from exc
+    if resolved_mode is DeploymentMode.PRODUCTION:
+        _validate_production_trust_root(path, st)
+    return resolved_mode
+
+
+def _validate_production_trust_root(path: Path, st: os.stat_result) -> None:
+    """Require a host-owned trust root outside the service user's write boundary.
+
+    A 0600 file owned by the same UID as the Agent is not a trust root:
+    the Agent can rewrite it. Production configuration must be owned by
+    another principal and neither the file nor any parent directory may
+    be writable by the effective service user.
+    """
+    get_euid = getattr(os, "geteuid", None)
+    if get_euid is None:
+        raise DeploymentConfigError(
+            "production trust-root isolation requires a POSIX service identity"
+        )
+    if st.st_uid == get_euid():
+        raise DeploymentConfigError(
+            f"production trust root {path} must be owned by a different "
+            "host principal than the MemAssure service user (REV-010-F017)"
+        )
+    if os.access(path, os.W_OK):
+        raise DeploymentConfigError(
+            f"production trust root {path} is writable by the service user "
+            "(REV-010-F017)"
+        )
+    for directory in (path.parent, *path.parent.parents):
+        if os.access(directory, os.W_OK):
+            raise DeploymentConfigError(
+                f"production trust-root directory {directory} is writable "
+                "by the service user (REV-010-F017)"
+            )
 
 
 def resolve_deployment_mode(
