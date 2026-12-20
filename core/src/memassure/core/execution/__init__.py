@@ -23,7 +23,7 @@ authorization service, the policy and the evidence store.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from memassure.core.authorization import AuthorizationDenied
 from memassure.core.authorization.identity import PrincipalIdentity
@@ -360,6 +360,26 @@ class Executor:
             + ", ".join(sorted(e.value for e in contract.permitted_side_effects))
             + "); refusing to run the body (REV-009-F001)"
         )
+        # F010: once a trusted implementation registry is installed, the
+        # caller must select only an operation type and structured data.
+        # A caller-supplied callable is rejected rather than trusted.
+        implementation_handler = None
+        if self._implementation_registry is not None:
+            if body is not None:
+                raise ValueError(
+                    "caller-supplied operation bodies are forbidden when the "
+                    "trusted implementation registry is enabled (REV-010-F010)"
+                )
+            implementation_id = self._operations.implementation_id(operation_type)
+            implementation_handler = self._implementation_registry.resolve(
+                implementation_id
+            )
+        elif body is None:
+            raise ValueError(
+                "an operation body is required until the trusted implementation "
+                "registry is enabled (REV-010-F010 migration)"
+            )
+
         context = OperationContext(
             operation_type=operation_type,
             mode=mode,
@@ -416,7 +436,8 @@ class Executor:
         operation_type: str,
         mode: ExecutionMode,
         target: str,
-        body: OperationBody,
+        body: Optional[OperationBody] = None,
+        implementation_args: Optional[Mapping[str, Any]] = None,
         requested_by: str = "unknown",
         plan: Optional[Any] = None,
         scope: Optional[List[str]] = None,
@@ -784,7 +805,13 @@ class Executor:
                     ],
                 )
         try:
-            result = body(context) or {}
+            if implementation_handler is not None:
+                result = implementation_handler(context, dict(implementation_args or {})) or {}
+            else:
+                # Temporary compatibility path; removed after all application
+                # use cases and tests migrate to trusted implementation IDs.
+                assert body is not None
+                result = body(context) or {}
         except AuthorizationDenied as exc:
             if claim_id:
                 if executing:
