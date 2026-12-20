@@ -62,6 +62,32 @@ def _write_config(path: Path, mode: str) -> None:
     os.chmod(path, 0o600)
 
 
+@pytest.fixture(autouse=True)
+def _host_owned_trust_root(monkeypatch):
+    """Make a written trust root look like a host-provisioned one.
+
+    REV-010-F017 requires a *production* trust root to be owned by a
+    principal other than the service user and to sit outside that
+    user's write boundary. A file this test writes is owned by the
+    test user, so the boundary check would refuse it before the
+    environment-cannot-lower rule under test ever ran.
+
+    The trust root's *identity* is what these tests are about, not
+    who owns the file on disk, so the ownership and the write
+    boundary are simulated here. The refusal rules themselves are
+    covered by the F017 tests in ``test_rev009_r1_execution_contract.py``.
+    """
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    real_uid = os.geteuid()
+    monkeypatch.setattr(
+        deployment_module.os, "geteuid", lambda: real_uid + 1000
+    )
+    monkeypatch.setattr(
+        deployment_module.os, "access", lambda *_args: False
+    )
+
+
 def test_f002_the_environment_cannot_lower_a_trusted_production_mode(tmp_path):
     """F002: an environment hint cannot weaken a trusted configuration.
 

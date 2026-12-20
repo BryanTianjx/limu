@@ -50,6 +50,7 @@ from memassure.core.application.workflow import (
 from memassure.core.authorization import AuthorizationService, AuthorizationStore
 from memassure.core.contracts.event_store import JsonlEventStore
 from memassure.core.contracts.provider import ProviderCapabilities
+from memassure.core.contracts.isolation import DeploymentMode
 from memassure.core.contracts.operation_types import (
     KNOWN_OPERATION_TYPES,
     WORKFLOW_AUDIT,
@@ -58,6 +59,7 @@ from memassure.core.contracts.operation_types import (
 )
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor
+from memassure.core.execution.implementations import OperationImplementationRegistry
 from memassure.core.execution.operations import default_operation_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

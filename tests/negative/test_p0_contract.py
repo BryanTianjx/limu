@@ -205,7 +205,12 @@ def _request(service: AuthorizationService, **overrides):
     service._identity_resolver = lambda: _requester()
     params = {
         "operation_id": "op_test",
-        "operation_type": "test.apply",
+        # The same canonical operation type the claim calls use. A grant
+        # is bound to its operation type, so a request that names one
+        # type and a claim that names another is refused for the wrong
+        # reason -- the type check fires before the plan, target and
+        # scope checks these tests are about.
+        "operation_type": PROVIDER_DEPLOY,
         "target_id": "target",
         "allowed_scope": ["deployment.apply"],
         "plan": {"steps": ["one"]},

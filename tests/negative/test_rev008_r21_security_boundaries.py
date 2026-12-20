@@ -256,6 +256,74 @@ def test_corrupt_store_is_not_reset(tmp_path: Path) -> None:
 # ── F03: a production Executor must refuse a BASIC pipeline ───────────
 
 
+def _declare_production_deployment(tmp_path: Path, monkeypatch) -> None:
+    """Put the deployment into production through a trusted trust root.
+
+    REV-010-F017: the environment is not a trust root, so
+    ``MEMASSURE_DEPLOYMENT_MODE=production`` no longer puts a deployment
+    into production -- only a host-owned configuration file does. The
+    F03 rules under test (a production Executor refuses a BASIC
+    pipeline) need a production deployment, so the level is declared the
+    way a deployment declares it.
+
+    The trust-root *ownership* boundary is covered by the F017 tests in
+    ``test_rev009_r1_execution_contract.py``; here only the declared
+    level matters, so the ownership check is bypassed.
+    """
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.setattr(
+        deployment_module,
+        "_validate_production_trust_root",
+        lambda _path, _st: None,
+    )
+    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_MODE", raising=False)
+
+
+def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
+    """Give the production executor its authenticated evidence and event stores.
+
+    REV-010-F016: a production deployment refuses to start without a
+    host-protected evidence MAC key and an authenticated checkpoint
+    anchor key. The Executor under test here is not about those keys,
+    so the stores are made to report them as present.
+
+    The anchor key is configured as a *file* rather than a raw
+    environment value, because the checkpoint only reports itself
+    authenticated when the key it loaded came from a file outside the
+    service UID's write boundary.
+    """
+    from memassure.core.contracts import event_checkpoint as checkpoint_module
+    from memassure.core.evidence import store as evidence_store_module
+
+    anchor_key = tmp_path / "anchor.key"
+    anchor_key.write_text("22" * 32, encoding="utf-8")
+    anchor_key.chmod(0o600)
+    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.setenv("MEMASSURE_ANCHOR_KEY_FILE", str(anchor_key))
+    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
+    monkeypatch.setattr(
+        evidence_store_module, "is_host_protected_file", lambda _path: True
+    )
+    monkeypatch.setattr(
+        checkpoint_module, "is_host_protected_file", lambda _path: True
+    )
+    monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
+
+
+def _production_event_store(tmp_path: Path):
+    """An event store whose checkpoint is anchored by the protected key."""
+    from memassure.core.contracts.event_store import JsonlEventStore
+
+    return JsonlEventStore(tmp_path / "events" / "operations.jsonl")
+
+
 def test_deployment_mode_strength_ordering() -> None:
     """F03: production is strictly stronger than basic."""
     assert deployment_mode_at_least(DeploymentMode.PRODUCTION, DeploymentMode.BASIC)
@@ -277,7 +345,8 @@ def test_production_executor_refuses_a_basic_pipeline(
     from memassure.core.evidence import EvidenceStore
     from memassure.core.execution import Executor
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    _declare_production_deployment(tmp_path, monkeypatch)
+    _production_integrity_keys(tmp_path, monkeypatch)
 
     service = AuthorizationService()
     # The default argument is BASIC -- this is the bypass the review
@@ -288,6 +357,7 @@ def test_production_executor_refuses_a_basic_pipeline(
         Executor(
             authorization=service,
             evidence=EvidenceStore(tmp_path),
+            events=_production_event_store(tmp_path),
             guards=basic_pipeline,
         )
 
@@ -302,7 +372,8 @@ def test_production_executor_accepts_a_production_pipeline(
     from memassure.core.evidence import EvidenceStore
     from memassure.core.execution import Executor
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    _declare_production_deployment(tmp_path, monkeypatch)
+    _production_integrity_keys(tmp_path, monkeypatch)
 
     service = AuthorizationService()
     pipeline = build_default_pipeline(
@@ -313,6 +384,7 @@ def test_production_executor_accepts_a_production_pipeline(
     executor = Executor(
         authorization=service,
         evidence=EvidenceStore(tmp_path),
+        events=_production_event_store(tmp_path),
         guards=pipeline,
     )
     assert executor.guards.deployment_mode is DeploymentMode.PRODUCTION
@@ -352,7 +424,7 @@ def test_pipeline_records_its_deployment_mode(tmp_path: Path) -> None:
 
 
 def test_sdk_composition_root_uses_the_trusted_deployment_mode(
-    monkeypatch,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """F03: the SDK's own composition root must not build a weaker pipeline.
 
@@ -363,29 +435,53 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     """
     from memassure.sdk import MemAssure
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    _declare_production_deployment(tmp_path, monkeypatch)
+    _production_integrity_keys(tmp_path, monkeypatch)
     client = MemAssure()
     assert client.executor.guards.deployment_mode is DeploymentMode.PRODUCTION
     assert client._deployment_mode is DeploymentMode.PRODUCTION
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    # A basic deployment is unaffected: the trust root now says basic.
+    basic_config = tmp_path / "basic-deployment.json"
+    basic_config.write_text('{"deployment_mode": "basic"}', encoding="utf-8")
+    basic_config.chmod(0o600)
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config
+    )
     client = MemAssure()
     assert client.executor.guards.deployment_mode is DeploymentMode.BASIC
     assert client._deployment_mode is DeploymentMode.BASIC
 
 
 def test_cli_composition_root_uses_the_trusted_deployment_mode(
-    monkeypatch,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """F03: the CLI's composition root must not build a weaker pipeline."""
     from memassure.apps.cli.composition import build_executor
+    from memassure.core.evidence import EvidenceStore
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
-    executor = build_executor()
+    _declare_production_deployment(tmp_path, monkeypatch)
+    _production_integrity_keys(tmp_path, monkeypatch)
+    executor = build_executor(
+        evidence=EvidenceStore(tmp_path / "evidence"),
+        events=_production_event_store(tmp_path),
+    )
     assert executor.guards.deployment_mode is DeploymentMode.PRODUCTION
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
-    executor = build_executor()
+    basic_config = tmp_path / "basic-deployment.json"
+    basic_config.write_text('{"deployment_mode": "basic"}', encoding="utf-8")
+    basic_config.chmod(0o600)
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    monkeypatch.setattr(
+        deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config
+    )
+    executor = build_executor(
+        evidence=EvidenceStore(tmp_path / "evidence"),
+        events=_production_event_store(tmp_path),
+    )
     assert executor.guards.deployment_mode is DeploymentMode.BASIC
 
 

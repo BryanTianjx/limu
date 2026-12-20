@@ -109,7 +109,6 @@ def plan_deployment(
 ) -> UseCaseResult:
     """Plan or apply a provider deployment via distinct operation types."""
     plan = build_deployment_plan(mode, context.operations)
-    digest = plan_digest(plan)
     execution_mode = ExecutionMode.PLAN if plan_only else ExecutionMode.APPLY
     outcome = context.executor.run(
         operation_type=DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION,

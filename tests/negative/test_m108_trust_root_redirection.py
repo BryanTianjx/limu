@@ -35,6 +35,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from memassure.core.execution.deployment_mode import (
     DEFAULT_DEPLOYMENT_CONFIG,
     DeploymentConfigError,
@@ -53,6 +55,33 @@ def _write_config(path: Path, mode: str) -> None:
 def _write_json_config(path: Path, mode: str) -> None:
     """The same trust root in the JSON form the parser also accepts."""
     _write_config(path, json.dumps({"deployment_mode": mode}))
+
+
+@pytest.fixture(autouse=True)
+def _host_owned_trust_root(monkeypatch):
+    """Make a written trust root look like a host-provisioned one.
+
+    REV-010-F017 requires a *production* trust root to be owned by a
+    principal other than the service user and to sit outside that
+    user's write boundary. A file this test writes is owned by the
+    test user, so the boundary check would refuse it before the
+    redirection rules under test ever ran.
+
+    The trust root's *identity* is what these tests are about, not
+    who owns the file on disk, so the ownership and the write
+    boundary are simulated here: a distinct effective UID and no
+    writable path for it. The refusal rules themselves are covered
+    by the F017 tests in ``test_rev009_r1_execution_contract.py``.
+    """
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    real_uid = os.geteuid()
+    monkeypatch.setattr(
+        deployment_module.os, "geteuid", lambda: real_uid + 1000
+    )
+    monkeypatch.setattr(
+        deployment_module.os, "access", lambda *_args: False
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -275,8 +304,10 @@ def test_m108_the_default_path_is_unchanged(tmp_path, monkeypatch):
     """The default trust root keeps its location and its permissions.
 
     M1-08 changes *who may choose* the path, not where it lives.
+    REV-010-F017 moves it to the host-owned ``/etc/memassure`` so that
+    the service user can read it but never write it.
     """
-    assert DEFAULT_DEPLOYMENT_CONFIG == Path.home() / ".config" / "memassure" / "deployment.json"
+    assert DEFAULT_DEPLOYMENT_CONFIG == Path("/etc/memassure/deployment.json")
 
     monkeypatch.setattr(
         "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",

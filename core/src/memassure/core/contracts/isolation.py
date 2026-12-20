@@ -40,7 +40,6 @@ after signing; without a key the proof is treated as unkeyed evidence
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -51,6 +50,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import lru_cache
 from typing import Any, Dict, Optional, Tuple
+
+from memassure.core.contracts.keyring import decode_key_text
 
 
 #: The kinds of isolation boundary a provider can assert.
@@ -356,22 +357,12 @@ PROOF_ISSUER_DEFAULT = "memassure-local"
 
 
 def _decode_proof_key(raw: str) -> bytes:
-    """Decode a 32-byte key from base64 or hex.
+    """Decode a 32-byte isolation proof key from hex or base64.
 
-    Raises:
-        ValueError: the value is not valid base64/hex or is not 32 bytes.
+    Single implementation lives in :func:`decode_key_text` (keyring.py)
+    so the anchor key and the proof key cannot diverge.
     """
-    text = raw.strip()
-    try:
-        key = base64.b64decode(text, validate=True)
-    except Exception:
-        try:
-            key = bytes.fromhex(text)
-        except ValueError as exc:
-            raise ValueError("isolation proof key must be base64 or hex") from exc
-    if len(key) != 32:
-        raise ValueError("isolation proof key must be 32 bytes")
-    return key
+    return decode_key_text(raw, key_bytes=32, what="isolation proof key")
 
 
 @lru_cache(maxsize=1)

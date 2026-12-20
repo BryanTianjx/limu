@@ -114,7 +114,13 @@ def _granted_executor(tmp_path, *, provider_id: str = "fake"):
         authorization=authorization, provider_id=provider_id
     )
     evidence = EvidenceStore(Path(tmp_path) / "evidence.jsonl")
-    executor = _executor_with_provider(authorization, evidence, pipeline, None)
+    # The trusted runtime is a constructor argument (REV-010-F010): an
+    # Executor with a registry but no runtime is refused outright. The
+    # placeholder here is never reached -- ``_run`` recomposes the
+    # Executor with the real counting provider before executing.
+    executor = _executor_with_provider(
+        authorization, evidence, pipeline, _CountingProvider()
+    )
     return executor, grant_id, operation_id
 
 
