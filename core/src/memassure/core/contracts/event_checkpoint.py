@@ -126,6 +126,24 @@ class EventCheckpoint:
         self.external_anchor_path = (
             Path(external_anchor_path) if external_anchor_path else None
         )
+        if self.external_anchor_path is not None:
+            try:
+                resolved_log_dir = self.log_path.parent.resolve()
+                resolved_external = self.external_anchor_path.resolve()
+            except OSError as exc:
+                raise CheckpointError(
+                    "the external anchor path could not be resolved "
+                    f"against the event log directory: {exc}"
+                ) from exc
+            if (
+                resolved_external == resolved_log_dir
+                or resolved_log_dir in resolved_external.parents
+            ):
+                raise CheckpointError(
+                    f"the external anchor at {self.external_anchor_path} is "
+                    f"inside the event log directory {self.log_path.parent}; "
+                    "it must be stored independently (REV-010-F018)"
+                )
         # Load the anchor key once; refuse it if co-located with the log
         # directory (the data directory the log lives in).
         data_dir = self.log_path.parent
