@@ -14,14 +14,15 @@ from typing import Any, Dict
 
 from memassure.core.domain.operation import OperationContext
 
-OperationHandler = Callable[[OperationContext, Mapping[str, Any]], Dict[str, Any]]
+OperationHandler = Callable[[OperationContext, Mapping[str, Any], Any], Dict[str, Any]]
 
 
 class OperationImplementationRegistry:
     """Immutable mapping from trusted implementation IDs to handlers.
 
-    Handlers are supplied only during trusted application composition. The
-    registry copies the input mapping and wraps the copy in a read-only view,
+    Handlers are supplied only during trusted application composition and receive
+    a separate trusted runtime dependency from Executor. Caller arguments never
+    carry providers, factories, or other executable collaborators. The registry copies the input mapping and wraps the copy in a read-only view,
     so later mutations to the caller's dictionary cannot replace an
     implementation after Executor construction.
     """
