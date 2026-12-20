@@ -56,7 +56,7 @@ def _handle_deployment_plan(
 
 
 def _handle_deployment_apply(
-    _op: Any, args: Dict[str, Any], runtime: Any
+    operation: Any, args: Dict[str, Any], runtime: Any
 ) -> Dict[str, Any]:
     mode = str(args.get("mode", "basic"))
     plan = build_deployment_plan(mode, runtime.operations)
@@ -67,6 +67,23 @@ def _handle_deployment_apply(
         "plan_digest": digest,
         "applied": False,
     }
+    # The authorization digest was computed before the guard pipeline.
+    # Re-check the current deployment plan immediately before applying so
+    # a changed compose/image/service definition cannot be applied under a
+    # grant for a stale plan.
+    if digest != operation.plan_digest:
+        return {
+            "checks": [
+                check(
+                    "deployment.plan",
+                    CheckResult.FAIL,
+                    "deployment plan changed after authorization; refusing to apply",
+                    authorized_plan_digest=operation.plan_digest,
+                    current_plan_digest=digest,
+                )
+            ],
+            "summary": summary,
+        }
     try:
         runtime.operations.apply_deployment(mode)
         checks.append(
