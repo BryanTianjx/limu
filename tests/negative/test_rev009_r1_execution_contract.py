@@ -311,6 +311,9 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
     )
+    monkeypatch.setattr(
+        deployment_module, "_validate_production_trust_root", lambda _path, _st: None
+    )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
 
     with pytest.raises(ValueError, match="requires an authenticated event store"):
@@ -329,6 +332,9 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     config = tmp_path / "deployment.json"
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.setattr(
+        deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
     executor = Executor(
@@ -352,6 +358,9 @@ def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch)
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
     )
+    monkeypatch.setattr(
+        deployment_module, "_validate_production_trust_root", lambda _path, _st: None
+    )
     monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY", raising=False)
     monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY_FILE", raising=False)
 
@@ -374,6 +383,9 @@ def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeyp
     config.chmod(0o600)
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
+    )
+    monkeypatch.setattr(
+        deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
@@ -400,6 +412,9 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     monkeypatch.setattr(
         deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config
     )
+    monkeypatch.setattr(
+        deployment_module, "_validate_production_trust_root", lambda _path, _st: None
+    )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
 
@@ -411,3 +426,53 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     )
 
     assert executor._require_audit_trail is True
+
+
+
+def test_rev010_f017_production_trust_root_rejects_same_uid_owner(
+    tmp_path, monkeypatch
+):
+    """A 0600 file owned by the Agent UID is not a production trust root."""
+    import pytest
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    config.chmod(0o600)
+    st = config.stat()
+    monkeypatch.setattr(
+        deployment_module.os, "geteuid", lambda: st.st_uid
+    )
+    monkeypatch.setattr(
+        deployment_module.os, "access", lambda *_args: False
+    )
+
+    with pytest.raises(
+        deployment_module.DeploymentConfigError, match="different host principal"
+    ):
+        deployment_module._validate_production_trust_root(config, st)
+
+
+def test_rev010_f017_production_trust_root_rejects_writable_parent(
+    tmp_path, monkeypatch
+):
+    """A host-owned file is still unsafe inside a service-writable directory."""
+    import pytest
+    from memassure.core.execution import deployment_mode as deployment_module
+
+    config = tmp_path / "deployment.json"
+    config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
+    st = config.stat()
+    monkeypatch.setattr(
+        deployment_module.os, "geteuid", lambda: st.st_uid + 1000
+    )
+    monkeypatch.setattr(
+        deployment_module.os,
+        "access",
+        lambda path, mode: Path(path) == config.parent and mode == deployment_module.os.W_OK,
+    )
+
+    with pytest.raises(
+        deployment_module.DeploymentConfigError, match="directory .* is writable"
+    ):
+        deployment_module._validate_production_trust_root(config, st)
