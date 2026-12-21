@@ -47,9 +47,6 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from memassure.core.contracts.store import atomic_write_text, ensure_secure_dir
 
-#: The environment variable that overrides the cache location.
-REPLAY_CACHE_ENV = "MEMASSURE_PROOF_REPLAY_CACHE"
-
 #: The cache schema version. Bumped when the on-disk shape changes.
 REPLAY_CACHE_VERSION = "1.0"
 
@@ -60,10 +57,15 @@ def default_replay_cache_path() -> Path:
     The user scope (``~/.config/memassure``), next to the evidence and
     the authorization store. It must survive a restart, so the
     temporary scope is not an option.
+
+    The location is *derived*, never taken from the environment. The
+    cache records which proofs have been spent, so pointing it at
+    another file would empty the memory and make every captured proof
+    replayable -- the same trust-root redirection the deployment mode
+    had (REV-009-F002 / M1-08). A caller that needs a different
+    location passes it to :class:`ProofReplayCache` explicitly, which
+    is a code-level decision rather than an ambient one.
     """
-    override = os.environ.get(REPLAY_CACHE_ENV)
-    if override:
-        return Path(override)
     user_root = (
         Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "memassure"
     )
@@ -253,7 +255,6 @@ class ProofReplayCache:
 
 
 __all__ = [
-    "REPLAY_CACHE_ENV",
     "REPLAY_CACHE_VERSION",
     "ProofReplayCache",
     "ReplayCacheError",

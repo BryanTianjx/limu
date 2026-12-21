@@ -97,9 +97,13 @@ def _default_guards(authorization: AuthorizationPort) -> Dict[str, Any]:
     operation would be wrong.
 
     The deployment mode comes from the same trusted source the
-    Executor uses, so this helper can never hand back a pipeline that
-    is weaker than the deployment's own level (REV-008-F03).
+    Executor uses -- the host-owned deployment configuration, resolved
+    by :func:`resolve_deployment_mode` -- so this helper can never hand
+    back a pipeline that is weaker than the deployment's own level
+    (REV-008-F03). The environment is not a trust root
+    (REV-010-F017), so it is not consulted here.
     """
+    from memassure.core.execution.deployment_mode import resolve_deployment_mode
     from memassure.core.execution.guards import (
         build_default_pipeline,
     )
@@ -107,9 +111,7 @@ def _default_guards(authorization: AuthorizationPort) -> Dict[str, Any]:
     pipeline = build_default_pipeline(
         authorization=authorization,
         require_isolated=False,
-        deployment_mode=DeploymentMode(
-            os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")
-        ),
+        deployment_mode=resolve_deployment_mode().mode,
     )
     return dict(pipeline.guards)
 
