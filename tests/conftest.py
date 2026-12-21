@@ -57,16 +57,24 @@ def _proof_replay_cache_in_a_temporary_directory(tmp_path_factory) -> Iterator[N
     The tests must never write to the operator's real
     ``~/.config/memassure/proof-replay-cache.json``: a spent proof
     recorded there would refuse the operator's next legitimate run.
+
+    The location is derived from ``XDG_CONFIG_HOME``, which the cache
+    path derives from -- it is a code-level decision, not an ambient
+    one. The cache deliberately has no environment variable of its own:
+    a process that could name the cache file could point it at an
+    empty file and make every captured proof replayable
+    (REV-009-F002 / M1-08).
     """
     directory = tmp_path_factory.mktemp("memassure-replay-cache")
-    cache_path = directory / "proof-replay-cache.json"
+    config_home = directory / "config"
+    config_home.mkdir(parents=True, exist_ok=True)
 
-    previous = os.environ.get("MEMASSURE_PROOF_REPLAY_CACHE")
-    os.environ["MEMASSURE_PROOF_REPLAY_CACHE"] = str(cache_path)
+    previous = os.environ.get("XDG_CONFIG_HOME")
+    os.environ["XDG_CONFIG_HOME"] = str(config_home)
     try:
         yield
     finally:
         if previous is None:
-            os.environ.pop("MEMASSURE_PROOF_REPLAY_CACHE", None)
+            os.environ.pop("XDG_CONFIG_HOME", None)
         else:
-            os.environ["MEMASSURE_PROOF_REPLAY_CACHE"] = previous
+            os.environ["XDG_CONFIG_HOME"] = previous

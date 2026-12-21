@@ -267,9 +267,7 @@ def test_the_guard_refuses_a_replayed_proof(tmp_path, monkeypatch) -> None:
     assert provider.write_calls == 1, "the replayed proof reached the write"
 
 
-def test_the_guard_refuses_a_replay_across_two_executors(
-    tmp_path, monkeypatch
-) -> None:
+def test_the_guard_refuses_a_replay_across_two_executors(tmp_path, monkeypatch) -> None:
     """The spent proof is refused even by a different Executor.
 
     The memory is on disk, not in the process, so a fresh Executor --
