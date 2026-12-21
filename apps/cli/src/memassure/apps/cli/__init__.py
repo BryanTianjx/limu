@@ -331,9 +331,11 @@ def agent_validate(
         "basic",
         "--deployment-mode",
         help=(
-            "Deployment mode: 'basic' for development, 'production' for "
-            "production. In production mode an isolation proof key is "
-            "mandatory and unsigned proofs are refused (REV-008-F03)."
+            "Deprecated and ignored. The deployment mode is decided by the "
+            "host-owned deployment configuration "
+            "(--deployment-mode here cannot raise or lower it: the "
+            "environment is not a trust root, REV-010-F017). Kept for "
+            "source compatibility."
         ),
     ),
     output: str = _output_option,

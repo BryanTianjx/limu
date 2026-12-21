@@ -130,6 +130,7 @@ class Executor:
         require_audit_trail: Optional[bool] = None,
         implementation_registry: Optional[OperationImplementationRegistry] = None,
         implementation_runtime: Optional[Any] = None,
+        replay_cache: Optional[Any] = None,
     ) -> None:
         """Create the executor.
 
@@ -147,7 +148,6 @@ class Executor:
                 must have an event store. REV-009-F004: an operation
                 that changes something and leaves no audit trail is the
                 gap the trail exists to close.
-
                 The default follows the *deployment mode*: a production
                 executor always requires one and refuses a write
                 without it. A basic (development) executor does not
@@ -159,6 +159,12 @@ class Executor:
                 Passing it explicitly overrides the default in either
                 direction, so a deployment can opt into the stricter
                 rule in basic mode.
+            replay_cache: the :class:`ProofReplayCache` that records
+                the spent isolation proof ids, so a signed proof
+                authorises one write and cannot be replayed
+                (REV-008-F07). ``None`` uses the default user-scope
+                cache; a deployment with its own state directory can
+                supply its own.
         """
         self.authorization = authorization
         self.evidence = evidence
@@ -236,6 +242,7 @@ class Executor:
                 authorization=authorization,
                 require_isolated=False,
                 deployment_mode=self._deployment_mode,
+                replay_cache=replay_cache,
             )
         else:
             self.guards = self._trusted_pipeline(guards, authorization=authorization)

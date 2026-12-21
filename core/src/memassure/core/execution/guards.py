@@ -823,6 +823,7 @@ def build_default_pipeline(
     require_isolated: bool = True,
     provider_id: str = "",
     deployment_mode: DeploymentMode = DeploymentMode.BASIC,
+    replay_cache: Any = None,
 ) -> GuardPipeline:
     """Build the pipeline with the built-in guards.
 
@@ -838,13 +839,22 @@ def build_default_pipeline(
         deployment_mode: whether this is a production or basic
             deployment. Comes from the trusted composition root, never
             from caller-supplied metadata (REV-008-F03).
+        replay_cache: the :class:`ProofReplayCache` that records the
+            spent proof ids, so a signed proof can be used once
+            (REV-008-F07). ``None`` uses the default user-scope cache.
 
     Returns:
         The pipeline. Repeated builds for the same authorization and
         options return the same object, so the Executor's trust check
         compares identity rather than re-creating guards.
     """
-    key = (allowed_targets, require_isolated, provider_id, deployment_mode)
+    key = (
+        allowed_targets,
+        require_isolated,
+        provider_id,
+        deployment_mode,
+        id(replay_cache) if replay_cache is not None else None,
+    )
     per_authorization = _CANONICAL_PIPELINES.get(authorization)
     if per_authorization is None:
         per_authorization = {}
@@ -865,6 +875,7 @@ def build_default_pipeline(
                     or authorization
                 ),
                 deployment_mode=deployment_mode,
+                replay_cache=replay_cache,
             ),
             "scope": scope_guard(),
             "grant": grant_guard(authorization),

@@ -54,9 +54,8 @@ REPLAY_CACHE_VERSION = "1.0"
 def default_replay_cache_path() -> Path:
     """Where the replay cache lives by default.
 
-    The user scope (``~/.config/memassure``), next to the evidence and
-    the authorization store. It must survive a restart, so the
-    temporary scope is not an option.
+    The user scope, next to the evidence and the authorization store. It
+    must survive a restart, so the temporary scope is not an option.
 
     The location is *derived*, never taken from the environment. The
     cache records which proofs have been spent, so pointing it at
@@ -66,10 +65,9 @@ def default_replay_cache_path() -> Path:
     location passes it to :class:`ProofReplayCache` explicitly, which
     is a code-level decision rather than an ambient one.
     """
-    user_root = (
-        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "memassure"
-    )
-    return user_root / "proof-replay-cache.json"
+    from memassure.core.contracts.store import default_layout
+
+    return default_layout().user_root / "proof-replay-cache.json"
 
 
 class ReplayCacheError(RuntimeError):
