@@ -16,14 +16,14 @@
 |---|---|---|---|
 | `AUTHENTICATION` | HTTP 401 / 403 | 否 | 检查 Provider API Key、Authorization 头与该 Key 的权限范围 |
 | `DNS` | `socket.gaierror`，或 URLError 包裹它 | 否 | 检查 Provider Base URL 的主机名与 DNS 解析 |
-| `CONNECTION` | `ConnectionRefusedError` / `ConnectionResetError` / 其它 `OSError` | 是 | 检查网络连通性、代理与防火墙 |
+| `CONNECTION` | `ConnectionRefusedError` / `ConnectionResetError` / 其它 `OSError` | 是 | 检查网络连通性、代理与防火墙；确认 Provider 端点可达 |
 | `TLS` | `ssl.SSLError` / `ssl.CertificateError` | 否 | 检查证书链、CA 信任与主机名；**不要**用 `--insecure` 绕过 |
-| `TIMEOUT` | `TimeoutError` / `socket.timeout` | 是 | 提高超时或降低请求负载 |
-| `RATE_LIMIT` | HTTP 429 | 是 | 降低并发与频率，等配额窗口恢复 |
-| `MODEL_NOT_FOUND` | HTTP 404 | 否 | 核对模型名与账号的模型可用性 |
-| `API_INCOMPATIBLE` | HTTP 400 / 405 / 406 / 415 / 422 及其它 4xx | 否 | 确认端点支持 OpenAI 兼容协议与所用请求字段 |
-| `UPSTREAM_ERROR` | HTTP 5xx | 是 | Provider 侧异常，稍后重试并查看状态页 |
-| `UNKNOWN` | 无法归因 | 否 | 未识别错误；查看脱敏摘要与 Provider 日志 |
+| `TIMEOUT` | `TimeoutError` / `socket.timeout` | 是 | 提高超时时间或降低请求负载；确认 Provider 未变慢 |
+| `RATE_LIMIT` | HTTP 429 | 是 | 降低并发与请求频率，等待配额窗口恢复后重试 |
+| `MODEL_NOT_FOUND` | HTTP 404 | 否 | 核对模型名与 Provider 账号的模型可用性 |
+| `API_INCOMPATIBLE` | HTTP 400 / 405 / 406 / 415 / 422 及其它 4xx | 否 | 确认该端点支持 OpenAI 兼容协议与所用的请求字段 |
+| `UPSTREAM_ERROR` | HTTP 5xx | 是 | Provider 侧服务异常，稍后重试并查看 Provider 状态页 |
+| `UNKNOWN` | 无法归因 | 否 | 未识别的错误；查看脱敏后的错误摘要与 Provider 日志 |
 
 查询当前表：
 
