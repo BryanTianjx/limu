@@ -84,6 +84,7 @@ def _provider(banks: List[Dict[str, Any]] | None = None) -> HindsightProvider:
 
 # ── the Port contract ──────────────────────────────────────────────────
 
+
 def test_the_adapter_implements_the_provider_port() -> None:
     """Every member of the Port is implemented by the adapter.
 
@@ -112,6 +113,7 @@ def test_the_capability_declaration_is_a_provider_capabilities() -> None:
 
 
 # ── the capability matrix ──────────────────────────────────────────────
+
 
 def _matrix_rows() -> Dict[str, Dict[str, str]]:
     """The capability matrix, parsed from the document."""
@@ -214,6 +216,7 @@ def test_a_tested_capability_has_a_test_with_capability_doc() -> None:
 
 # ── one test per capability ────────────────────────────────────────────
 
+
 def test_the_banks_capability_lists_banks() -> None:
     """`banks` is backed: the adapter maps the provider's banks."""
     provider = _provider(
@@ -251,12 +254,16 @@ def test_the_isolation_capability_refuses_an_undeclared_bank() -> None:
 def test_the_synthetic_e2e_capability_is_declared() -> None:
     """`synthetic_e2e` is backed: the operation is in the trusted registry."""
     from limu.core.contracts.operation_types import MEMORY_E2E
-    from limu.core.execution.operations import OperationRegistry, OperationSpec, SideEffect
+    from limu.core.execution.operations import (
+        OperationRegistry,
+        OperationSpec,
+        SideEffect,
+    )
 
     registry = OperationRegistry(pure={MEMORY_E2E})
     # Check that the known E2E operation type exists in the registry
     assert registry.is_pure(MEMORY_E2E), (
-        f"MEMORY_E2E must be a pure operation in the trusted registry, not found"
+        "MEMORY_E2E must be a pure operation in the trusted registry, not found"
     )
     # Verify the side-effect classification
     effective_side = registry.side_effect(MEMORY_E2E)
@@ -327,6 +334,7 @@ def test_the_diagnostics_capability_classifies_a_failure() -> None:
 
 
 # ── the taxonomy, exercised through the real request path ──────────────
+
 
 def _http_error(
     status: int, body: bytes = b'{"error": {"message": "no"}}'
@@ -448,6 +456,7 @@ def test_the_retryability_is_conservative() -> None:
 
 
 # ── the documented table and the implemented table agree ──────────────
+
 
 def _taxonomy_rows() -> Dict[str, Dict[str, str]]:
     """The documented taxonomy, parsed from the document."""

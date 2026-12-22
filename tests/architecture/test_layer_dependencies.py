@@ -312,9 +312,7 @@ def test_provider_adapters_import_only_contracts_and_domain() -> None:
             if imported in (
                 "limu.core.contracts",
                 "limu.core.domain",
-            ) or imported.startswith(
-                ("limu.core.contracts.", "limu.core.domain.")
-            ):
+            ) or imported.startswith(("limu.core.contracts.", "limu.core.domain.")):
                 continue
             if imported.startswith("limu.providers.hindsight"):
                 continue

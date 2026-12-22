@@ -111,18 +111,15 @@ def test_negative_matrix_composition_root_exception_is_honoured(tmp_path):
         "from limu.providers.hindsight.adapter import HindsightProvider\n",
         "composition.py",
     )
-    assert (
-        _violations_for(root, ("limu.providers",), allowed=("composition.py",))
-        == []
-    )
+    assert _violations_for(root, ("limu.providers",), allowed=("composition.py",)) == []
     _write(
         root,
         "from limu.providers.hindsight.adapter import HindsightProvider\n",
         "use_case.py",
     )
-    assert _violations_for(
-        root, ("limu.providers",), allowed=("composition.py",)
-    ), "a non-composition file imported a provider and was not flagged"
+    assert _violations_for(root, ("limu.providers",), allowed=("composition.py",)), (
+        "a non-composition file imported a provider and was not flagged"
+    )
 
 
 def test_negative_matrix_legitimate_import_is_not_a_violation(tmp_path):

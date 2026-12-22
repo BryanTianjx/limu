@@ -65,9 +65,7 @@ PACKAGES: Tuple[PackageRule, ...] = (
     ),
     PackageRule(
         label="provider",
-        root=_src(
-            "providers", "hindsight", "src", "limu", "providers", "hindsight"
-        ),
+        root=_src("providers", "hindsight", "src", "limu", "providers", "hindsight"),
         forbidden=("limu.apps", "limu.sdk", "limu.mcp"),
     ),
     PackageRule(
