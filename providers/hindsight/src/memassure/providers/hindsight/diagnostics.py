@@ -731,6 +731,24 @@ class HealthMonitor:
                 retryable=diagnostic.retryable,
                 remediation=diagnostic.remediation,
             )
+        except Exception as exc:  # noqa: BLE001 - the probe classifies, it does not crash
+            # The taxonomy's rule: a failure that cannot be attributed
+            # is reported as UNKNOWN, never guessed at. A provider
+            # that raises something the probe does not expect must not
+            # take the health check down with it -- the probe's job is
+            # to say what is wrong, and "unknown" is an answer.
+            diagnostic = classify_provider_error(
+                exc, provider=self.provider_name, model=model or ""
+            )
+            return Check(
+                "llm",
+                False,
+                diagnostic.summary,
+                provider_diagnostic=diagnostic.to_dict(),
+                category=diagnostic.category.value,
+                retryable=diagnostic.retryable,
+                remediation=diagnostic.remediation,
+            )
         choices = body.get("choices") if isinstance(body, dict) else None
         return Check(
             "llm",
