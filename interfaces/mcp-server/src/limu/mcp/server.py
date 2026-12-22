@@ -54,7 +54,7 @@ class StdioServer:
                 "protocolVersion": PROTOCOL_VERSION,
                 "contractVersion": MCP_CONTRACT_VERSION,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "memassure", "version": MCP_CONTRACT_VERSION},
+                "serverInfo": {"name": "limu", "version": MCP_CONTRACT_VERSION},
                 "tools": self.server.list_tools(),
             }
         elif method == "tools/list":

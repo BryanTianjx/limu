@@ -24,22 +24,22 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.operation_types import MEMORY_E2E
-from memassure.core.authorization.store import (
+from limu.core.contracts.operation_types import MEMORY_E2E
+from limu.core.authorization.store import (
     MIGRATED_GRANT_VERSION,
     STORE_SCHEMA_VERSION,
     AuthorizationStore,
     AuthorizationStoreError,
     CorruptStoreError,
 )
-from memassure.core.authorization import AuthorizationGrant
-from memassure.core.contracts.isolation import DeploymentMode
-from memassure.core.execution.guards import (
+from limu.core.authorization import AuthorizationGrant
+from limu.core.contracts.isolation import DeploymentMode
+from limu.core.execution.guards import (
     build_default_pipeline,
     deployment_mode_at_least,
 )
-from memassure.providers.hindsight.banks import RoutingError, routed_bank_ids
-from memassure.providers.hindsight.e2e import (
+from limu.providers.hindsight.banks import RoutingError, routed_bank_ids
+from limu.providers.hindsight.e2e import (
     REQUIRED_E2E_STAGES,
     LoopStage,
     LoopStatus,
@@ -268,7 +268,7 @@ def _declare_production_deployment(tmp_path: Path, monkeypatch) -> None:
     ``test_rev009_r1_execution_contract.py``; here only the declared
     level matters, so the ownership check is bypassed.
     """
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -295,8 +295,8 @@ def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
     authenticated when the key it loaded came from a file outside the
     service UID's write boundary.
     """
-    from memassure.core.contracts import event_checkpoint as checkpoint_module
-    from memassure.core.evidence import store as evidence_store_module
+    from limu.core.contracts import event_checkpoint as checkpoint_module
+    from limu.core.evidence import store as evidence_store_module
 
     anchor_key = tmp_path / "anchor.key"
     anchor_key.write_text("22" * 32, encoding="utf-8")
@@ -313,7 +313,7 @@ def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
 
 def _production_event_store(tmp_path: Path):
     """An event store whose checkpoint is anchored by the protected key."""
-    from memassure.core.contracts.event_store import JsonlEventStore
+    from limu.core.contracts.event_store import JsonlEventStore
 
     return JsonlEventStore(tmp_path / "events" / "operations.jsonl")
 
@@ -337,9 +337,9 @@ def test_production_executor_refuses_a_basic_pipeline(
     but it was built for the lower deployment level, so it must be
     refused rather than silently dropping the production constraints.
     """
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.evidence import EvidenceStore
-    from memassure.core.execution import Executor
+    from limu.core.authorization import AuthorizationService
+    from limu.core.evidence import EvidenceStore
+    from limu.core.execution import Executor
 
     _declare_production_deployment(tmp_path, monkeypatch)
     _production_integrity_keys(tmp_path, monkeypatch)
@@ -364,9 +364,9 @@ def test_production_executor_accepts_a_production_pipeline(
     tmp_path: Path, monkeypatch
 ) -> None:
     """F03: a pipeline built for the same level is accepted."""
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.evidence import EvidenceStore
-    from memassure.core.execution import Executor
+    from limu.core.authorization import AuthorizationService
+    from limu.core.evidence import EvidenceStore
+    from limu.core.execution import Executor
 
     _declare_production_deployment(tmp_path, monkeypatch)
     _production_integrity_keys(tmp_path, monkeypatch)
@@ -390,9 +390,9 @@ def test_basic_executor_still_accepts_a_basic_pipeline(
     tmp_path: Path, monkeypatch
 ) -> None:
     """F03: the basic deployment is unaffected."""
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.evidence import EvidenceStore
-    from memassure.core.execution import Executor
+    from limu.core.authorization import AuthorizationService
+    from limu.core.evidence import EvidenceStore
+    from limu.core.execution import Executor
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
 
@@ -409,7 +409,7 @@ def test_basic_executor_still_accepts_a_basic_pipeline(
 
 def test_pipeline_records_its_deployment_mode(tmp_path: Path) -> None:
     """F03: the pipeline records the level it enforces."""
-    from memassure.core.authorization import AuthorizationService
+    from limu.core.authorization import AuthorizationService
 
     service = AuthorizationService()
     pipeline = build_default_pipeline(
@@ -429,7 +429,7 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     production, the Executor would refuse it -- so the SDK must read
     the same trusted source the Executor does.
     """
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     _declare_production_deployment(tmp_path, monkeypatch)
     _production_integrity_keys(tmp_path, monkeypatch)
@@ -441,7 +441,7 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     basic_config = tmp_path / "basic-deployment.json"
     basic_config.write_text('{"deployment_mode": "basic"}', encoding="utf-8")
     basic_config.chmod(0o600)
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config)
     client = MemAssure()
@@ -453,8 +453,8 @@ def test_cli_composition_root_uses_the_trusted_deployment_mode(
     tmp_path: Path, monkeypatch
 ) -> None:
     """F03: the CLI's composition root must not build a weaker pipeline."""
-    from memassure.apps.cli.composition import build_executor
-    from memassure.core.evidence import EvidenceStore
+    from limu.apps.cli.composition import build_executor
+    from limu.core.evidence import EvidenceStore
 
     _declare_production_deployment(tmp_path, monkeypatch)
     _production_integrity_keys(tmp_path, monkeypatch)
@@ -467,7 +467,7 @@ def test_cli_composition_root_uses_the_trusted_deployment_mode(
     basic_config = tmp_path / "basic-deployment.json"
     basic_config.write_text('{"deployment_mode": "basic"}', encoding="utf-8")
     basic_config.chmod(0o600)
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config)
     executor = build_executor(

@@ -22,11 +22,11 @@ from __future__ import annotations
 
 import pytest
 
-from memassure.core.authorization import (
+from limu.core.authorization import (
     AuthorizationDenied,
     AuthorizationService,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     IdentityError,
     PrincipalIdentity,
     PrincipalRole,
@@ -171,7 +171,7 @@ def test_neg_auth_002_the_cli_has_no_approved_by_option() -> None:
     """NEG-AUTH-002: the entry point must not offer the parameter."""
     import inspect
 
-    from memassure.apps.cli import main as cli_main
+    from limu.apps.cli import main as cli_main
 
     source = inspect.getsource(cli_main)
     assert "--approved-by" not in source, (
@@ -308,7 +308,7 @@ def test_the_client_channel_cannot_be_chosen_by_the_agent() -> None:
     """The channel is fixed by the composition root, not by the caller."""
     # The MCP server builds its client with the "mcp" channel; an agent
     # calling it cannot ask for a different identity.
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
     assert server.client.authorization._identity_resolver().principal_id == (
@@ -364,7 +364,7 @@ def test_a_pseudo_terminal_automation_cannot_approve(
     allocates a pseudo-terminal satisfies ``os.isatty``. The session is
     therefore identified, but it must NOT be trusted to approve.
     """
-    import memassure.core.authorization.identity as identity_module
+    import limu.core.authorization.identity as identity_module
 
     # Simulate a fully interactive session: a controlling terminal on
     # both stdin and stderr.
@@ -389,7 +389,7 @@ def test_an_asserted_human_presence_grants_approval(
     monkeypatch,
 ) -> None:
     """The positive case: an interactive, human-attended session can approve."""
-    import memassure.core.authorization.identity as identity_module
+    import limu.core.authorization.identity as identity_module
 
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     monkeypatch.setenv(
@@ -411,7 +411,7 @@ def test_a_wrong_presence_value_does_not_grant_approval(
     Any process can export ``MEMASSURE_HUMAN_PRESENT=1``; the marker
     must carry the specific value, so setting it is deliberate.
     """
-    import memassure.core.authorization.identity as identity_module
+    import limu.core.authorization.identity as identity_module
 
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     monkeypatch.setenv(identity_module.HUMAN_PRESENCE_ENV, "1")
@@ -431,7 +431,7 @@ def test_the_default_service_refuses_approval_without_human_presence(
     human-presence assertion, the default AuthorizationService cannot
     issue a grant.
     """
-    import memassure.core.authorization.identity as identity_module
+    import limu.core.authorization.identity as identity_module
 
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     monkeypatch.delenv(identity_module.HUMAN_PRESENCE_ENV, raising=False)

@@ -1,15 +1,15 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [manifest]
 members = [
-    "memassure",
-    "memassure-cli",
-    "memassure-core",
-    "memassure-mcp",
-    "memassure-provider-hindsight",
-    "memassure-workspace",
+    "limu",
+    "limu-cli",
+    "limu-core",
+    "limu-mcp",
+    "limu-provider-hindsight",
+    "limu-workspace",
 ]
 
 [[package]]
@@ -162,6 +162,112 @@ wheels = [
 ]
 
 [[package]]
+name = "limu"
+version = "0.1.0"
+source = { editable = "interfaces/sdk-python" }
+dependencies = [
+    { name = "limu-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "limu-core", editable = "core" }]
+
+[[package]]
+name = "limu-cli"
+version = "0.1.0"
+source = { editable = "apps/cli" }
+dependencies = [
+    { name = "click" },
+    { name = "limu-core" },
+    { name = "typer" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "limu-core", editable = "core" },
+    { name = "typer", specifier = ">=0.12" },
+]
+
+[[package]]
+name = "limu-core"
+version = "0.1.0"
+source = { editable = "core" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
+
+[[package]]
+name = "limu-mcp"
+version = "0.1.0"
+source = { editable = "interfaces/mcp-server" }
+dependencies = [
+    { name = "limu" },
+    { name = "limu-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "limu", editable = "interfaces/sdk-python" },
+    { name = "limu-core", editable = "core" },
+]
+
+[[package]]
+name = "limu-provider-hindsight"
+version = "0.1.0"
+source = { editable = "providers/hindsight" }
+dependencies = [
+    { name = "httpx" },
+    { name = "jsonschema" },
+    { name = "limu-core" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "jsonschema", specifier = ">=4.20" },
+    { name = "limu-core", editable = "core" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
+name = "limu-workspace"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "limu" },
+    { name = "limu-cli" },
+    { name = "limu-core" },
+    { name = "limu-mcp" },
+    { name = "limu-provider-hindsight" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "limu", editable = "interfaces/sdk-python" },
+    { name = "limu-cli", editable = "apps/cli" },
+    { name = "limu-core", editable = "core" },
+    { name = "limu-mcp", editable = "interfaces/mcp-server" },
+    { name = "limu-provider-hindsight", editable = "providers/hindsight" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ruff", specifier = ">=0.5" },
+]
+
+[[package]]
 name = "markdown-it-py"
 version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -180,112 +286,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
-]
-
-[[package]]
-name = "memassure"
-version = "0.1.0"
-source = { editable = "interfaces/sdk-python" }
-dependencies = [
-    { name = "memassure-core" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "memassure-core", editable = "core" }]
-
-[[package]]
-name = "memassure-cli"
-version = "0.1.0"
-source = { editable = "apps/cli" }
-dependencies = [
-    { name = "click" },
-    { name = "memassure-core" },
-    { name = "typer" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "click", specifier = ">=8.1" },
-    { name = "memassure-core", editable = "core" },
-    { name = "typer", specifier = ">=0.12" },
-]
-
-[[package]]
-name = "memassure-core"
-version = "0.1.0"
-source = { editable = "core" }
-dependencies = [
-    { name = "httpx" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
-
-[[package]]
-name = "memassure-mcp"
-version = "0.1.0"
-source = { editable = "interfaces/mcp-server" }
-dependencies = [
-    { name = "memassure" },
-    { name = "memassure-core" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "memassure", editable = "interfaces/sdk-python" },
-    { name = "memassure-core", editable = "core" },
-]
-
-[[package]]
-name = "memassure-provider-hindsight"
-version = "0.1.0"
-source = { editable = "providers/hindsight" }
-dependencies = [
-    { name = "httpx" },
-    { name = "jsonschema" },
-    { name = "memassure-core" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "jsonschema", specifier = ">=4.20" },
-    { name = "memassure-core", editable = "core" },
-    { name = "pyyaml", specifier = ">=6.0" },
-]
-
-[[package]]
-name = "memassure-workspace"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "memassure" },
-    { name = "memassure-cli" },
-    { name = "memassure-core" },
-    { name = "memassure-mcp" },
-    { name = "memassure-provider-hindsight" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "memassure", editable = "interfaces/sdk-python" },
-    { name = "memassure-cli", editable = "apps/cli" },
-    { name = "memassure-core", editable = "core" },
-    { name = "memassure-mcp", editable = "interfaces/mcp-server" },
-    { name = "memassure-provider-hindsight", editable = "providers/hindsight" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "ruff", specifier = ">=0.5" },
 ]
 
 [[package]]

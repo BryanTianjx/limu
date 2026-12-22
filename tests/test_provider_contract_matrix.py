@@ -32,10 +32,10 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.contracts.isolation import IsolationProofState
-from memassure.core.contracts.provider import ProviderCapabilities, ProviderPort
-from memassure.providers.hindsight.adapter import HindsightProvider
-from memassure.providers.hindsight.provider_errors import (
+from limu.core.contracts.isolation import IsolationProofState
+from limu.core.contracts.provider import ProviderCapabilities, ProviderPort
+from limu.providers.hindsight.adapter import HindsightProvider
+from limu.providers.hindsight.provider_errors import (
     ProviderErrorCategory,
     taxonomy,
 )
@@ -48,7 +48,7 @@ TAXONOMY_DOC = REPO / "docs" / "delivery" / "provider-error-taxonomy.md"
 STATES = {"tested", "declared", "unsupported", "not_checked"}
 
 #: The bank the provider's manifest declares disposable.
-E2E_BANK = "memassure-e2e-test"
+E2E_BANK = "limu-e2e-test"
 
 
 class _StubClient:
@@ -218,12 +218,12 @@ def test_the_banks_capability_lists_banks() -> None:
     """`banks` is backed: the adapter maps the provider's banks."""
     provider = _provider(
         [
-            {"bank_id": "memassure-e2e-test", "name": "e2e", "tags": ["test"]},
+            {"bank_id": "limu-e2e-test", "name": "e2e", "tags": ["test"]},
             {"bank_id": "other", "name": "other", "memory_units": 3},
         ]
     )
     banks = provider.list_banks()
-    assert [bank.bank_id for bank in banks] == ["memassure-e2e-test", "other"]
+    assert [bank.bank_id for bank in banks] == ["limu-e2e-test", "other"]
     assert banks[1].memory_units == 3
 
 
@@ -250,8 +250,8 @@ def test_the_isolation_capability_refuses_an_undeclared_bank() -> None:
 
 def test_the_synthetic_e2e_capability_is_declared() -> None:
     """`synthetic_e2e` is backed: the operation is in the trusted registry."""
-    from memassure.core.contracts.operation_types import MEMORY_E2E
-    from memassure.core.execution.operations import OperationRegistry, OperationSpec, SideEffect
+    from limu.core.contracts.operation_types import MEMORY_E2E
+    from limu.core.execution.operations import OperationRegistry, OperationSpec, SideEffect
 
     registry = OperationRegistry(pure={MEMORY_E2E})
     # Check that the known E2E operation type exists in the registry
@@ -267,8 +267,8 @@ def test_the_synthetic_e2e_capability_is_declared() -> None:
 
 def test_the_backup_capability_verifies_an_artifact(tmp_path) -> None:
     """`backup` is backed for the offline half: a real artifact verifies."""
-    from memassure.providers.hindsight.backup import BackupManager
-    from memassure.providers.hindsight.restore import RestoreManager
+    from limu.providers.hindsight.backup import BackupManager
+    from limu.providers.hindsight.restore import RestoreManager
 
     from pathlib import Path
 
@@ -292,8 +292,8 @@ def test_the_backup_capability_verifies_an_artifact(tmp_path) -> None:
 
 def test_the_restore_capability_refuses_a_broken_artifact(tmp_path) -> None:
     """`isolated_restore` is backed for the offline half: tampering is caught."""
-    from memassure.providers.hindsight.backup import BackupManager
-    from memassure.providers.hindsight.restore import RestoreManager
+    from limu.providers.hindsight.backup import BackupManager
+    from limu.providers.hindsight.restore import RestoreManager
 
     from pathlib import Path
 
@@ -319,7 +319,7 @@ def test_the_restore_capability_refuses_a_broken_artifact(tmp_path) -> None:
 
 def test_the_diagnostics_capability_classifies_a_failure() -> None:
     """`diagnostics` is backed: a failure comes back categorised."""
-    from memassure.providers.hindsight.health import run_diagnostics
+    from limu.providers.hindsight.health import run_diagnostics
 
     items = run_diagnostics(status_code=401, body="")
     assert items, "the diagnostics produced nothing"
@@ -366,7 +366,7 @@ def test_an_injected_failure_reaches_the_caller_as_its_category(
     kind* of failure it was, and it has to say it without echoing the
     request that caused it.
     """
-    from memassure.providers.hindsight.diagnostics import HealthMonitor
+    from limu.providers.hindsight.diagnostics import HealthMonitor
 
     def _boom(request, *args, **kwargs):
         raise failure
@@ -389,7 +389,7 @@ def test_an_injected_failure_does_not_echo_the_credential(
     monkeypatch,
 ) -> None:
     """The diagnostic carries no credential and no request payload."""
-    from memassure.providers.hindsight.diagnostics import HealthMonitor
+    from limu.providers.hindsight.diagnostics import HealthMonitor
 
     def _boom(request, *args, **kwargs):
         raise _http_error(401, b'{"error": {"message": "invalid api key"}}')
@@ -412,7 +412,7 @@ def test_a_timeout_is_not_an_authentication_failure() -> None:
     A timeout is a timeout, 401 is authentication, 404 is a missing
     model, 429 is a rate limit: the categories do not overlap.
     """
-    from memassure.providers.hindsight.provider_errors import classify_provider_error
+    from limu.providers.hindsight.provider_errors import classify_provider_error
 
     assert (
         classify_provider_error(TimeoutError("timed out")).category

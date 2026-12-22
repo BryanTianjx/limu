@@ -6,13 +6,13 @@ them.
 
 The rules:
 
-1. ``memassure.core.domain`` imports nothing from ``memassure.*``.
-2. ``memassure.core.contracts`` imports only ``memassure.core.domain``.
-3. ``memassure.core.application`` does not import any adapter
-   (``memassure.providers.*``, ``memassure.integrations.*``).
-4. ``memassure.apps.cli`` does not import an adapter directly. The CLI
+1. ``limu.core.domain`` imports nothing from ``limu.*``.
+2. ``limu.core.contracts`` imports only ``limu.core.domain``.
+3. ``limu.core.application`` does not import any adapter
+   (``limu.providers.*``, ``limu.integrations.*``).
+4. ``limu.apps.cli`` does not import an adapter directly. The CLI
    reaches the provider through the application layer (NEG-023, NEG-020).
-5. No module in ``memassure.core`` imports ``memassure.providers.*``
+5. No module in ``limu.core`` imports ``limu.providers.*``
    (NEG-019).
 
 A violation is an architecture failure, not a style nit: it means there
@@ -29,13 +29,13 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 #: Where the packages live.
-CORE_SRC = Path(__file__).resolve().parents[2] / "core" / "src" / "memassure" / "core"
+CORE_SRC = Path(__file__).resolve().parents[2] / "core" / "src" / "limu" / "core"
 CLI_SRC = (
     Path(__file__).resolve().parents[2]
     / "apps"
     / "cli"
     / "src"
-    / "memassure"
+    / "limu"
     / "apps"
     / "cli"
 )
@@ -44,12 +44,12 @@ PROVIDER_SRC = (
     / "providers"
     / "hindsight"
     / "src"
-    / "memassure"
+    / "limu"
     / "providers"
     / "hindsight"
 )
 REPO = Path(__file__).resolve().parents[2]
-SDK_SRC = REPO / "interfaces" / "sdk-python" / "src" / "memassure" / "sdk"
+SDK_SRC = REPO / "interfaces" / "sdk-python" / "src" / "limu" / "sdk"
 
 
 def _module_name(path: Path) -> str:
@@ -76,17 +76,17 @@ def _imports(path: Path) -> Set[str]:
     Only top-level ``import x`` and ``from x import ...`` statements are
     considered; relative imports are resolved against the importing
     module so that ``from .client import X`` inside the provider counts
-    as ``memassure.providers.hindsight.client``.
+    as ``limu.providers.hindsight.client``.
 
     Dynamic imports are included too (REV-003-P1-002). A static-only
     scan is trivially defeated::
 
         import importlib
-        mod = importlib.import_module("memassure.providers.hindsight.adapter")
+        mod = importlib.import_module("limu.providers.hindsight.adapter")
 
     or::
 
-        mod = __import__("memassure.providers.hindsight.adapter")
+        mod = __import__("limu.providers.hindsight.adapter")
 
     Both reach the same forbidden module that a static ``import``
     statement would have been caught for, so both have to be caught as
@@ -178,17 +178,17 @@ def _violations(
 
 
 # ── rule 1: the domain is self-contained ────────────────────────────────
-def test_domain_imports_nothing_from_memassure() -> None:
-    """The domain layer must not depend on any other memassure module.
+def test_domain_imports_nothing_from_limu() -> None:
+    """The domain layer must not depend on any other limu module.
 
-    It may import its own submodules -- ``memassure.core.domain.check``
-    from ``memassure.core.domain.exit_code`` is fine -- but nothing
+    It may import its own submodules -- ``limu.core.domain.check``
+    from ``limu.core.domain.exit_code`` is fine -- but nothing
     outside the domain package.
     """
-    problems = _violations(CORE_SRC / "domain", ("memassure",))
-    outside = [p for p in problems if not p[1].startswith("memassure.core.domain")]
+    problems = _violations(CORE_SRC / "domain", ("limu",))
+    outside = [p for p in problems if not p[1].startswith("limu.core.domain")]
     assert not outside, (
-        "the domain layer must not import from outside memassure.core.domain: "
+        "the domain layer must not import from outside limu.core.domain: "
         + "; ".join(f"{p[0]} -> {p[1]}" for p in outside)
     )
 
@@ -199,11 +199,11 @@ def test_contracts_only_depend_on_domain() -> None:
     problems: List[Tuple[str, str]] = []
     for path in _python_files(CORE_SRC / "contracts"):
         for imported in _imports(path):
-            if imported.startswith("memassure.core.domain"):
+            if imported.startswith("limu.core.domain"):
                 continue
-            if imported.startswith("memassure.core.contracts"):
+            if imported.startswith("limu.core.contracts"):
                 continue
-            if imported.startswith("memassure."):
+            if imported.startswith("limu."):
                 problems.append((path.name, imported))
     assert not problems, (
         "the contracts layer may only depend on the domain and on its own "
@@ -216,7 +216,7 @@ def test_application_does_not_import_adapters() -> None:
     """The application layer must not know about a provider or a host."""
     problems = _violations(
         CORE_SRC / "application",
-        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+        ("limu.providers", "limu.integrations", "limu.apps"),
     )
     assert not problems, (
         "the application layer must not import an adapter: "
@@ -227,7 +227,7 @@ def test_application_does_not_import_adapters() -> None:
 # ── rule 4: the core has no adapter dependency ─────────────────────────
 def test_core_does_not_import_providers() -> None:
     """No core module may import a provider (NEG-019)."""
-    problems = _violations(CORE_SRC, ("memassure.providers", "memassure.integrations"))
+    problems = _violations(CORE_SRC, ("limu.providers", "limu.integrations"))
     assert not problems, "the core must not import an adapter: " + "; ".join(
         f"{p[0]} -> {p[1]}" for p in problems
     )
@@ -240,7 +240,7 @@ def test_cli_does_not_import_provider_directly() -> None:
     The single exception is the composition root, which is where the
     concrete adapters are named. That is what composition *is*.
     """
-    problems = _violations(CLI_SRC, ("memassure.providers", "memassure.integrations"))
+    problems = _violations(CLI_SRC, ("limu.providers", "limu.integrations"))
     allowed = {"composition.py"}
     offenders = [p for p in problems if p[0] not in allowed]
     assert not offenders, (
@@ -253,7 +253,7 @@ def test_cli_does_not_import_provider_directly() -> None:
 def test_only_the_composition_root_names_the_provider() -> None:
     """Exactly one CLI module may name a provider, and it must be the
     composition root."""
-    problems = _violations(CLI_SRC, ("memassure.providers", "memassure.integrations"))
+    problems = _violations(CLI_SRC, ("limu.providers", "limu.integrations"))
     named = sorted({p[0] for p in problems})
     assert named in ([], ["composition.py"]), (
         "only the composition root may name a concrete adapter; found: "
@@ -273,7 +273,7 @@ def test_cli_depends_on_application_not_on_core_internals() -> None:
     name them; every CLI module must use the public authorization
     package instead of its submodules.
     """
-    forbidden = ("memassure.core.execution", "memassure.core.policy")
+    forbidden = ("limu.core.execution", "limu.core.policy")
     allowed_files = {"composition.py"}
     problems = [p for p in _violations(CLI_SRC, forbidden) if p[0] not in allowed_files]
     # The authorization service is public; its submodules (store,
@@ -281,7 +281,7 @@ def test_cli_depends_on_application_not_on_core_internals() -> None:
     # module, including the composition root, may import them (F16).
     for path in _python_files(CLI_SRC):
         for imported in _imports(path):
-            if imported.startswith("memassure.core.authorization."):
+            if imported.startswith("limu.core.authorization."):
                 problems.append((path.name, imported, "F16"))
     assert not problems, "the CLI must not reach into core internals: " + "; ".join(
         f"{p[0]} -> {p[1]}" for p in problems
@@ -295,7 +295,7 @@ def test_sdk_does_not_use_authorization_submodules() -> None:
         (str(path.relative_to(REPO)), imported, "F16")
         for path in _python_files(SDK_SRC)
         for imported in _imports(path)
-        if imported.startswith("memassure.core.authorization.")
+        if imported.startswith("limu.core.authorization.")
     ]
     assert not problems, (
         "the SDK must use the public authorization package: "
@@ -310,15 +310,15 @@ def test_provider_adapters_import_only_contracts_and_domain() -> None:
     for path in _python_files(PROVIDER_SRC):
         for imported in _imports(path):
             if imported in (
-                "memassure.core.contracts",
-                "memassure.core.domain",
+                "limu.core.contracts",
+                "limu.core.domain",
             ) or imported.startswith(
-                ("memassure.core.contracts.", "memassure.core.domain.")
+                ("limu.core.contracts.", "limu.core.domain.")
             ):
                 continue
-            if imported.startswith("memassure.providers.hindsight"):
+            if imported.startswith("limu.providers.hindsight"):
                 continue
-            if imported.startswith("memassure."):
+            if imported.startswith("limu."):
                 problems.append((path.name, imported))
     assert not problems, (
         "the provider adapter may only depend on the core contracts/domain: "
@@ -330,7 +330,7 @@ def test_provider_adapters_import_only_contracts_and_domain() -> None:
 def test_no_provider_import_in_domain_or_contracts() -> None:
     """A belt-and-braces check on the two lowest layers."""
     for layer in ("domain", "contracts"):
-        problems = _violations(CORE_SRC / layer, ("memassure.providers",))
+        problems = _violations(CORE_SRC / layer, ("limu.providers",))
         assert not problems, (
             f"the {layer} layer must not import a provider: "
             + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)
@@ -346,17 +346,17 @@ def test_execution_depends_only_on_domain_and_contracts() -> None:
     """
     problems = _violations(
         CORE_SRC / "execution",
-        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+        ("limu.providers", "limu.integrations", "limu.apps"),
     )
     # Execution legitimately imports the domain and the contracts it
-    # declares ports in; anything else under memassure.core.* that is
+    # declares ports in; anything else under limu.core.* that is
     # not domain/contracts/execution is a layering violation.
     problems = [
         p
         for p in problems
-        if not p[1].startswith("memassure.core.domain")
-        and not p[1].startswith("memassure.core.contracts")
-        and not p[1].startswith("memassure.core.execution")
+        if not p[1].startswith("limu.core.domain")
+        and not p[1].startswith("limu.core.contracts")
+        and not p[1].startswith("limu.core.execution")
     ]
     assert not problems, (
         "execution must depend only on domain, contracts and itself: "
@@ -369,14 +369,14 @@ def test_authorization_depends_only_on_domain_and_contracts() -> None:
     """Authorization imports the domain and the contracts only."""
     problems = _violations(
         CORE_SRC / "authorization",
-        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+        ("limu.providers", "limu.integrations", "limu.apps"),
     )
     problems = [
         p
         for p in problems
-        if not p[1].startswith("memassure.core.domain")
-        and not p[1].startswith("memassure.core.contracts")
-        and not p[1].startswith("memassure.core.authorization")
+        if not p[1].startswith("limu.core.domain")
+        and not p[1].startswith("limu.core.contracts")
+        and not p[1].startswith("limu.core.authorization")
     ]
     assert not problems, (
         "authorization must depend only on domain, contracts and itself: "
@@ -387,13 +387,13 @@ def test_authorization_depends_only_on_domain_and_contracts() -> None:
 # ── rule 4d: policy depends only on domain + contracts ──
 def test_policy_depends_only_on_domain_and_contracts() -> None:
     """Policy imports the domain and the contracts only."""
-    problems = _violations(CORE_SRC / "policy", ("memassure.providers",))
+    problems = _violations(CORE_SRC / "policy", ("limu.providers",))
     problems = [
         p
         for p in problems
-        if not p[1].startswith("memassure.core.domain")
-        and not p[1].startswith("memassure.core.contracts")
-        and not p[1].startswith("memassure.core.policy")
+        if not p[1].startswith("limu.core.domain")
+        and not p[1].startswith("limu.core.contracts")
+        and not p[1].startswith("limu.core.policy")
     ]
     assert not problems, (
         "policy must depend only on domain, contracts and itself: "
@@ -404,13 +404,13 @@ def test_policy_depends_only_on_domain_and_contracts() -> None:
 # ── rule 4e: evidence depends only on domain + contracts ──
 def test_evidence_depends_only_on_domain_and_contracts() -> None:
     """Evidence imports the domain and the contracts only."""
-    problems = _violations(CORE_SRC / "evidence", ("memassure.providers",))
+    problems = _violations(CORE_SRC / "evidence", ("limu.providers",))
     problems = [
         p
         for p in problems
-        if not p[1].startswith("memassure.core.domain")
-        and not p[1].startswith("memassure.core.contracts")
-        and not p[1].startswith("memassure.core.evidence")
+        if not p[1].startswith("limu.core.domain")
+        and not p[1].startswith("limu.core.contracts")
+        and not p[1].startswith("limu.core.evidence")
     ]
     assert not problems, (
         "evidence must depend only on domain, contracts and itself: "
@@ -425,16 +425,16 @@ def test_mcp_and_sdk_depend_only_on_application() -> None:
         root_path = Path(__file__).resolve().parents[2] / interface / "src"
         problems = _violations(
             root_path,
-            ("memassure.providers", "memassure.integrations"),
+            ("limu.providers", "limu.integrations"),
         )
         problems = [
             p
             for p in problems
-            if not p[1].startswith("memassure.core.application")
-            and not p[1].startswith("memassure.core.domain")
-            and not p[1].startswith("memassure.core.contracts")
-            and not p[1].startswith("memassure.mcp")
-            and not p[1].startswith("memassure.sdk")
+            if not p[1].startswith("limu.core.application")
+            and not p[1].startswith("limu.core.domain")
+            and not p[1].startswith("limu.core.contracts")
+            and not p[1].startswith("limu.mcp")
+            and not p[1].startswith("limu.sdk")
             # The SDK's default provider factory is the deliberate
             # composition seam: it names the concrete provider so that
             # MemAssure() works out of the box. The factory is
@@ -442,7 +442,7 @@ def test_mcp_and_sdk_depend_only_on_application() -> None:
             # (MEMASSURE-AUD-002 F09 / AUD-002-010).
             and not (
                 p[0].endswith("sdk/__init__.py")
-                and p[1].startswith("memassure.providers.hindsight")
+                and p[1].startswith("limu.providers.hindsight")
             )
         ]
         assert not problems, (
@@ -460,13 +460,13 @@ def test_namespace_directories_have_no_init() -> None:
     """
     repo = Path(__file__).resolve().parents[2]
     namespace_dirs = [
-        repo / "core" / "src" / "memassure",
-        repo / "apps" / "cli" / "src" / "memassure",
-        repo / "apps" / "cli" / "src" / "memassure" / "apps",
-        repo / "providers" / "hindsight" / "src" / "memassure",
-        repo / "providers" / "hindsight" / "src" / "memassure" / "providers",
-        repo / "interfaces" / "sdk-python" / "src" / "memassure",
-        repo / "interfaces" / "mcp-server" / "src" / "memassure",
+        repo / "core" / "src" / "limu",
+        repo / "apps" / "cli" / "src" / "limu",
+        repo / "apps" / "cli" / "src" / "limu" / "apps",
+        repo / "providers" / "hindsight" / "src" / "limu",
+        repo / "providers" / "hindsight" / "src" / "limu" / "providers",
+        repo / "interfaces" / "sdk-python" / "src" / "limu",
+        repo / "interfaces" / "mcp-server" / "src" / "limu",
     ]
     offenders = [
         str(d.relative_to(repo)) for d in namespace_dirs if (d / "__init__.py").exists()

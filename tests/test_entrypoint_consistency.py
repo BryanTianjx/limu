@@ -22,10 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.application import UseCaseResult
-from memassure.core.contracts.isolation import IsolationProof
-from memassure.core.contracts.provider import ProviderCapabilities, ProviderHealth
-from memassure.core.domain.check import CheckResult
+from limu.core.application import UseCaseResult
+from limu.core.contracts.isolation import IsolationProof
+from limu.core.contracts.provider import ProviderCapabilities, ProviderHealth
+from limu.core.domain.check import CheckResult
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,15 +47,15 @@ REQUIRED_KEYS = {
 
 def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
     """The SDK result and the MCP payload must have the same keys."""
-    from memassure.core.application import UseCaseContext
-    from memassure.core.execution import Executor
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.evidence import EvidenceStore
+    from limu.core.application import UseCaseContext
+    from limu.core.execution import Executor
+    from limu.core.authorization import AuthorizationService
+    from limu.core.evidence import EvidenceStore
 
     import tempfile
 
-    from memassure.core.contracts.operation_types import PROVIDER_INSPECT
-    from memassure.core.execution.implementations import OperationImplementationRegistry
+    from limu.core.contracts.operation_types import PROVIDER_INSPECT
+    from limu.core.execution.implementations import OperationImplementationRegistry
 
     store = EvidenceStore(Path(tempfile.mkdtemp()))
     executor = Executor(
@@ -75,7 +75,7 @@ def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
     outcome = executor.run(
         operation_type=PROVIDER_INSPECT,
         mode=__import__(
-            "memassure.core.domain.operation", fromlist=["ExecutionMode"]
+            "limu.core.domain.operation", fromlist=["ExecutionMode"]
         ).ExecutionMode.READ_ONLY,
         target="target",
     )
@@ -98,7 +98,7 @@ def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
 def test_the_cli_json_has_the_same_contract_as_the_sdk() -> None:
     """The CLI's JSON output must carry the same contract keys."""
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "doctor", "--output", "json"],
+        [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "json"],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
@@ -110,7 +110,7 @@ def test_the_cli_json_has_the_same_contract_as_the_sdk() -> None:
 
 def test_the_mcp_tool_payload_has_the_same_contract() -> None:
     """The MCP tool payload must carry the same contract keys."""
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
     payload = server.call_tool("inspect_provider", {})
@@ -120,7 +120,7 @@ def test_the_mcp_tool_payload_has_the_same_contract() -> None:
 
 def test_every_entry_point_uses_the_same_check_vocabulary() -> None:
     """No entry point may invent its own verdict names."""
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
     payload = server.call_tool("inspect_provider", {})
@@ -130,17 +130,17 @@ def test_every_entry_point_uses_the_same_check_vocabulary() -> None:
 
 def test_an_unauthorized_mcp_apply_is_refused() -> None:
     """NEG-018: the MCP path must refuse an unauthorized Apply."""
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
-    payload = server.call_tool("run_memory_e2e_test", {"bank_id": "memassure-e2e-test"})
+    payload = server.call_tool("run_memory_e2e_test", {"bank_id": "limu-e2e-test"})
     assert payload["refused"] is True
     assert payload["exit_code"] == 3
 
 
 def test_the_mcp_tool_surface_declares_its_side_effects() -> None:
     """A tool that can change something must say so."""
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     server = MemAssureMCPServer()
     capabilities = server.capabilities()
@@ -152,7 +152,7 @@ def test_the_mcp_tool_surface_declares_its_side_effects() -> None:
 
 def test_the_mcp_server_rejects_an_unknown_tool() -> None:
     """An unknown tool is a usage error, not a failed operation."""
-    from memassure.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import MemAssureMCPServer, ToolError
 
     server = MemAssureMCPServer()
     with pytest.raises(ToolError):
@@ -163,7 +163,7 @@ def test_the_mcp_stdio_transport_answers_the_handshake() -> None:
     """The JSON-RPC surface must answer initialize and tools/list."""
     import io
 
-    from memassure.mcp.server import StdioServer
+    from limu.mcp.server import StdioServer
 
     server = StdioServer()
     requests = [
@@ -238,8 +238,8 @@ def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp()
     the two entry points must be able to serve *one* client, and the
     result must not depend on which entry point asked.
     """
-    from memassure.mcp import MemAssureMCPServer
-    from memassure.sdk import MemAssure
+    from limu.mcp import MemAssureMCPServer
+    from limu.sdk import MemAssure
 
     client = MemAssure(
         provider_factory=_StubProvider,
@@ -259,13 +259,13 @@ def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp()
 
 def test_the_sdk_and_the_cli_agree_on_the_doctor_checks() -> None:
     """The same use case, two entry points, the same check names."""
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     sdk_result = MemAssure().doctor()
     sdk_names = [c["name"] for c in sdk_result.checks]
 
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "doctor", "--output", "json"],
+        [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "json"],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,

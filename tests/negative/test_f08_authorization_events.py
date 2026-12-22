@@ -3,15 +3,15 @@ default CLI and SDK composition paths."""
 
 from __future__ import annotations
 
-import memassure.apps.cli.composition as composition
-from memassure.core.authorization.identity import (
+import limu.apps.cli.composition as composition
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.event_store import JsonlEventStore
-from memassure.sdk import MemAssure
+from limu.core.contracts.event_store import JsonlEventStore
+from limu.sdk import MemAssure
 
 
 def _client() -> PrincipalIdentity:

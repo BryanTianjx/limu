@@ -11,21 +11,21 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.claims import GrantState
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.claims import GrantState
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.authorization.store import AuthorizationStore
-from memassure.core.contracts.isolation import (
+from limu.core.authorization.store import AuthorizationStore
+from limu.core.contracts.isolation import (
     IsolationProof,
     ProductionApproval,
     decide_isolation,
 )
-from memassure.core.contracts.operation import plan_digest
+from limu.core.contracts.operation import plan_digest
 
 _RESOURCE = "prod-bank"
 _SCOPE = ["deployment.apply"]

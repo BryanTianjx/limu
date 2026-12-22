@@ -23,22 +23,22 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.isolation import (
+from limu.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     IsolationBoundary,
     IsolationProof,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor, ExecutionMode
-from memassure.core.execution.guards import build_default_pipeline
-from memassure.core.execution.implementations import OperationImplementationRegistry
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor, ExecutionMode
+from limu.core.execution.guards import build_default_pipeline
+from limu.core.execution.implementations import OperationImplementationRegistry
 
 
 _OP_TYPE = "memory.e2e"
@@ -142,7 +142,7 @@ class _Provider:
         return self._Capabilities()
 
     def isolation_proof(self, resource_id: str):
-        from memassure.core.contracts.isolation import IsolationProof
+        from limu.core.contracts.isolation import IsolationProof
 
         return IsolationProof.not_verifiable(
             provider_id=self.provider_id,

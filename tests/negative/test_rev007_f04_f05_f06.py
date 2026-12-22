@@ -17,17 +17,17 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.authorization import (
+from limu.core.authorization import (
     AuthorizationDenied,
     AuthorizationService,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.authorization.store import AuthorizationStore
+from limu.core.authorization.store import AuthorizationStore
 
 
 def _principal(

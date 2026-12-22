@@ -5,7 +5,7 @@ MEMASSURE-AUD-002 finding F15:
 * each of the five distributions declared ``namespaces = true``, the old
   pkg_resources namespace style, which conflicts with PEP 420 implicit
   namespace packages and can clobber one another when multiple
-  distributions contribute to the same ``memassure`` namespace;
+  distributions contribute to the same ``limu`` namespace;
 * there was no proof that each package installs and imports on its own;
 * when the optional Hindsight provider is missing, the failure leaked an
   internal ImportError instead of a clear, actionable message.
@@ -17,7 +17,7 @@ These tests assert:
 * NEG-PKG-002 -- importing a distribution whose optional provider is not
   installed fails with a clear, actionable message, never a leaked
   internal ImportError traceback.
-* NEG-PKG-003 -- the ``memassure`` namespace is shared across
+* NEG-PKG-003 -- the ``limu`` namespace is shared across
   distributions (PEP 420 implicit namespace packages); installing one
   distribution does not break another's sub-package.
 """
@@ -36,24 +36,24 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: The five distributions, in dependency order.
 PACKAGES = [
-    ("memassure-core", "core"),
-    ("memassure-cli", "apps/cli"),
-    ("memassure-provider-hindsight", "providers/hindsight"),
-    ("memassure", "interfaces/sdk-python"),
-    ("memassure-mcp", "interfaces/mcp-server"),
+    ("limu-core", "core"),
+    ("limu-cli", "apps/cli"),
+    ("limu-provider-hindsight", "providers/hindsight"),
+    ("limu", "interfaces/sdk-python"),
+    ("limu-mcp", "interfaces/mcp-server"),
 ]
 
 #: Public import smoke test per distribution: (dist, module, symbol).
 SMOKE = [
-    ("memassure-core", "memassure.core.domain.check", "CheckResult"),
-    ("memassure-cli", "memassure.apps.cli", "main"),
+    ("limu-core", "limu.core.domain.check", "CheckResult"),
+    ("limu-cli", "limu.apps.cli", "main"),
     (
-        "memassure-provider-hindsight",
-        "memassure.providers.hindsight.adapter",
+        "limu-provider-hindsight",
+        "limu.providers.hindsight.adapter",
         "HindsightProvider",
     ),
-    ("memassure", "memassure.sdk", "MemAssure"),
-    ("memassure-mcp", "memassure.mcp", "MemAssureMCPServer"),
+    ("limu", "limu.sdk", "MemAssure"),
+    ("limu-mcp", "limu.mcp", "MemAssureMCPServer"),
 ]
 
 
@@ -241,7 +241,7 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
 
     # Verify the provider's entry point exists and is importable when
     # present (the positive control).
-    import memassure.providers.hindsight.adapter  # noqa: F401
+    import limu.providers.hindsight.adapter  # noqa: F401
 
     # The error contract: any ImportError raised for a missing optional
     # dependency must be caught and re-raised as a clear error naming
@@ -249,7 +249,7 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # mid-process, so we assert the contract at the source level:
     # every runtime import of the provider adapter is guarded.
     sdk_src = (
-        REPO_ROOT / "interfaces/sdk-python/src/memassure/sdk/__init__.py"
+        REPO_ROOT / "interfaces/sdk-python/src/limu/sdk/__init__.py"
     ).read_text()
     assert "ImportError" in sdk_src or "importlib" in sdk_src, (
         "the SDK must guard its provider import so a missing provider "
@@ -257,7 +257,7 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     )
 
     mcp_src = (
-        REPO_ROOT / "interfaces/mcp-server/src/memassure/mcp/__init__.py"
+        REPO_ROOT / "interfaces/mcp-server/src/limu/mcp/__init__.py"
     ).read_text()
     # The MCP server does not import the provider directly; it delegates
     # to the SDK's MemAssure client, which guards the provider import.
@@ -265,8 +265,8 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # SDK. Assert that the MCP server constructs a MemAssure client.
     assert (
         "MemAssure(" in mcp_src
-        or "memassure.sdk" in mcp_src
-        or "from memassure.sdk" in mcp_src
+        or "limu.sdk" in mcp_src
+        or "from limu.sdk" in mcp_src
     ), (
         "the MCP server must delegate provider construction to the SDK, "
         "which guards missing-provider failures clearly"
@@ -277,20 +277,20 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
 
 
 def test_neg_pkg_003_pep420_namespace_is_shared_across_distributions() -> None:
-    """NEG-PKG-003: the memassure namespace is an implicit namespace
+    """NEG-PKG-003: the limu namespace is an implicit namespace
     package shared across distributions (PEP 420).
 
     Installing one distribution must not break another's sub-package,
-    and no distribution may ship a ``memassure/__init__.py`` that would
+    and no distribution may ship a ``limu/__init__.py`` that would
     turn the namespace into a regular package and clobber the others.
     """
-    import memassure
+    import limu
 
     # The namespace package must have no __file__ (implicit namespace)
     # or, if it has one, it must be a path entry, not a regular package
     # init that claims sole ownership.
-    assert not hasattr(memassure, "__file__") or memassure.__file__ is None, (
-        "memassure/__init__.py must not exist: it would make memassure "
+    assert not hasattr(limu, "__file__") or limu.__file__ is None, (
+        "limu/__init__.py must not exist: it would make limu "
         "a regular package and break PEP 420 namespace sharing"
     )
 
@@ -299,17 +299,17 @@ def test_neg_pkg_003_pep420_namespace_is_shared_across_distributions() -> None:
     for _, module, _ in SMOKE:
         importlib.import_module(module)
 
-    # No distribution ships a top-level memassure/__init__.py.
+    # No distribution ships a top-level limu/__init__.py.
     for dist, subdir in PACKAGES:
-        init = REPO_ROOT / subdir / "src" / "memassure" / "__init__.py"
+        init = REPO_ROOT / subdir / "src" / "limu" / "__init__.py"
         assert not init.exists(), (
-            f"{dist} ships memassure/__init__.py, which breaks PEP 420 "
+            f"{dist} ships limu/__init__.py, which breaks PEP 420 "
             "namespace sharing"
         )
 
 
-def test_no_distribution_ships_memassure_init() -> None:
+def test_no_distribution_ships_limu_init() -> None:
     """The namespace root must not be a regular package."""
     for _, subdir in PACKAGES:
-        init = REPO_ROOT / subdir / "src" / "memassure" / "__init__.py"
-        assert not init.exists(), f"{subdir} must not ship memassure/__init__.py"
+        init = REPO_ROOT / subdir / "src" / "limu" / "__init__.py"
+        assert not init.exists(), f"{subdir} must not ship limu/__init__.py"

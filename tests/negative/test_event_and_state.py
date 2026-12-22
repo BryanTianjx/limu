@@ -31,13 +31,13 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.event_store import (
+from limu.core.contracts.event_store import (
     EVENT_SCHEMA_VERSION,
     EventStoreError,
     JsonlEventStore,
     compute_digest,
 )
-from memassure.core.domain.operation import (
+from limu.core.domain.operation import (
     IllegalOperationTransition,
     OperationStatus,
     can_transition,
@@ -73,7 +73,7 @@ def test_neg_event_001_the_default_cli_path_persists_events() -> None:
     env.pop("PYTHONPATH", None)
 
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "doctor", "--output", "json"],
+        [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "json"],
         capture_output=True,
         text=True,
         cwd=repo_root,
@@ -81,7 +81,7 @@ def test_neg_event_001_the_default_cli_path_persists_events() -> None:
     )
     assert result.returncode in (0, 1, 2), result.stderr
 
-    log = Path(home) / "memassure" / "events" / "operations.jsonl"
+    log = Path(home) / "limu" / "events" / "operations.jsonl"
     assert log.exists(), f"the event log was not created at {log}"
 
     events = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
@@ -105,12 +105,12 @@ def test_neg_event_001_the_default_sdk_path_persists_events() -> None:
     previous = os.environ.get("XDG_CONFIG_HOME")
     os.environ["XDG_CONFIG_HOME"] = home
     try:
-        from memassure.sdk import MemAssure
+        from limu.sdk import MemAssure
 
         client = MemAssure()
         client.doctor()
 
-        log = Path(home) / "memassure" / "events" / "operations.jsonl"
+        log = Path(home) / "limu" / "events" / "operations.jsonl"
         assert log.exists(), f"the SDK did not create the event log at {log}"
         events = [
             json.loads(line) for line in log.read_text().splitlines() if line.strip()
@@ -130,7 +130,7 @@ def test_neg_event_001_the_default_mcp_path_persists_events() -> None:
     previous = os.environ.get("XDG_CONFIG_HOME")
     os.environ["XDG_CONFIG_HOME"] = home
     try:
-        from memassure.mcp import MemAssureMCPServer
+        from limu.mcp import MemAssureMCPServer
 
         server = MemAssureMCPServer()
         assert server.client.events is not None, (
@@ -138,7 +138,7 @@ def test_neg_event_001_the_default_mcp_path_persists_events() -> None:
         )
         server.client.doctor()
 
-        log = Path(home) / "memassure" / "events" / "operations.jsonl"
+        log = Path(home) / "limu" / "events" / "operations.jsonl"
         assert log.exists(), f"the MCP server did not create {log}"
         assert JsonlEventStore(log).verify_chain() is True
     finally:
@@ -292,7 +292,7 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
     proves *this* record was not altered. The chain is the event log's
     job, and the two must not be conflated.
     """
-    from memassure.core.evidence.store import EvidenceStore
+    from limu.core.evidence.store import EvidenceStore
 
     store = EvidenceStore(Path(tempfile.mkdtemp()))
     record = store.build(
@@ -312,7 +312,7 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
         Path(__file__).resolve().parents[2]
         / "core"
         / "src"
-        / "memassure"
+        / "limu"
         / "core"
         / "evidence"
         / "store.py"
@@ -332,11 +332,11 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
 
 def test_neg_op_001_a_terminal_operation_cannot_move_again() -> None:
     """NEG-OP-001: a terminal state is terminal."""
-    from memassure.core.domain.operation import (
+    from limu.core.domain.operation import (
         OperationContext,
         OperationStatus,
     )
-    from memassure.core.domain.operation import ExecutionMode
+    from limu.core.domain.operation import ExecutionMode
 
     context = OperationContext(operation_type="test", mode=ExecutionMode.READ_ONLY)
     context.mark_running()
@@ -355,7 +355,7 @@ def test_neg_op_001_a_terminal_operation_cannot_move_again() -> None:
 
 def test_neg_op_001_the_transition_matrix_is_the_only_source_of_truth() -> None:
     """NEG-OP-001: every state has a declared transition set."""
-    from memassure.core.domain.operation import OPERATION_TRANSITIONS
+    from limu.core.domain.operation import OPERATION_TRANSITIONS
 
     for status in OperationStatus:
         assert status in OPERATION_TRANSITIONS, f"{status} has no declared transitions"

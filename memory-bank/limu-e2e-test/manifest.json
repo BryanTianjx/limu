@@ -1,22 +1,22 @@
 {
   "schema_version": "1.0",
   "version": 1,
-  "bank_id": "memassure-e2e-test",
-  "name": "MemAssure E2E Test",
+  "bank_id": "limu-e2e-test",
+  "name": "LIMU E2E Test",
   "purpose": "synthetic_e2e_validation",
-  "description": "Disposable bank for MemAssure's own end-to-end write/read/cleanup validation. Synthetic content only.",
-  "mission": "MemAssure E2E validation bank: synthetic probes written by `memassure agent validate` and removed by its cleanup stage.",
+  "description": "Disposable bank for LIMU's own end-to-end write/read/cleanup validation. Synthetic content only.",
+  "mission": "LIMU E2E validation bank: synthetic probes written by `limu agent validate` and removed by its cleanup stage.",
   "isolation": {
     "disposable": true,
-    "reason": "Dedicated synthetic-validation bank. It carries only MemAssure's own probe markers and is emptied by the E2E cleanup stage; no real memory is routed here.",
+    "reason": "Dedicated synthetic-validation bank. It carries only LIMU's own probe markers and is emptied by the E2E cleanup stage; no real memory is routed here.",
     "boundary": "dedicated_test_bank"
   },
   "ownership": {
     "type": "project",
-    "project_id": "memassure"
+    "project_id": "limu"
   },
   "scope": [
-    "Synthetic probe markers written by `memassure agent validate`"
+    "Synthetic probe markers written by `limu agent validate`"
   ],
   "exclusions": [
     "Personal memory and production bank content",

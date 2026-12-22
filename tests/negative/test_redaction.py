@@ -28,8 +28,8 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.evidence import RedactionLevel
-from memassure.core.evidence.redaction import (
+from limu.core.evidence import RedactionLevel
+from limu.core.evidence.redaction import (
     REDACTED,
     contains_secret,
     protect_credentials,
@@ -63,9 +63,9 @@ def _assert_no_secret(text: str, *, label: str) -> None:
 
 DSN_CASES = (
     ("postgresql", "postgresql://admin:S3cr3tP@ss@db.internal:5432/hindsight"),
-    ("mysql", "mysql://root:hunter2@mysql.internal:3306/memassure"),
+    ("mysql", "mysql://root:hunter2@mysql.internal:3306/limu"),
     ("redis", "redis://default:supersecretvalue@cache.internal:6379/0"),
-    ("mongodb", "mongodb://user:hunter2@mongo.internal:27017/memassure"),
+    ("mongodb", "mongodb://user:hunter2@mongo.internal:27017/limu"),
     ("postgresql-simple", "postgresql://admin:hunter2@db:5432/db"),
 )
 
@@ -201,7 +201,7 @@ def test_neg_red_003_a_provider_exception_body_does_not_leak(
 
 def test_neg_red_003_the_provider_error_type_cleans_its_excerpt() -> None:
     """NEG-RED-003: the provider's own error type must clean the body."""
-    from memassure.providers.hindsight.provider_errors import (
+    from limu.providers.hindsight.provider_errors import (
         diagnostic_from_http_status,
     )
 
@@ -232,10 +232,10 @@ def test_neg_red_004_the_cli_sdk_and_mcp_redact_identically() -> None:
 
     import io
 
-    from memassure.apps.cli.render import OutputFormat, emit
-    from memassure.core.application import UseCaseResult
-    from memassure.core.evidence.redaction import redact_mapping as core_redact
-    from memassure.mcp import _redacted as mcp_redacted
+    from limu.apps.cli.render import OutputFormat, emit
+    from limu.core.application import UseCaseResult
+    from limu.core.evidence.redaction import redact_mapping as core_redact
+    from limu.mcp import _redacted as mcp_redacted
 
     core = core_redact(payload, level=RedactionLevel.STRICT)
 
@@ -285,10 +285,10 @@ def test_neg_red_004_the_evidence_store_writes_a_redacted_payload() -> None:
     """NEG-RED-004: the evidence store uses the same boundary."""
     import tempfile
 
-    from memassure.core.evidence import EvidenceStore
+    from limu.core.evidence import EvidenceStore
 
-    from memassure.core.evidence import EvidenceRecord
-    from memassure.core.domain.check import CheckResult
+    from limu.core.evidence import EvidenceRecord
+    from limu.core.domain.check import CheckResult
 
     with tempfile.TemporaryDirectory() as tmp:
         store = EvidenceStore(Path(tmp))
@@ -310,7 +310,7 @@ def test_neg_red_004_the_evidence_store_writes_a_redacted_payload() -> None:
 
 def test_neg_red_004_the_report_renderer_uses_the_same_boundary() -> None:
     """NEG-RED-004: the report renderer uses the same boundary."""
-    from memassure.core.application.report import render_markdown
+    from limu.core.application.report import render_markdown
 
     report = {
         "database_url": "postgresql://admin:S3cr3tP@ss@db:5432/hindsight",
@@ -358,7 +358,7 @@ def test_the_cli_off_level_does_not_leak_a_dsn() -> None:
         [
             sys.executable,
             "-m",
-            "memassure.apps.cli",
+            "limu.apps.cli",
             "version",
             "--output",
             "json",

@@ -43,7 +43,7 @@ def test_integration_readme_does_not_claim_a_working_plugin() -> None:
 def test_no_plugin_entry_point_in_package_metadata() -> None:
     for pyproject in REPO.rglob("pyproject.toml"):
         text = pyproject.read_text(encoding="utf-8").lower()
-        assert "memassure-plugin" not in text, (
+        assert "limu-plugin" not in text, (
             f"{pyproject} declares a plugin distribution; it must be built, "
             "installed, and tested before it can be claimed"
         )

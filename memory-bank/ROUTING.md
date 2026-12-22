@@ -84,9 +84,9 @@ Hermes 插件的 Bank 选取顺序（`~/.hermes/plugins/hindsight/__init__.py`�
 
 | bank_id | 用途 | 路由 |
 |---|---|---|
-| `memassure-e2e-test` | `memassure agent validate` 的合成探针 | 无 Agent 写入；仅 E2E 验证使用 |
+| `limu-e2e-test` | `limu agent validate` 的合成探针 | 无 Agent 写入；仅 E2E 验证使用 |
 
-`memassure-e2e-test` 在 `memory-bank/memassure-e2e-test/manifest.json` 中以
+`limu-e2e-test` 在 `memory-bank/limu-e2e-test/manifest.json` 中以
 `isolation.disposable = true` 显式声明（服务端不存 purpose/tags，隔离边界由本地
 manifest 声明 + 服务端存在性共同成立，见 ADR-032）。它不启用 seed。
 

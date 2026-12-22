@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from memassure.providers.hindsight import operations as ops_module
-from memassure.providers.hindsight.adapter import HindsightProvider
+from limu.providers.hindsight import operations as ops_module
+from limu.providers.hindsight.adapter import HindsightProvider
 
 
 def _source_of(obj: object) -> str:
@@ -35,7 +35,7 @@ def _source_of(obj: object) -> str:
 
 def test_the_upstream_drill_report_states_restore_verified() -> None:
     """The drill report has no ``ok`` key; the adapter must not read one."""
-    from memassure.providers.hindsight.restore import RestoreManager
+    from limu.providers.hindsight.restore import RestoreManager
 
     source = _source_of(RestoreManager.drill)
     assert '"restore_verified"' in source, (
@@ -58,7 +58,7 @@ def test_the_upstream_drill_report_states_restore_verified() -> None:
 
 def test_the_upstream_verification_report_states_checksum_and_manifest() -> None:
     """The verification report states checksum_ok and manifest_ok."""
-    from memassure.providers.hindsight.restore import RestoreManager
+    from limu.providers.hindsight.restore import RestoreManager
 
     source = _source_of(RestoreManager.verify)
     assert '"checksum_ok"' in source
@@ -68,7 +68,7 @@ def test_the_upstream_verification_report_states_checksum_and_manifest() -> None
 
 def test_the_upstream_backup_artifact_states_directory_and_artifact() -> None:
     """The backup artifact has no ``backup_id`` or ``path`` key."""
-    from memassure.providers.hindsight.backup import BackupArtifact
+    from limu.providers.hindsight.backup import BackupArtifact
 
     source = _source_of(BackupArtifact.to_dict)
     assert '"directory"' in source
@@ -79,7 +79,7 @@ def test_the_upstream_backup_artifact_states_directory_and_artifact() -> None:
 
 def test_the_upstream_health_report_has_no_top_level_version() -> None:
     """The health report carries no top-level version; the check does."""
-    from memassure.providers.hindsight.diagnostics import HealthReport
+    from limu.providers.hindsight.diagnostics import HealthReport
 
     source = _source_of(HealthReport.to_dict)
     assert '"version"' not in source
@@ -87,7 +87,7 @@ def test_the_upstream_health_report_has_no_top_level_version() -> None:
 
 def test_the_upstream_memory_loop_reports_the_cleanup_as_a_stage() -> None:
     """The cleanup outcome is a stage plus a flag, not a mapping."""
-    from memassure.providers.hindsight.e2e import MemoryLoopResult
+    from limu.providers.hindsight.e2e import MemoryLoopResult
 
     source = _source_of(MemoryLoopResult.to_dict)
     assert '"cleaned"' in source
@@ -148,7 +148,7 @@ def test_the_repository_root_resolves_to_the_repository() -> None:
     requires the checkout to be called ``memassure`` fails on a
     correctly-installed copy that is not.
     """
-    from memassure.providers.hindsight import banks, settings
+    from limu.providers.hindsight import banks, settings
 
     for module in (settings, banks):
         root = module.REPO_ROOT if hasattr(module, "REPO_ROOT") else module.ROOT
@@ -164,7 +164,7 @@ def test_the_repository_root_resolves_to_the_repository() -> None:
 
 def test_the_manifest_root_resolves_to_the_manifest_tree() -> None:
     """The manifest root must contain the schema."""
-    from memassure.providers.hindsight.banks import MANIFEST_ROOT, SCHEMA
+    from limu.providers.hindsight.banks import MANIFEST_ROOT, SCHEMA
 
     assert MANIFEST_ROOT.is_dir()
     assert SCHEMA.is_file()
@@ -172,7 +172,7 @@ def test_the_manifest_root_resolves_to_the_manifest_tree() -> None:
 
 def test_the_compose_file_resolves_to_an_installed_tree() -> None:
     """The Compose file must resolve for both profiles."""
-    from memassure.providers.hindsight.settings import get_compose_file
+    from limu.providers.hindsight.settings import get_compose_file
 
     for mode in ("basic", "production"):
         assert get_compose_file(mode).is_file()

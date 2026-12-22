@@ -24,22 +24,22 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.contracts.operation_types import MEMORY_E2E
-from memassure.core.authorization import AuthorizationService
-from memassure.core.contracts.isolation import (
+from limu.core.contracts.operation_types import MEMORY_E2E
+from limu.core.authorization import AuthorizationService
+from limu.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     IsolationBoundary,
     IsolationProof,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.execution.guards import (
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.execution.guards import (
     GuardPipeline,
     build_default_pipeline,
     REQUIRED_GUARDS,
 )
-from memassure.core.policy import ExecutionMode
+from limu.core.policy import ExecutionMode
 
 
 def _executor_with_provider(authorization, store, pipeline, provider):
@@ -60,7 +60,7 @@ def _executor_with_provider(authorization, store, pipeline, provider):
 
 
 def _approver_principal():
-    from memassure.core.authorization.identity import PrincipalIdentity
+    from limu.core.authorization.identity import PrincipalIdentity
 
     return PrincipalIdentity(
         principal_id="local:approver",
@@ -140,7 +140,7 @@ class _FakeProvider:
         return []
 
     def isolation_proof(self, resource_id: str):
-        from memassure.core.contracts.isolation import IsolationProof
+        from limu.core.contracts.isolation import IsolationProof
 
         return IsolationProof.not_verifiable(
             provider_id=self.provider_id,
@@ -272,7 +272,7 @@ def test_pipeline_properties_are_read_only_views() -> None:
     ``guard_identities`` are ``MappingProxyType``; ``order`` is a tuple;
     ``required`` is a frozenset. Every mutation attempt raises.
     """
-    from memassure.core.execution.guards import DEFAULT_GUARD_ORDER
+    from limu.core.execution.guards import DEFAULT_GUARD_ORDER
 
     guards = {name: lambda _c: None for name in DEFAULT_GUARD_ORDER}
     pipeline = GuardPipeline(
@@ -373,7 +373,7 @@ def _replace_guard_implementation(pipeline: GuardPipeline, name: str) -> None:
     ``_expect_tampering_blocked``; a direct call that is expected to
     succeed would fail, because the replacement is now impossible.
     """
-    from memassure.core.execution.guards import GuardVerdict
+    from limu.core.execution.guards import GuardVerdict
 
     pipeline._guards[name] = lambda _context: GuardVerdict.ALLOW
 
@@ -508,7 +508,7 @@ def _duplicate_guard_result(pipeline: GuardPipeline, monkeypatch) -> None:
     duration of the test. The point is the Executor-side integrity
     check: a duplicated result must still refuse execution.
     """
-    from memassure.core.execution.guards import GuardResult, GuardVerdict
+    from limu.core.execution.guards import GuardResult, GuardVerdict
 
     original_run = pipeline.run
 
@@ -562,7 +562,7 @@ def _inject_forged_result(pipeline: GuardPipeline, monkeypatch) -> None:
     injection replaces the class method for the test; the Executor's
     unregistered-name check must still refuse.
     """
-    from memassure.core.execution.guards import GuardResult, GuardVerdict
+    from limu.core.execution.guards import GuardResult, GuardVerdict
 
     original_run = pipeline.run
 
@@ -789,7 +789,7 @@ def test_rebinding_the_required_guards_name_cannot_shrink_the_set() -> None:
     authoritative set: the enforcement reads the private canonical
     constant, so the rebind has no effect.
     """
-    from memassure.core.execution import guards as guards_module
+    from limu.core.execution import guards as guards_module
 
     original = guards_module.REQUIRED_GUARDS
     try:
@@ -811,7 +811,7 @@ def test_the_canonical_required_set_is_not_aliased_to_the_default_order() -> Non
     and the required set must be the canonical constant the Executor
     reads.
     """
-    from memassure.core.execution import guards as guards_module
+    from limu.core.execution import guards as guards_module
 
     original = guards_module.DEFAULT_GUARD_ORDER
     try:
@@ -859,7 +859,7 @@ _GATE_PLAN = {
 
 
 def _requester_principal():
-    from memassure.core.authorization.identity import (
+    from limu.core.authorization.identity import (
         PrincipalIdentity,
         PrincipalRole,
         TrustLevel,
@@ -878,7 +878,7 @@ def _requester_principal():
 
 
 def _approver_principal_enum():
-    from memassure.core.authorization.identity import (
+    from limu.core.authorization.identity import (
         PrincipalIdentity,
         PrincipalRole,
         TrustLevel,

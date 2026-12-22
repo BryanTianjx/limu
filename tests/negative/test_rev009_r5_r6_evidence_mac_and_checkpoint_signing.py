@@ -23,12 +23,12 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.event_checkpoint import CheckpointError, EventCheckpoint
-from memassure.core.contracts.event_store import JsonlEventStore
-from memassure.core.contracts.keyring import KeyringError
-from memassure.core.evidence.mac import attach_mac, verify_mac
-from memassure.core.evidence.store import EvidenceStore, record_hash
-from memassure.core.domain.check import CheckResult
+from limu.core.contracts.event_checkpoint import CheckpointError, EventCheckpoint
+from limu.core.contracts.event_store import JsonlEventStore
+from limu.core.contracts.keyring import KeyringError
+from limu.core.evidence.mac import attach_mac, verify_mac
+from limu.core.evidence.store import EvidenceStore, record_hash
+from limu.core.domain.check import CheckResult
 
 _KEY = base64.b64encode(b"0" * 32).decode()
 
@@ -150,7 +150,7 @@ def test_r5_without_key_is_explicit_integrity_only(tmp_path):
 
 def test_r5_mac_helpers_roundtrip_and_detect(tmp_path):
     """The standalone MAC helpers: attach then verify; tamper fails."""
-    from memassure.core.contracts.keyring import load_key
+    from limu.core.contracts.keyring import load_key
 
     key = _write_key(tmp_path / "keys" / "k")
     loaded = load_key(key_path=key, data_dir=tmp_path / "data")
@@ -446,7 +446,7 @@ def test_r6_no_key_legacy_behaviour_preserved(tmp_path):
 
 def test_rev010_f012_nested_key_inside_data_directory_is_refused(tmp_path):
     """A nested key is still writable by the data-directory owner."""
-    from memassure.core.contracts.keyring import load_key
+    from limu.core.contracts.keyring import load_key
 
     data_dir = tmp_path / "evidence"
     nested_key = data_dir / "keys" / "mac.key"
@@ -458,7 +458,7 @@ def test_rev010_f012_nested_key_inside_data_directory_is_refused(tmp_path):
 
 def test_rev010_f012_key_path_equal_to_data_directory_is_refused(tmp_path):
     """A directory itself must never be accepted as the key file."""
-    from memassure.core.contracts.keyring import load_key
+    from limu.core.contracts.keyring import load_key
 
     data_dir = tmp_path / "evidence"
     data_dir.mkdir()
@@ -499,7 +499,7 @@ def test_rev010_f018_external_anchor_outside_log_directory_is_allowed(tmp_path):
 
 
 def _keyring_document(active_key: bytes, retired_keys: tuple[bytes, ...] = ()) -> dict:
-    from memassure.core.contracts.keyring import key_fingerprint
+    from limu.core.contracts.keyring import key_fingerprint
 
     keys = (active_key, *retired_keys)
     return {
@@ -512,7 +512,7 @@ def test_rev010_f019_evidence_verifies_records_signed_by_retired_key(
     tmp_path, monkeypatch
 ):
     """Rotation retains historical verification while signing with the new key."""
-    from memassure.core.contracts.keyring import key_fingerprint
+    from limu.core.contracts.keyring import key_fingerprint
 
     old_key = b"o" * 32
     new_key = b"n" * 32
@@ -556,7 +556,7 @@ def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
     tmp_path, monkeypatch
 ):
     """A rotated anchor key verifies old checkpoints and signs new tails."""
-    from memassure.core.contracts.keyring import key_fingerprint
+    from limu.core.contracts.keyring import key_fingerprint
 
     old_key = b"a" * 32
     new_key = b"b" * 32
@@ -621,7 +621,7 @@ def test_rev010_f017_key_file_must_be_outside_service_uid_write_boundary(
     tmp_path, monkeypatch
 ):
     """A key file owned by the Agent UID is not a protected production key."""
-    from memassure.core.contracts import keyring as keyring_module
+    from limu.core.contracts import keyring as keyring_module
 
     key = _write_key(tmp_path / "keys" / "service.key")
     st = key.stat()

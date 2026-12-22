@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from memassure.providers.hindsight.client import HindsightAPIError
-from memassure.providers.hindsight.e2e import (
+from limu.providers.hindsight.client import HindsightAPIError
+from limu.providers.hindsight.e2e import (
     LoopStatus,
     MemoryLoopResult,
     _perform_cleanup,

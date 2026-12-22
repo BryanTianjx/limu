@@ -31,20 +31,20 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.contracts.operation_types import MEMORY_E2E
-from memassure.core.application import UseCaseContext
-from memassure.core.application.integration import E2E_SCOPE
-from memassure.core.authorization.identity import (
+from limu.core.contracts.operation_types import MEMORY_E2E
+from limu.core.application import UseCaseContext
+from limu.core.application.integration import E2E_SCOPE
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.application.integration import run_memory_e2e_test
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.store import AuthorizationStore
-from memassure.core.contracts.operation import plan_digest
-from memassure.core.contracts.isolation import (
+from limu.core.application.integration import run_memory_e2e_test
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.store import AuthorizationStore
+from limu.core.contracts.operation import plan_digest
+from limu.core.contracts.isolation import (
     IsolationBoundary,
     IsolationProof,
     IsolationProofState,
@@ -52,8 +52,8 @@ from memassure.core.contracts.isolation import (
     ResourceKind,
     decide_isolation,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
 
 
 class _Provider:
@@ -196,10 +196,10 @@ def _context(
     # REV-010-F010: the E2E handler comes from the trusted application
     # composition and the provider arrives through the trusted runtime.
     # The caller cannot supply either.
-    from memassure.core.application.integration import integration_implementations
-    from memassure.core.application.runtime import ApplicationRuntime
-    from memassure.core.contracts.isolation import DeploymentMode
-    from memassure.core.execution.implementations import OperationImplementationRegistry
+    from limu.core.application.integration import integration_implementations
+    from limu.core.application.runtime import ApplicationRuntime
+    from limu.core.contracts.isolation import DeploymentMode
+    from limu.core.execution.implementations import OperationImplementationRegistry
 
     runtime = ApplicationRuntime(
         provider_factory=lambda: provider,
@@ -541,7 +541,7 @@ def test_neg_iso_004_the_boolean_parameter_no_longer_exists() -> None:
     """NEG-ISO-004: the old boolean is gone from the signature."""
     import inspect
 
-    from memassure.core.application.integration import run_memory_e2e_test
+    from limu.core.application.integration import run_memory_e2e_test
 
     parameters = inspect.signature(run_memory_e2e_test).parameters
     assert "specially_approved_production" not in parameters
@@ -691,10 +691,10 @@ def test_an_advisory_stage_failure_is_still_a_warning() -> None:
     An informational stage that fails is a WARN, so a slow provider
     does not fail the run -- but it is not silently a PASS either.
     """
-    from memassure.core.application.integration import _stage_severity
+    from limu.core.application.integration import _stage_severity
 
     assert _stage_severity("latency", False) is not None
-    from memassure.core.domain.check import CheckResult
+    from limu.core.domain.check import CheckResult
 
     assert _stage_severity("latency", False) is CheckResult.WARN
     assert _stage_severity("write", False) is CheckResult.FAIL

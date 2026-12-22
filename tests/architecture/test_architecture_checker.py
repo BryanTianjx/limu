@@ -4,11 +4,11 @@ MEMASSURE-REV-003-P1-002: the layering rules were enforced by a
 *static* import scan only. A static scan is trivially defeated::
 
     import importlib
-    mod = importlib.import_module("memassure.providers.hindsight.adapter")
+    mod = importlib.import_module("limu.providers.hindsight.adapter")
 
 or::
 
-    mod = __import__("memassure.providers.hindsight.adapter")
+    mod = __import__("limu.providers.hindsight.adapter")
 
 Both reach exactly the module a plain ``import`` statement would have
 been caught for, so the check was bypassable by any code that wanted to
@@ -36,7 +36,7 @@ REPO_ROOT = ARCH_DIR.parents[1]
 def _load_checker():
     """Load the architecture test module under test."""
     spec = importlib.util.spec_from_file_location(
-        "memassure_architecture_module", ARCH_DIR / "test_layer_dependencies.py"
+        "limu_architecture_module", ARCH_DIR / "test_layer_dependencies.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -65,11 +65,11 @@ def test_neg_arch_001_importlib_import_module_is_detected(tmp_path) -> None:
         """
         import importlib
 
-        mod = importlib.import_module("memassure.providers.hindsight.adapter")
+        mod = importlib.import_module("limu.providers.hindsight.adapter")
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" in found, (
+    assert "limu.providers.hindsight.adapter" in found, (
         f"the dynamic import was not detected: {sorted(found)}"
     )
 
@@ -81,11 +81,11 @@ def test_neg_arch_001_from_importlib_import_module_is_detected(tmp_path) -> None
         """
         from importlib import import_module
 
-        mod = import_module("memassure.providers.hindsight.adapter")
+        mod = import_module("limu.providers.hindsight.adapter")
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" in found, (
+    assert "limu.providers.hindsight.adapter" in found, (
         f"the dynamic import was not detected: {sorted(found)}"
     )
 
@@ -97,11 +97,11 @@ def test_neg_arch_001_aliased_import_module_is_detected(tmp_path) -> None:
         """
         from importlib import import_module as im
 
-        mod = im("memassure.providers.hindsight.adapter")
+        mod = im("limu.providers.hindsight.adapter")
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" in found, (
+    assert "limu.providers.hindsight.adapter" in found, (
         f"the aliased dynamic import was not detected: {sorted(found)}"
     )
 
@@ -114,11 +114,11 @@ def test_neg_arch_002_dunder_import_is_detected(tmp_path) -> None:
     path = _write(
         tmp_path,
         """
-        mod = __import__("memassure.providers.hindsight.adapter")
+        mod = __import__("limu.providers.hindsight.adapter")
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" in found, (
+    assert "limu.providers.hindsight.adapter" in found, (
         f"__import__ was not detected: {sorted(found)}"
     )
 
@@ -137,16 +137,16 @@ def test_neg_arch_003_the_layer_rule_rejects_a_dynamic_import(tmp_path) -> None:
         """
         import importlib
 
-        mod = importlib.import_module("memassure.providers.hindsight.adapter")
+        mod = importlib.import_module("limu.providers.hindsight.adapter")
         """,
     )
     problems = CHECKER._violations(
-        tmp_path, ("memassure.providers", "memassure.integrations")
+        tmp_path, ("limu.providers", "limu.integrations")
     )
     assert problems, (
         "the layering rule did not flag a dynamic import of a forbidden module"
     )
-    assert problems[0][1] == "memassure.providers.hindsight.adapter"
+    assert problems[0][1] == "limu.providers.hindsight.adapter"
 
 
 def test_neg_arch_003_the_core_rule_rejects_a_dunder_import(tmp_path) -> None:
@@ -154,10 +154,10 @@ def test_neg_arch_003_the_core_rule_rejects_a_dunder_import(tmp_path) -> None:
     _write(
         tmp_path,
         """
-        mod = __import__("memassure.providers.hindsight.adapter")
+        mod = __import__("limu.providers.hindsight.adapter")
         """,
     )
-    problems = CHECKER._violations(tmp_path, ("memassure.providers",))
+    problems = CHECKER._violations(tmp_path, ("limu.providers",))
     assert problems, "the core rule did not flag a __import__ of a provider"
 
 
@@ -180,7 +180,7 @@ def test_neg_arch_004_a_plain_import_is_still_detected(tmp_path) -> None:
 
 def test_neg_arch_004_an_unrelated_call_is_not_a_dynamic_import(tmp_path) -> None:
     """NEG-ARCH-004: a call named ``import_module`` on another object is
-    not a dynamic import of a memassure module."""
+    not a dynamic import of a limu module."""
     path = _write(
         tmp_path,
         """
@@ -189,11 +189,11 @@ def test_neg_arch_004_an_unrelated_call_is_not_a_dynamic_import(tmp_path) -> Non
                 return name
 
         loader = Loader()
-        result = loader.import_module("memassure.providers.hindsight.adapter")
+        result = loader.import_module("limu.providers.hindsight.adapter")
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" not in found, (
+    assert "limu.providers.hindsight.adapter" not in found, (
         f"a method call was mistaken for a dynamic import: {sorted(found)}"
     )
 
@@ -208,12 +208,12 @@ def test_neg_arch_004_a_computed_module_name_is_not_reported(tmp_path) -> None:
         """
         import importlib
 
-        name = "memassure.providers" + ".hindsight.adapter"
+        name = "limu.providers" + ".hindsight.adapter"
         mod = importlib.import_module(name)
         """,
     )
     found = CHECKER._imports(path)
-    assert "memassure.providers.hindsight.adapter" not in found, (
+    assert "limu.providers.hindsight.adapter" not in found, (
         "a computed module name was reported as a literal target"
     )
 
@@ -226,7 +226,7 @@ def test_neg_arch_004_a_computed_name_does_not_crash_the_checker(tmp_path) -> No
         import importlib
 
         def load(suffix):
-            return importlib.import_module(f"memassure.providers.{suffix}")
+            return importlib.import_module(f"limu.providers.{suffix}")
         """,
     )
     found = CHECKER._imports(path)
@@ -242,9 +242,9 @@ def test_neg_arch_005_the_repository_has_no_dynamic_layer_violation() -> None:
     If the repository used a dynamic import to reach across a layer,
     this would fail -- and that is the point: the rule now sees it.
     """
-    core_src = REPO_ROOT / "core" / "src" / "memassure" / "core"
+    core_src = REPO_ROOT / "core" / "src" / "limu" / "core"
     problems = CHECKER._violations(
-        core_src, ("memassure.providers", "memassure.integrations")
+        core_src, ("limu.providers", "limu.integrations")
     )
     assert not problems, (
         "the core reaches an adapter through a dynamic import: "
@@ -256,10 +256,10 @@ def test_neg_arch_005_the_application_layer_has_no_dynamic_adapter_import(
     tmp_path,
 ) -> None:
     """NEG-ARCH-005: the application layer stays clean."""
-    application = REPO_ROOT / "core" / "src" / "memassure" / "core" / "application"
+    application = REPO_ROOT / "core" / "src" / "limu" / "core" / "application"
     problems = CHECKER._violations(
         application,
-        ("memassure.providers", "memassure.integrations", "memassure.apps"),
+        ("limu.providers", "limu.integrations", "limu.apps"),
     )
     assert not problems, (
         "the application layer reaches an adapter dynamically: "
@@ -289,11 +289,11 @@ def test_neg_arch_006_every_rule_uses_the_shared_import_scan() -> None:
             Path(tmp),
             """
             import importlib
-            mod = importlib.import_module("memassure.apps.cli.composition")
+            mod = importlib.import_module("limu.apps.cli.composition")
             """,
         )
         found = CHECKER._imports(path)
-        assert "memassure.apps.cli.composition" in found
+        assert "limu.apps.cli.composition" in found
 
 
 # ── NEG-ARCH-007: the checker handles the real tree without error ───────
@@ -302,9 +302,9 @@ def test_neg_arch_006_every_rule_uses_the_shared_import_scan() -> None:
 @pytest.mark.parametrize(
     "root",
     [
-        "core/src/memassure/core",
-        "apps/cli/src/memassure/apps/cli",
-        "providers/hindsight/src/memassure/providers/hindsight",
+        "core/src/limu/core",
+        "apps/cli/src/limu/apps/cli",
+        "providers/hindsight/src/limu/providers/hindsight",
         "interfaces/sdk-python/src",
         "interfaces/mcp-server/src",
     ],

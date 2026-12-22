@@ -25,14 +25,14 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.isolation import (
+from limu.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     IsolationBoundary,
     IsolationProof,
     IsolationProofIssuer,
     ResourceKind,
 )
-from memassure.core.contracts.proof_replay import (
+from limu.core.contracts.proof_replay import (
     ProofReplayCache,
     ReplayCacheError,
 )
@@ -232,7 +232,7 @@ def test_the_guard_refuses_a_replayed_proof(tmp_path, monkeypatch) -> None:
     """
     import base64
 
-    from memassure.core.contracts.isolation import (
+    from limu.core.contracts.isolation import (
         PROOF_KEY_ENV,
         load_isolation_proof_key,
     )
@@ -275,7 +275,7 @@ def test_the_guard_refuses_a_replay_across_two_executors(tmp_path, monkeypatch) 
     """
     import base64
 
-    from memassure.core.contracts.isolation import (
+    from limu.core.contracts.isolation import (
         PROOF_KEY_ENV,
         load_isolation_proof_key,
     )
@@ -312,7 +312,7 @@ def test_an_unsigned_proof_is_not_consumed(tmp_path, monkeypatch) -> None:
     """
     import base64
 
-    from memassure.core.contracts.isolation import (
+    from limu.core.contracts.isolation import (
         PROOF_KEY_ENV,
         load_isolation_proof_key,
     )
@@ -359,7 +359,7 @@ def test_tampering_with_the_jti_breaks_the_mac(monkeypatch) -> None:
     import base64
     from dataclasses import replace
 
-    from memassure.core.contracts.isolation import (
+    from limu.core.contracts.isolation import (
         PROOF_KEY_ENV,
         load_isolation_proof_key,
         verify_proof_mac,
@@ -383,7 +383,7 @@ def test_tampering_with_the_issuer_breaks_the_mac(monkeypatch) -> None:
     import base64
     from dataclasses import replace
 
-    from memassure.core.contracts.isolation import (
+    from limu.core.contracts.isolation import (
         PROOF_KEY_ENV,
         load_isolation_proof_key,
         verify_proof_mac,

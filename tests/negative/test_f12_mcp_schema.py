@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from memassure.mcp import MemAssureMCPServer, ToolError, _validate_input
+from limu.mcp import MemAssureMCPServer, ToolError, _validate_input
 
 
 def test_non_dict_input_is_tool_error() -> None:

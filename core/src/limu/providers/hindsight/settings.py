@@ -1,0 +1,200 @@
+"""Deployment settings for the Hindsight provider adapter.
+
+This is the provider-side replacement for the old ``hindsight_deploy.app``
+module. It resolves:
+
+* which Compose file and Compose project a mode uses,
+* where the Hindsight API lives,
+* which ``.env`` carries the LLM provider settings.
+
+Two rules are inherited from the upstream toolkit and must not be lost:
+
+* the Compose project name must match the ``name:`` inside the Compose
+  file, or a second stack comes up with different volume names;
+* the health probe must test the LLM provider the deployment *actually*
+  uses, which means reading the same ``.env`` the Compose file reads --
+  not a hard-coded default.
+
+The paths are resolved relative to the installed distribution, so a
+wheel install still finds its ``deploy/`` tree.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Optional
+
+#: The repository root, found by walking up from this file.
+#:
+#: The file lives at
+#: ``providers/hindsight/src/limu/providers/hindsight/settings.py``,
+#: so the repository root is six levels up.
+REPO_ROOT = Path(__file__).resolve().parents[5]
+COMPOSE_ROOT = REPO_ROOT / "deploy" / "compose"
+
+#: Where a Hindsight deployment keeps its own state, when the caller does
+#: not override it.
+DEFAULT_HOME_DIR = Path.home() / ".hindsight"
+
+
+@dataclass
+class ProviderSettings:
+    """Everything the provider adapter needs to find and reach a deployment."""
+
+    mode: str = "basic"
+    home_dir: Path = field(default_factory=lambda: DEFAULT_HOME_DIR)
+    compose_command: str = "docker compose"
+    api_url: str = "http://127.0.0.1:8888"
+    timeout: int = 120
+    env_file_mode: str = "0600"
+
+    # ── derived paths ───────────────────────────────────────────────────
+    @property
+    def compose_dir(self) -> Path:
+        """Directory holding the Compose files."""
+        return self.home_dir / "compose"
+
+    @property
+    def data_dir(self) -> Path:
+        """Provider data directory."""
+        return self.home_dir / "data"
+
+    @property
+    def backup_dir(self) -> Path:
+        """Where backups are written."""
+        return self.home_dir / "backups"
+
+    @property
+    def state_dir(self) -> Path:
+        """Where provider state is written."""
+        return self.home_dir / "state"
+
+    def apply_mode(self, mode: str) -> "ProviderSettings":
+        """Switch to the *mode* deployment profile.
+
+        The two profiles use different ports, so they can coexist on one
+        machine.
+        """
+        if mode not in {"basic", "production"}:
+            raise ValueError(f"unknown deployment mode: {mode}")
+        self.mode = mode
+        if mode == "production":
+            self.api_url = "http://127.0.0.1:8889"
+        else:
+            self.api_url = "http://127.0.0.1:8888"
+        return self
+
+    def env_file(self) -> Path:
+        """The ``.env`` that sits beside the Compose file."""
+        return get_compose_file(self.mode).parent / ".env"
+
+
+#: The process-wide settings object, matching the upstream behaviour.
+settings = ProviderSettings()
+
+
+def get_compose_file(mode: str) -> Path:
+    """Resolve the Compose file for *mode*.
+
+    Raises:
+        ValueError: for an unknown mode.
+        FileNotFoundError: when the deployment tree is not installed.
+    """
+    if mode == "basic":
+        path = COMPOSE_ROOT / "basic" / "hindsight.yaml"
+    elif mode == "production":
+        path = COMPOSE_ROOT / "production" / "hindsight.yaml"
+    else:
+        raise ValueError(f"unknown deployment mode: {mode}")
+    if not path.exists():
+        raise FileNotFoundError(
+            f"compose file not found at {path}; the deploy/ tree is not installed"
+        )
+    return path
+
+
+def get_project_name(mode: str) -> str:
+    """The Compose project name for *mode*.
+
+    Must match the ``name:`` inside the Compose file, otherwise a second
+    stack is created with different volume names and the data does not
+    line up.
+    """
+    return "hindsight" if mode == "basic" else "hindsight-prod"
+
+
+def load_env_file(env_path: Path) -> Dict[str, str]:
+    """Parse a ``.env`` file into a dictionary.
+
+    A missing file yields an empty dictionary rather than an error: the
+    caller decides whether the absence is fatal.
+    """
+    env: Dict[str, str] = {}
+    try:
+        text = Path(env_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return env
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        env[key.strip()] = value.strip()
+    return env
+
+
+def save_env_file(env_path: Path, env: Dict[str, str], mode: str = "0600") -> Path:
+    """Write a ``.env`` file atomically with restrictive permissions.
+
+    The permission mode is parsed from *mode* (octal string) and falls
+    back to ``0600`` when it cannot be parsed. The process umask is never
+    allowed to decide the permission of a credential file.
+    """
+    env_path = Path(env_path)
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = "\n".join(f"{k}={v}" for k, v in sorted(env.items())) + "\n"
+    tmp = env_path.with_name(f"{env_path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        try:
+            os.chmod(tmp, int(mode, 8))
+        except (ValueError, TypeError, OSError):
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, env_path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    return env_path
+
+
+def llm_settings(env_file: Optional[Path] = None) -> Dict[str, str]:
+    """Read the LLM provider settings from the deployment's ``.env``.
+
+    The health check must probe the provider the deployment actually
+    uses, so it reads the same file the Compose file reads.
+    """
+    path = Path(env_file) if env_file else settings.env_file()
+    env = load_env_file(path)
+    return {
+        "base_url": env.get("HINDSIGHT_API_LLM_BASE_URL", ""),
+        "api_key": env.get("HINDSIGHT_API_LLM_API_KEY", ""),
+        "model": env.get("HINDSIGHT_API_LLM_MODEL", ""),
+    }
+
+
+__all__ = [
+    "ProviderSettings",
+    "settings",
+    "get_compose_file",
+    "get_project_name",
+    "load_env_file",
+    "save_env_file",
+    "llm_settings",
+    "REPO_ROOT",
+    "COMPOSE_ROOT",
+]
