@@ -137,7 +137,7 @@ def test_executor_run_has_no_caller_supplied_body_parameter():
 
     assert "body" not in inspect.signature(Executor.run).parameters
     assert "OperationBody" not in vars(
-        __import__("memassure.core.execution", fromlist=["*"])
+        __import__("limu.core.execution", fromlist=["*"])
     )
 
 

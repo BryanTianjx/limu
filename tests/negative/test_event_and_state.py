@@ -301,7 +301,7 @@ def test_the_evidence_record_declares_what_its_hash_is() -> None:
         subject="s",
         status=None
         or __import__(
-            "memassure.core.domain.check", fromlist=["CheckResult"]
+            "limu.core.domain.check", fromlist=["CheckResult"]
         ).CheckResult.PASS,
     )
     store.write(record)
