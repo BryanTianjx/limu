@@ -53,11 +53,20 @@ from memassure.core.contracts.provider import (
     ProviderHealth,
     ProviderPort,
 )
+from memassure.core.contracts.version import require_contract_compatibility
 from memassure.core.domain.check import CheckResult
 
 from .banks import RoutingError
 from .client import HindsightAPIError, HindsightClient
 from .settings import settings
+
+
+#: The contract version this distribution was built against (ADR-022).
+#:
+#: The provider adapter is the distribution most likely to be upgraded
+#: on its own -- it follows the provider, not the core -- so it
+#: refuses an incompatible core explicitly rather than half-working.
+REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 
 
 #: The manifest's isolation boundary names, mapped onto the core's
@@ -103,7 +112,15 @@ class HindsightProvider(ProviderPort):
                 settings mode.
             api_url: override the API URL.
             timeout: override the request timeout in seconds.
+
+        Raises:
+            ContractMismatchError: when the core in play speaks a
+                different major contract version (ADR-022).
         """
+        # ADR-022: the adapter is built against one contract version;
+        # an incompatible core is refused rather than half-used.
+        require_contract_compatibility(REQUIRED_CORE_CONTRACT_VERSION)
+
         if mode:
             settings.apply_mode(mode)
         self.mode = settings.mode

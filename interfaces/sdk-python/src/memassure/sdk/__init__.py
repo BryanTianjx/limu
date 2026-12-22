@@ -21,6 +21,15 @@ from typing import Any, Dict, List, Optional
 
 from memassure.core.application import UseCaseContext, UseCaseResult
 from memassure.core.application.backup import create_backup, test_restore, verify_backup
+from memassure.core.contracts.version import require_contract_compatibility
+
+#: The contract version this distribution was built against (ADR-022).
+#:
+#: The SDK is the programmatic entry point, so it is the one most
+#: likely to be installed next to a *newer* core. The check in
+#: :meth:`MemAssure.__init__` refuses that combination explicitly
+#: instead of letting it fail later in a confusing way.
+REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 from memassure.core.application.deployment import plan_deployment
 from memassure.core.application.doctor import doctor
 from memassure.core.application.hosts import available_hosts, discover_host
@@ -84,6 +93,13 @@ class MemAssure:
                 the entry point in the audit trail.
             evidence: override the evidence store.
         """
+        # ADR-022: a major contract incompatibility must not be loaded
+        # silently. The SDK was built against one contract version; if
+        # the core in play speaks another major version, the two do
+        # not agree on the seam, and the client refuses rather than
+        # producing results nobody can interpret.
+        require_contract_compatibility(REQUIRED_CORE_CONTRACT_VERSION)
+
         self.mode = mode
         self.requested_by = requested_by
         # REV-006-P0-002: the approval trust root is the same file-backed

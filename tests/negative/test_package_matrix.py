@@ -122,6 +122,11 @@ def test_neg_pkg_001_each_distribution_builds_and_installs_isolated() -> None:
                     "uv",
                     "pip",
                     "install",
+                    # --no-cache: the wheel file name does not change
+                    # between builds, so a cache keyed by that name can
+                    # serve the previous build instead of the one just
+                    # built (REV-011).
+                    "--no-cache",
                     "--python",
                     str(venv / "bin" / "python"),
                     "--find-links",
@@ -179,6 +184,11 @@ def test_neg_pkg_001_each_distribution_imports_from_its_own_venv() -> None:
                     "uv",
                     "pip",
                     "install",
+                    # --no-cache: the wheel file name does not change
+                    # between builds, so a cache keyed by that name can
+                    # serve the previous build instead of the one just
+                    # built (REV-011).
+                    "--no-cache",
                     "--python",
                     str(venv / "bin" / "python"),
                     "--find-links",

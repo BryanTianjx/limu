@@ -130,6 +130,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   status, same checks, same summary. The MCP server being an adapter
   over the SDK is now a fact the tests check rather than a
   convention.
+- **A contract version, and a refusal when it does not match.**
+  ADR-017 and ADR-022 keep the component version and the contract
+  version separate, and require a major contract incompatibility not
+  to be loaded silently. The core now publishes the contract version,
+  every distribution declares the one it was built against, and the
+  SDK, the MCP server, the CLI and the provider adapter refuse a core
+  that speaks a different major version. The dependent distributions
+  also declare a bounded dependency on the core, so a resolver
+  refuses an incompatible core instead of installing it.
+- **A declared compatibility matrix.** `compatibility.json` states
+  the versions, the contract versions, the dependency ranges and the
+  state of each combination of the five distributions, in ADR-022's
+  four-value vocabulary. It is checked against the packaging metadata
+  and the code, so a combination may only be marked `tested` when it
+  pins the exact current version of every component: a declared range
+  is not a tested one.
 
 ### Changed
 
@@ -214,6 +230,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   sourcing the gate helper, so the helper's default won and every
   job's records landed in one flat directory, overwriting each
   other's manifest. The evidence directory is now set first.
+- **The packaging matrix could install a wheel from an earlier
+  build.** The five wheels always carry the same file name, because
+  the version does not move between builds of the same tree, and a
+  cache keyed by that name cannot tell two builds apart. It did: the
+  SDK install pulled a cached `memassure-core` from an earlier build,
+  and the matrix would have reported the failure of an artifact that
+  was never installed. Every install of the project's own artifacts
+  now passes `--no-cache`.
 
 ### Known limitations
 

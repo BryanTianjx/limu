@@ -15,7 +15,9 @@ target="${base}${purelib#*/checker}"
 mkdir -p "$target"
 
 for wheel in $order; do
-  uv pip install --python "$base/checker/bin/python" \
+  # --no-cache: the wheel file name does not change between builds, so a
+  # cache keyed by that name can serve the previous build (REV-011).
+  uv pip install --no-cache --python "$base/checker/bin/python" \
     --target "$target" --find-links "${DIST_DIR:-dist}" \
     "${DIST_DIR:-dist}/${wheel}-"*.whl
 done

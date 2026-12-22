@@ -11,8 +11,11 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "memassure-core",
-    "memassure",
+    # Both are bounded: the MCP server depends on the core *and* on
+    # the SDK, and an unbounded dependency is a dependency with no
+    # compatibility statement at all (ADR-017 / ADR-022).
+    "memassure-core>=0.1,<0.2",
+    "memassure>=0.1,<0.2",
 ]
 
 [project.scripts]

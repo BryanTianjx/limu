@@ -88,7 +88,9 @@ jobs:
       - name: Install all wheels with full dependency resolution in a clean venv
         run: |
           uv venv /tmp/full-venv
-          uv pip install --python /tmp/full-venv/bin/python dist/*.whl
+          # --no-cache: the wheel file name does not change between builds,
+          # so a cache keyed by that name can serve the previous build.
+          uv pip install --no-cache --python /tmp/full-venv/bin/python dist/*.whl
       - name: Smoke-import every public module and run a functional check
         run: |
           printf '%s\n' \
@@ -149,7 +151,10 @@ jobs:
             wheel="${spec##*:}"
             venv="/tmp/pkg-${dist}"
             uv venv --python 3.12 "$venv"
-            uv pip install --python "$venv/bin/python" \
+            # --no-cache: the wheel file name does not change between
+            # builds, so a cache keyed by that name can serve the previous
+            # build instead of the one just built.
+            uv pip install --no-cache --python "$venv/bin/python" \
               --find-links dist "dist/${wheel}-"*.whl
           done
       # The smoke scripts are written to files and then run, rather
@@ -246,7 +251,7 @@ jobs:
               ;;
           esac
           for wheel in $order; do
-            uv pip install --python "$base/checker/bin/python" \
+            uv pip install --no-cache --python "$base/checker/bin/python" \
               --target "$target" --find-links dist "dist/${wheel}-"*.whl
           done
           printf '%s\n' \
