@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 
 from memassure.core.application import UseCaseResult
+from memassure.core.contracts.isolation import IsolationProof
+from memassure.core.contracts.provider import ProviderCapabilities, ProviderHealth
 from memassure.core.domain.check import CheckResult
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -181,6 +183,78 @@ def test_the_mcp_stdio_transport_answers_the_handshake() -> None:
     assert responses[0]["result"]["tools"]
     assert responses[1]["result"]["tools"]
     assert responses[2]["error"]["code"] == -32601
+
+
+class _StubProvider:
+    """A provider that answers without a deployment.
+
+    The comparison below is about the entry points, not about a
+    deployment, so the provider is a stub: the test must not depend on
+    a Hindsight instance being up.
+    """
+
+    provider_id = "stub"
+    capabilities = ProviderCapabilities(banks=True, diagnostics=True)
+
+    def identity(self) -> dict:
+        return {"provider_id": "stub", "api_version": "1.0", "status": "ok"}
+
+    def health(self, *, check_llm: bool = False) -> ProviderHealth:
+        return ProviderHealth(result=CheckResult.PASS, detail="stub", version="1.0")
+
+    def configuration(self) -> dict:
+        return {"provider_id": "stub"}
+
+    def list_banks(self) -> list:
+        return []
+
+    def isolation_proof(self, resource_id: str):
+        return IsolationProof.not_verifiable(
+            provider_id="stub", resource_id=resource_id
+        )
+
+    def diagnose(self) -> ProviderHealth:
+        return ProviderHealth(result=CheckResult.PASS, detail="stub")
+
+
+class _StubOperations:
+    """The operations port, answered without a deployment."""
+
+    def diagnose_status(self, status_code: int, body_text: str = "") -> list:
+        return []
+
+
+def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp() -> (
+    None
+):
+    """The same call, two entry points, one result.
+
+    The other checks compare the *contract* -- the keys and the check
+    vocabulary. This compares the content of the same use case, so a
+    drift between the two paths (the MCP server building its own
+    client, the SDK wrapping the result) is visible.
+
+    The MCP server is given the SDK's own client, which is the point:
+    the two entry points must be able to serve *one* client, and the
+    result must not depend on which entry point asked.
+    """
+    from memassure.mcp import MemAssureMCPServer
+    from memassure.sdk import MemAssure
+
+    client = MemAssure(
+        provider_factory=_StubProvider,
+        operations_factory=_StubOperations,
+    )
+    sdk_result = client.inspect_provider()
+    payload = MemAssureMCPServer(client=client).call_tool("inspect_provider", {})
+
+    assert payload["operation_type"] == sdk_result.operation_type
+    assert payload["status"] == sdk_result.status
+    assert payload["refused"] == sdk_result.refused
+    assert [c["name"] for c in payload["checks"]] == [
+        c["name"] for c in sdk_result.checks
+    ]
+    assert set(payload["summary"]) == set(sdk_result.summary)
 
 
 def test_the_sdk_and_the_cli_agree_on_the_doctor_checks() -> None:

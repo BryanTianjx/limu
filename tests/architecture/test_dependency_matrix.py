@@ -131,3 +131,119 @@ def test_negative_matrix_legitimate_import_is_not_a_violation(tmp_path):
     root.mkdir()
     _write(root, "from memassure.core.contracts.store import JsonlEventStore\n", "a.py")
     assert _violations_for(root, ("memassure.providers", "memassure.apps")) == []
+
+
+# ── the matrix resolves the package boundaries (REV-011) ───────────────
+#
+# Three ways a violation could hide from the matrix, each closed here:
+#
+# 1. a *relative* import ("from ..providers... import X") names a
+#    module the matrix could not see, because only absolute imports
+#    were resolved;
+# 2. a *computed* dynamic import ("import_module(f'...')") names a
+#    module no static scan can know, so it could not be reported as a
+#    violation at all;
+# 3. a "TYPE_CHECKING" import is invisible at runtime, but it is
+#    still an import, and a forbidden one is still forbidden.
+
+
+def test_negative_matrix_relative_import_is_detected(tmp_path):
+    """A relative import that reaches a forbidden module is a violation.
+
+    The file lives in the package "memassure.core", so
+    "from ..providers.hindsight.adapter import X" names
+    "memassure.providers.hindsight.adapter".
+    """
+    root = tmp_path / "src" / "memassure" / "core"
+    root.mkdir(parents=True)
+    _write(
+        root,
+        "from ..providers.hindsight.adapter import HindsightProvider\n",
+        "contract.py",
+    )
+    violations = _violations_for(root, ("memassure.providers",))
+    assert violations, "a relative import reaching a forbidden module was not detected"
+    assert violations[0][1] == "memassure.providers.hindsight.adapter"
+
+
+def test_negative_matrix_relative_import_inside_a_package_is_detected(tmp_path):
+    """The same, one level deeper, in a package's own __init__."""
+    root = tmp_path / "src" / "memassure" / "core" / "application"
+    root.mkdir(parents=True)
+    _write(
+        root,
+        "from ...providers.hindsight.adapter import HindsightProvider\n",
+        "__init__.py",
+    )
+    violations = _violations_for(root, ("memassure.providers",))
+    assert violations, "a relative import in a package __init__ was not detected"
+
+
+def test_relative_resolution_matches_python_semantics(tmp_path):
+    """The resolution is the one Python itself applies."""
+    root = tmp_path / "src" / "memassure" / "providers" / "hindsight"
+    root.mkdir(parents=True)
+    path = _write(root, "from .client import HindsightClient\n", "adapter.py")
+
+    found = dm._imports(path)
+    assert "memassure.providers.hindsight.client" in found, sorted(found)
+
+
+def test_negative_matrix_type_checking_import_is_detected(tmp_path):
+    """A "TYPE_CHECKING" import is an import."""
+    root = tmp_path / "src" / "memassure" / "core"
+    root.mkdir(parents=True)
+    _write(
+        root,
+        "from typing import TYPE_CHECKING\n"
+        "\n"
+        "if TYPE_CHECKING:\n"
+        "    from memassure.providers.hindsight.adapter import HindsightProvider\n",
+        "contract.py",
+    )
+    violations = _violations_for(root, ("memassure.providers",))
+    assert violations, "a TYPE_CHECKING import of a forbidden module was not detected"
+
+
+def test_negative_matrix_computed_dynamic_import_is_reported(tmp_path):
+    """A computed dynamic import is a hole, and holes are reported.
+
+    The checker must not invent the target -- the module name is
+    computed at runtime -- so it is not a violation. But it is not a
+    clean bill of health either: it is listed, so that the gate can
+    require the list to be empty.
+    """
+    root = tmp_path / "src" / "memassure" / "core"
+    root.mkdir(parents=True)
+    _write(
+        root,
+        "import importlib\n"
+        "\n"
+        "def load(suffix):\n"
+        "    return importlib.import_module(f'memassure.providers.{suffix}')\n",
+        "loader.py",
+    )
+    rule = dm.PackageRule(
+        label="synthetic",
+        root=root,
+        forbidden=("memassure.providers",),
+    )
+    # Not reported as a violation: the target is unknown.
+    assert dm.find_violations(rule) == []
+    # But reported as an unresolved dynamic import.
+    computed = dm.unresolved_dynamic_imports((rule,))
+    assert computed, "the computed dynamic import was not reported"
+    assert "import_module" in computed[0][2]
+
+
+def test_the_real_tree_has_no_computed_dynamic_import():
+    """The gate requires this list to be empty.
+
+    A computed import is a hole in the matrix: the checker cannot see
+    through it, so the only honest state is "there are none".
+    """
+    computed = dm.unresolved_dynamic_imports()
+    assert not computed, (
+        "the tree imports a module the matrix cannot see: "
+        + "; ".join(f"{pkg}: {file} -> {expr}" for pkg, file, expr in computed)
+    )
