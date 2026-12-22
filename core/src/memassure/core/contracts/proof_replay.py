@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -49,6 +50,21 @@ from memassure.core.contracts.store import atomic_write_text, ensure_secure_dir
 
 #: The cache schema version. Bumped when the on-disk shape changes.
 REPLAY_CACHE_VERSION = "1.0"
+
+
+def _current_uid() -> Optional[int]:
+    """The uid of this process, or None when the platform has none.
+
+    A platform without uid numbers cannot answer "is this lock file
+    mine?", and the check is skipped there rather than guessed.
+    """
+    getter = getattr(os, "getuid", None)
+    if getter is None:
+        return None
+    try:
+        return int(getter())
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
 
 
 def default_replay_cache_path() -> Path:
@@ -144,17 +160,93 @@ class ProofReplayCache:
         The lock is an ``flock`` on a dedicated file, so it is released
         when the process dies: a crashed holder must not wedge the
         cache forever.
+
+        The lock file is part of the trust boundary, not just a
+        convenience (SEC-13):
+
+        * its directory is tightened to 0700 *before* the lock is
+          created. A lock inside a world-readable directory tells
+          every user on the machine which cache is being used, and
+          lets them prepare a race against it.
+        * it is opened with ``O_NOFOLLOW``, so a symlink planted at
+          the lock path cannot redirect the lock.
+        * it must be a regular file, owned by this user, and not
+          writable by anyone else. A lock file that fails any of
+          those checks is refused rather than used: an exclusion that
+          somebody else can interfere with is not an exclusion.
         """
         import fcntl
 
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # The directory is secured before the lock file is created.
+        # ``ensure_secure_dir`` also tightens a directory that already
+        # existed, which is the case that matters: a directory created
+        # with a wide mode by an earlier version (or by an operator)
+        # must not keep exposing the cache.
+        ensure_secure_dir(self.path.parent)
+
         lock_path = self.path.with_name(self.path.name + ".lock")
-        handle = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        flags = os.O_CREAT | os.O_RDWR
+        # O_NOFOLLOW: refuse to open the lock through a symlink. It is
+        # not available on every platform, so it is added when present.
+        flags |= getattr(os, "O_NOFOLLOW", 0)
         try:
+            handle = os.open(str(lock_path), flags, 0o600)
+        except OSError as exc:
+            raise ReplayCacheError(
+                f"the proof replay lock at {lock_path} could not be "
+                f"opened: {exc}. Refusing to use the cache."
+            ) from exc
+        try:
+            self._assert_lock_file_is_trustworthy(lock_path)
             fcntl.flock(handle, fcntl.LOCK_EX)
             yield
         finally:
             os.close(handle)
+
+    @staticmethod
+    def _assert_lock_file_is_trustworthy(lock_path: Path) -> None:
+        """Refuse a lock file that cannot provide exclusion.
+
+        The lock is what makes the read-modify-write transaction
+        atomic across processes. If the lock file is a symlink, or
+        belongs to another user, or is writable by anyone else, then
+        another party can interfere with the exclusion, and the
+        "consume a JTI exactly once" property is no longer the
+        property of the cache.
+
+        Args:
+            lock_path: the lock file that was just opened.
+
+        Raises:
+            ReplayCacheError: when the lock file is not a private,
+                self-owned regular file.
+        """
+        try:
+            info = lock_path.lstat()
+        except OSError as exc:
+            raise ReplayCacheError(
+                f"the proof replay lock at {lock_path} could not be "
+                f"inspected: {exc}. Refusing to use the cache."
+            ) from exc
+
+        if not stat.S_ISREG(info.st_mode):
+            raise ReplayCacheError(
+                f"the proof replay lock at {lock_path} is not a regular "
+                "file; refusing to use it"
+            )
+
+        current_uid = _current_uid()
+        if current_uid is not None and info.st_uid != current_uid:
+            raise ReplayCacheError(
+                f"the proof replay lock at {lock_path} belongs to another "
+                "user; refusing to use it"
+            )
+
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise ReplayCacheError(
+                f"the proof replay lock at {lock_path} is writable by "
+                "others; refusing to use it"
+            )
 
     # ── the API ──────────────────────────────────────────────────────────
     def is_consumed(self, jti: str) -> bool:
