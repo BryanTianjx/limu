@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from memassure.core.application.integration import (
+from limu.core.application.integration import (
     CheckResult,
     _e2e_cleanup_check,
     _e2e_stage_check,
 )
-from memassure.core.contracts.operations import E2EResult
-from memassure.providers.hindsight.e2e import MemoryLoopResult, render_report
+from limu.core.contracts.operations import E2EResult
+from limu.providers.hindsight.e2e import MemoryLoopResult, render_report
 
 
 def test_not_checked_stage_is_not_pass() -> None:
@@ -78,7 +78,7 @@ def test_cleanup_ok_passes() -> None:
 
 
 def test_read_only_loop_marks_not_checked(monkeypatch) -> None:
-    import memassure.providers.hindsight.e2e as e2e
+    import limu.providers.hindsight.e2e as e2e
 
     monkeypatch.setattr(e2e, "mcp_handshake", lambda url: "sess-1234567890")
     monkeypatch.setattr(e2e, "mcp_tools", lambda url, sid: ["retain", "recall"])
@@ -112,7 +112,7 @@ def test_read_only_loop_marks_not_checked(monkeypatch) -> None:
 def test_write_flow_cleanup_not_requested_is_not_checked(monkeypatch) -> None:
     import uuid as uuid_mod
 
-    import memassure.providers.hindsight.e2e as e2e
+    import limu.providers.hindsight.e2e as e2e
 
     monkeypatch.setattr(
         e2e.uuid, "uuid4", lambda: uuid_mod.UUID("12345678123456781234567812345678")

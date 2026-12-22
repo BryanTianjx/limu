@@ -1,0 +1,91 @@
+name: ci-quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  type-check:
+    name: type-check
+    runs-on: integration-latest
+    steps:
+      - name: Checkout
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+          mkdir -p "$WORKSPACE"
+          rm -rf /tmp/limu-checkout
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/limu.git" /tmp/limu-checkout
+          git -C /tmp/limu-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
+          git -C /tmp/limu-checkout checkout --force "${GITHUB_SHA}"
+          find "$WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/limu-checkout/. "$WORKSPACE"/
+          cd "$WORKSPACE"
+          test -f ci/gate.sh
+          echo "workspace ready: $WORKSPACE at $(git rev-parse HEAD)"
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+          fi
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          uv --version
+
+      - name: Type check and byte-compile
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/type-check"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate mypy uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports
+          gate compileall uv run python -m compileall -q core apps providers interfaces
+          summary
+
+  coverage:
+    name: coverage
+    runs-on: integration-latest
+    steps:
+      - name: Checkout
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+          mkdir -p "$WORKSPACE"
+          rm -rf /tmp/limu-checkout
+          git -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" clone --depth 1 --no-tags "http://127.0.0.1:3000/bryan/limu.git" /tmp/limu-checkout
+          git -C /tmp/limu-checkout -c http.extraHeader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --depth 1 --no-tags origin "${GITHUB_SHA}"
+          git -C /tmp/limu-checkout checkout --force "${GITHUB_SHA}"
+          find "$WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cp -a /tmp/limu-checkout/. "$WORKSPACE"/
+          cd "$WORKSPACE"
+          test -f ci/gate.sh
+          echo "workspace ready: $WORKSPACE at $(git rev-parse HEAD)"
+      - name: Ensure uv
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+          fi
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          uv --version
+
+      - name: Coverage and core threshold
+        run: |
+          set -uo pipefail
+          source ci/gate.sh
+          export EVIDENCE_DIR="$PWD/ci-evidence/coverage"
+          gate sync-uv-lock uv sync --locked --all-extras --dev
+          gate pytest-cov uv run --with pytest-cov pytest --cov=limu --cov-report=term --cov-report=xml -q
+          gate coverage-threshold uv run --with pytest-cov coverage report --include="*/limu/core/*" --fail-under=75
+          summary

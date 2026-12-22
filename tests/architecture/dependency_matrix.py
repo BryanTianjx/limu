@@ -42,7 +42,7 @@ def _src(*parts: str) -> Path:
     return REPO.joinpath(*parts)
 
 
-#: Each package: (label, root, forbidden memassure prefixes, allowed files
+#: Each package: (label, root, forbidden limu prefixes, allowed files
 #: that may name a concrete adapter outside their own layer).
 @dataclass(frozen=True)
 class PackageRule:
@@ -55,41 +55,41 @@ class PackageRule:
 PACKAGES: Tuple[PackageRule, ...] = (
     PackageRule(
         label="core",
-        root=_src("core", "src", "memassure", "core"),
+        root=_src("core", "src", "limu", "core"),
         forbidden=(
-            "memassure.providers",
-            "memassure.apps",
-            "memassure.sdk",
-            "memassure.mcp",
+            "limu.providers",
+            "limu.apps",
+            "limu.sdk",
+            "limu.mcp",
         ),
     ),
     PackageRule(
         label="provider",
         root=_src(
-            "providers", "hindsight", "src", "memassure", "providers", "hindsight"
+            "providers", "hindsight", "src", "limu", "providers", "hindsight"
         ),
-        forbidden=("memassure.apps", "memassure.sdk", "memassure.mcp"),
+        forbidden=("limu.apps", "limu.sdk", "limu.mcp"),
     ),
     PackageRule(
         label="cli",
-        root=_src("apps", "cli", "src", "memassure", "apps", "cli"),
-        forbidden=("memassure.sdk", "memassure.mcp"),
+        root=_src("apps", "cli", "src", "limu", "apps", "cli"),
+        forbidden=("limu.sdk", "limu.mcp"),
         # The composition root names the concrete provider; that is the
         # one place the CLI may do it.
         allowed_files=("composition.py",),
     ),
     PackageRule(
         label="sdk",
-        root=_src("interfaces", "sdk-python", "src", "memassure", "sdk"),
-        forbidden=("memassure.apps", "memassure.mcp"),
+        root=_src("interfaces", "sdk-python", "src", "limu", "sdk"),
+        forbidden=("limu.apps", "limu.mcp"),
         # The SDK's own module is a composition root: it builds the
         # executor and the default provider factory.
         allowed_files=("__init__.py",),
     ),
     PackageRule(
         label="mcp",
-        root=_src("interfaces", "mcp-server", "src", "memassure", "mcp"),
-        forbidden=("memassure.providers", "memassure.apps"),
+        root=_src("interfaces", "mcp-server", "src", "limu", "mcp"),
+        forbidden=("limu.providers", "limu.apps"),
     ),
 )
 
@@ -125,9 +125,9 @@ def _package_of(path: Path) -> str:
 def _resolve_relative(package: str, level: int, module: Optional[str]) -> str:
     """The absolute module a relative import names.
 
-    ``from .client import X`` inside ``memassure.providers.hindsight``
-    names ``memassure.providers.hindsight.client``; ``from .. import X``
-    names ``memassure.providers``. Resolving the relative form is what
+    ``from .client import X`` inside ``limu.providers.hindsight``
+    names ``limu.providers.hindsight.client``; ``from .. import X``
+    names ``limu.providers``. Resolving the relative form is what
     makes the matrix cover the package boundaries: an unresolved
     relative import is invisible to the matrix, so a violation could
     hide behind one.
@@ -205,7 +205,7 @@ def find_violations(
         except ValueError:
             display = path.name
         for imported in _imports(path):
-            if not imported.startswith("memassure."):
+            if not imported.startswith("limu."):
                 continue
             if any(
                 imported == f or imported.startswith(f + ".") for f in rule.forbidden

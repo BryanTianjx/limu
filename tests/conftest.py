@@ -3,7 +3,7 @@
 REV-006-P0-002: an approval now needs a confirmation -- a keyed MAC
 over the request's challenge. The key lives in a file, so the test
 suite points that file at a temporary directory: the tests must never
-write to the operator's real ``~/.memassure/approval.key``, and the
+write to the operator's real ``~/.limu/approval.key``, and the
 tests must never depend on a key that already exists there.
 
 The override is the *path* of the key, never the key itself: the key
@@ -32,11 +32,11 @@ def _approval_key_in_a_temporary_directory(tmp_path_factory) -> None:
     create it, so the permission check in the provider is exercised
     rather than bypassed.
     """
-    directory = tmp_path_factory.mktemp("memassure-approval")
+    directory = tmp_path_factory.mktemp("limu-approval")
     secret_path = directory / "approval.key"
     fd = os.open(secret_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
-        handle.write(b"memassure-test-approval-key")
+        handle.write(b"limu-test-approval-key")
 
     previous = os.environ.get("MEMASSURE_APPROVAL_KEY")
     os.environ["MEMASSURE_APPROVAL_KEY"] = str(secret_path)
@@ -55,7 +55,7 @@ def _proof_replay_cache_in_a_temporary_directory(tmp_path_factory) -> Iterator[N
 
     The cache records which signed isolation proofs have been spent.
     The tests must never write to the operator's real
-    ``~/.config/memassure/proof-replay-cache.json``: a spent proof
+    ``~/.config/limu/proof-replay-cache.json``: a spent proof
     recorded there would refuse the operator's next legitimate run.
 
     The location is derived from ``XDG_CONFIG_HOME``, which the cache
@@ -65,7 +65,7 @@ def _proof_replay_cache_in_a_temporary_directory(tmp_path_factory) -> Iterator[N
     empty file and make every captured proof replayable
     (REV-009-F002 / M1-08).
     """
-    directory = tmp_path_factory.mktemp("memassure-replay-cache")
+    directory = tmp_path_factory.mktemp("limu-replay-cache")
     config_home = directory / "config"
     config_home.mkdir(parents=True, exist_ok=True)
 

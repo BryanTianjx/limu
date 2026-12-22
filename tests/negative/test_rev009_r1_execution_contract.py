@@ -25,27 +25,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.operation_types import (
+from limu.core.contracts.operation_types import (
     PROVIDER_DEPLOY_PLAN,
     PROVIDER_INSPECT,
 )
-from memassure.core.contracts.mode_contract import (
+from limu.core.contracts.mode_contract import (
     ModeContractViolation,
     SideEffect,
     assert_body_is_plannable,
     contract_for,
 )
-from memassure.core.domain.operation import ExecutionMode
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
+from limu.core.domain.operation import ExecutionMode
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
 
 
 def _service() -> AuthorizationService:
@@ -321,7 +321,7 @@ def test_a_write_operation_needs_a_grant_in_every_mode(tmp_path):
 def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch):
     """REV-010-F011: explicit False cannot weaken production enforcement."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -332,7 +332,7 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", raising=False)
-    from memassure.core.evidence import store as evidence_store_module
+    from limu.core.evidence import store as evidence_store_module
 
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
@@ -349,7 +349,7 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
 
 def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     """The explicit flag can strengthen BASIC mode, never weaken PROD."""
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", config)
@@ -369,7 +369,7 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
 def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch):
     """Production must not start with integrity-only evidence records."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -393,8 +393,8 @@ def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch)
 def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeypatch):
     """A plain hash-chain event store is insufficient in production."""
     import pytest
-    from memassure.core.contracts.event_store import JsonlEventStore
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.contracts.event_store import JsonlEventStore
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -404,7 +404,7 @@ def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeyp
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
-    from memassure.core.evidence import store as evidence_store_module
+    from limu.core.evidence import store as evidence_store_module
 
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
@@ -425,8 +425,8 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     tmp_path, monkeypatch
 ):
     """Both evidence and checkpoint authenticity keys are mandatory."""
-    from memassure.core.contracts.event_store import JsonlEventStore
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.contracts.event_store import JsonlEventStore
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -437,8 +437,8 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     )
     monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
     monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
-    from memassure.core.evidence import store as evidence_store_module
-    from memassure.core.contracts import event_checkpoint as checkpoint_module
+    from limu.core.evidence import store as evidence_store_module
+    from limu.core.contracts import event_checkpoint as checkpoint_module
 
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
@@ -461,7 +461,7 @@ def test_rev010_f017_production_trust_root_rejects_same_uid_owner(
 ):
     """A 0600 file owned by the Agent UID is not a production trust root."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -481,7 +481,7 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
 ):
     """A host-owned file is still unsafe inside a service-writable directory."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -503,7 +503,7 @@ def test_rev010_f017_production_trust_root_rejects_writable_parent(
 
 def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(tmp_path, monkeypatch):
     """A distinct owner and non-writable path satisfy the trust-root boundary."""
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     config = tmp_path / "deployment.json"
     config.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -517,7 +517,7 @@ def test_rev010_f017_host_owned_read_only_trust_root_is_accepted(tmp_path, monke
 def test_rev010_f017_production_trust_root_rejects_symlink(tmp_path):
     """A replaceable final-component symlink cannot be a production trust root."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     target = tmp_path / "real-deployment.json"
     target.write_text('{"deployment_mode": "production"}', encoding="utf-8")
@@ -538,7 +538,7 @@ def test_rev010_f017_environment_cannot_establish_production_trust_root(
 ):
     """An environment hint cannot substitute for a host-owned production root."""
     import pytest
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     missing_config = tmp_path / "missing" / "deployment.json"
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config)

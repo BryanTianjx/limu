@@ -120,11 +120,11 @@ def test_the_matrix_would_notice_a_stale_artifact() -> None:
     earlier build makes the SDK import fail. The matrix therefore
     fails loudly on a stale artifact instead of reporting success.
     """
-    from memassure.core.contracts.version import (
+    from limu.core.contracts.version import (
         CORE_CONTRACT_VERSION,
         require_contract_compatibility,
     )
-    from memassure.sdk import REQUIRED_CORE_CONTRACT_VERSION
+    from limu.sdk import REQUIRED_CORE_CONTRACT_VERSION
 
     # The version the SDK was built against is the one the core
     # publishes; a core from an earlier build would not have the
@@ -153,7 +153,7 @@ def test_every_distribution_declares_a_bounded_dependency() -> None:
             (REPO / subdir / "pyproject.toml").read_text(encoding="utf-8")
         )
         for requirement in metadata["project"].get("dependencies", []):
-            if not requirement.startswith("memassure"):
+            if not requirement.startswith("limu"):
                 continue
             name, _, spec = requirement.partition(">")
             assert spec or requirement.endswith(("*",)), (

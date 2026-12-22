@@ -36,14 +36,14 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.authorization.store import AuthorizationStore
+from limu.core.authorization.store import AuthorizationStore
 
 
 def _principal(principal_id: str, roles) -> PrincipalIdentity:

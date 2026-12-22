@@ -30,28 +30,28 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.operation_types import PROVIDER_DEPLOY, TEST_READ
-from memassure.core.application import UseCaseContext
-from memassure.core.authorization import (
+from limu.core.contracts.operation_types import PROVIDER_DEPLOY, TEST_READ
+from limu.core.application import UseCaseContext
+from limu.core.authorization import (
     AuthorizationDenied,
     AuthorizationService,
     plan_digest,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.domain.check import CheckResult, aggregate
-from memassure.core.domain.exit_code import ExitCode, exit_code
-from memassure.core.domain.operation import ExecutionMode
-from memassure.core.evidence import EvidenceStore, RedactionLevel, redact_text
-from memassure.core.evidence.redaction import contains_secret
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.application.runtime import ApplicationRuntime
-from memassure.core.policy import ExecutionPolicy, PolicyError
+from limu.core.domain.check import CheckResult, aggregate
+from limu.core.domain.exit_code import ExitCode, exit_code
+from limu.core.domain.operation import ExecutionMode
+from limu.core.evidence import EvidenceStore, RedactionLevel, redact_text
+from limu.core.evidence.redaction import contains_secret
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.application.runtime import ApplicationRuntime
+from limu.core.policy import ExecutionPolicy, PolicyError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -471,13 +471,13 @@ def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
     The isolation is decided by the provider's proof, not by the name
     of the bank (MEMASSURE-AUD-002 F03).
     """
-    from memassure.core.application.integration import run_memory_e2e_test
+    from limu.core.application.integration import run_memory_e2e_test
 
     store = EvidenceStore(Path(pytest.importorskip("tempfile").mkdtemp()))
     authorization = AuthorizationService()
     provider = _FakeProvider()
-    from memassure.core.contracts.isolation import DeploymentMode
-    from memassure.core.application.integration import integration_implementations
+    from limu.core.contracts.isolation import DeploymentMode
+    from limu.core.application.integration import integration_implementations
 
     runtime = ApplicationRuntime(
         provider_factory=lambda: provider,
@@ -537,7 +537,7 @@ def test_neg_016_a_cleanup_failure_is_not_a_clean_pass() -> None:
 
 def test_neg_017_a_provider_without_isolation_cannot_claim_a_sandbox() -> None:
     """NEG-017: the capability declaration must be honoured."""
-    from memassure.core.contracts.provider import ProviderCapabilities
+    from limu.core.contracts.provider import ProviderCapabilities
 
     capabilities = ProviderCapabilities(
         banks=True, isolated_namespaces=False, synthetic_e2e=False
@@ -560,7 +560,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     the application layer reaches the provider through the executor.
     """
     executor_source = (
-        REPO_ROOT / "core" / "src" / "memassure" / "core" / "execution" / "__init__.py"
+        REPO_ROOT / "core" / "src" / "limu" / "core" / "execution" / "__init__.py"
     ).read_text(encoding="utf-8")
     # The gate lives in the Guard Pipeline, which the executor runs
     # before the body. The claim happens *inside* the pipeline, so the
@@ -570,7 +570,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
     assert "denied = [r for r in guard_results if not r.allowed]" in executor_source
     # And the claim itself is in the pipeline, not in the executor.
     guards_source = (
-        REPO_ROOT / "core" / "src" / "memassure" / "core" / "execution" / "guards.py"
+        REPO_ROOT / "core" / "src" / "limu" / "core" / "execution" / "guards.py"
     ).read_text(encoding="utf-8")
     assert "authorization.claim(" in guards_source
     # The body runs only after the guards. Match the invocation, not a
@@ -583,7 +583,7 @@ def test_neg_018_no_entry_point_bypasses_the_authorization_gate() -> None:
 
 def test_neg_021_the_use_case_result_is_entry_point_independent() -> None:
     """NEG-021: every entry point returns the same result shape."""
-    from memassure.core.application import UseCaseResult
+    from limu.core.application import UseCaseResult
 
     result = UseCaseResult(
         operation_id="op_1",
@@ -638,7 +638,7 @@ def test_neg_045_strict_redaction_hides_credentials_at_every_level() -> None:
         "prose": "Authorization: Bearer ghp_SUPERSECRET",
     }
     for level in RedactionLevel:
-        from memassure.core.evidence.redaction import redact_mapping
+        from limu.core.evidence.redaction import redact_mapping
 
         text = json.dumps(redact_mapping(payload, level=level))
         assert "SUPERSECRET" not in text, (
@@ -695,7 +695,7 @@ class _FakeProvider:
     capabilities = _Capabilities()
 
     def health(self, *, check_llm: bool = False):
-        from memassure.core.contracts.provider import ProviderHealth
+        from limu.core.contracts.provider import ProviderHealth
 
         return ProviderHealth(result=CheckResult.PASS, detail="fake")
 
@@ -714,7 +714,7 @@ class _FakeProvider:
         The default is NOT_VERIFIABLE, which refuses the write. A test
         that wants a write to be allowed must say so explicitly.
         """
-        from memassure.core.contracts.isolation import IsolationProof
+        from limu.core.contracts.isolation import IsolationProof
 
         return IsolationProof.not_verifiable(
             provider_id=self.provider_id,
@@ -723,6 +723,6 @@ class _FakeProvider:
         )
 
     def diagnose(self):
-        from memassure.core.contracts.provider import ProviderHealth
+        from limu.core.contracts.provider import ProviderHealth
 
         return ProviderHealth(result=CheckResult.PASS, detail="fake")

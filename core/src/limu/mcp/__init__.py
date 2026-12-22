@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional
 
-from memassure.core.application import UseCaseResult
-from memassure.core.contracts.version import require_contract_compatibility
+from limu.core.application import UseCaseResult
+from limu.core.contracts.version import require_contract_compatibility
 
 #: The contract version this distribution was built against (ADR-022).
 #:
@@ -231,7 +231,7 @@ class MemAssureMCPServer:
                 server itself stays an adapter either way -- it calls
                 the same use cases through the same executor.
         """
-        from memassure.sdk import MemAssure
+        from limu.sdk import MemAssure
 
         # ADR-022: the MCP server must not be loaded against a
         # contract it was not built for.
@@ -487,7 +487,7 @@ class MemAssureMCPServer:
         """The server's capability advertisement."""
         return {
             "contract_version": MCP_CONTRACT_VERSION,
-            "server": "memassure",
+            "server": "limu",
             "tools": sorted(self._tools),
             "side_effecting_tools": sorted(
                 name for name, tool in self._tools.items() if tool.side_effecting
@@ -506,7 +506,7 @@ def _redacted(payload: Dict[str, Any]) -> Dict[str, Any]:
     Strict is the default. There is no configuration that lowers it
     below the credential protection, which is unconditional.
     """
-    from memassure.core.evidence.redaction import (
+    from limu.core.evidence.redaction import (
         RedactionLevel,
         redact_mapping,
     )

@@ -30,7 +30,7 @@ from typing import Any, Dict
 
 import pytest
 
-from memassure.core.contracts.version import (
+from limu.core.contracts.version import (
     CORE_CONTRACT_VERSION,
     ContractMismatchError,
     contract_major,
@@ -43,11 +43,11 @@ MATRIX_FILE = REPO / "compatibility.json"
 
 #: The five distributions, and the directory each one lives in.
 DISTRIBUTIONS: Dict[str, str] = {
-    "memassure-core": "core",
-    "memassure-cli": "apps/cli",
-    "memassure-provider-hindsight": "providers/hindsight",
-    "memassure": "interfaces/sdk-python",
-    "memassure-mcp": "interfaces/mcp-server",
+    "limu-core": "core",
+    "limu-cli": "apps/cli",
+    "limu-provider-hindsight": "providers/hindsight",
+    "limu": "interfaces/sdk-python",
+    "limu-mcp": "interfaces/mcp-server",
 }
 
 #: The closed vocabulary of ADR-022.
@@ -66,7 +66,7 @@ def _pyproject(distribution: str) -> Dict[str, Any]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
-def _memassure_dependencies(distribution: str) -> Dict[str, str]:
+def _limu_dependencies(distribution: str) -> Dict[str, str]:
     """The memassure dependencies of *distribution*, as name -> range.
 
     A dependency without a range is reported as ``*`` -- unbounded --
@@ -75,7 +75,7 @@ def _memassure_dependencies(distribution: str) -> Dict[str, str]:
     declared = _pyproject(distribution)["project"].get("dependencies", [])
     out: Dict[str, str] = {}
     for requirement in declared:
-        if not requirement.startswith("memassure"):
+        if not requirement.startswith("limu"):
             continue
         # The name is everything up to the first space or comparator;
         # the rest is the range, verbatim.
@@ -107,13 +107,13 @@ def test_the_matrix_versions_match_the_packaging(matrix: Dict[str, Any]) -> None
 def test_the_matrix_requires_match_the_packaging(matrix: Dict[str, Any]) -> None:
     """The declared range is the range the packaging enforces."""
     for name, entry in matrix["components"].items():
-        assert entry["requires"] == _memassure_dependencies(name), (
+        assert entry["requires"] == _limu_dependencies(name), (
             f"{name}: the matrix says {entry['requires']}, the packaging "
-            f"says {_memassure_dependencies(name)}"
+            f"says {_limu_dependencies(name)}"
         )
 
 
-def test_no_memassure_dependency_is_unbounded(matrix: Dict[str, Any]) -> None:
+def test_no_limu_dependency_is_unbounded(matrix: Dict[str, Any]) -> None:
     """An unbounded dependency says nothing about compatibility.
 
     The audit asked whether an incompatible dependency is blocked at
@@ -122,7 +122,7 @@ def test_no_memassure_dependency_is_unbounded(matrix: Dict[str, Any]) -> None:
     another release line.
     """
     for name in DISTRIBUTIONS:
-        for dependency, spec in _memassure_dependencies(name).items():
+        for dependency, spec in _limu_dependencies(name).items():
             assert spec != "*", (
                 f"{name} depends on {dependency} without a version range"
             )
@@ -135,21 +135,21 @@ def test_the_matrix_contract_versions_match_the_code(
     matrix: Dict[str, Any],
 ) -> None:
     """The contract version in the matrix is the one the code enforces."""
-    from memassure.apps.cli.composition import (
+    from limu.apps.cli.composition import (
         REQUIRED_CORE_CONTRACT_VERSION as CLI_CONTRACT,
     )
-    from memassure.mcp import REQUIRED_CORE_CONTRACT_VERSION as MCP_CONTRACT
-    from memassure.providers.hindsight.adapter import (
+    from limu.mcp import REQUIRED_CORE_CONTRACT_VERSION as MCP_CONTRACT
+    from limu.providers.hindsight.adapter import (
         REQUIRED_CORE_CONTRACT_VERSION as PROVIDER_CONTRACT,
     )
-    from memassure.sdk import REQUIRED_CORE_CONTRACT_VERSION as SDK_CONTRACT
+    from limu.sdk import REQUIRED_CORE_CONTRACT_VERSION as SDK_CONTRACT
 
     declared = {
-        "memassure-core": CORE_CONTRACT_VERSION,
-        "memassure-cli": CLI_CONTRACT,
-        "memassure-provider-hindsight": PROVIDER_CONTRACT,
-        "memassure": SDK_CONTRACT,
-        "memassure-mcp": MCP_CONTRACT,
+        "limu-core": CORE_CONTRACT_VERSION,
+        "limu-cli": CLI_CONTRACT,
+        "limu-provider-hindsight": PROVIDER_CONTRACT,
+        "limu": SDK_CONTRACT,
+        "limu-mcp": MCP_CONTRACT,
     }
     for name, entry in matrix["components"].items():
         assert entry["contract_version"] == declared[name], (
@@ -229,10 +229,10 @@ def test_a_compatible_contract_is_accepted() -> None:
 @pytest.mark.parametrize(
     "target",
     [
-        "memassure.sdk:MemAssure",
-        "memassure.mcp:MemAssureMCPServer",
-        "memassure.apps.cli.composition:build_context",
-        "memassure.providers.hindsight.adapter:HindsightProvider",
+        "limu.sdk:MemAssure",
+        "limu.mcp:MemAssureMCPServer",
+        "limu.apps.cli.composition:build_context",
+        "limu.providers.hindsight.adapter:HindsightProvider",
     ],
 )
 def test_no_entry_point_loads_against_an_incompatible_core(
@@ -250,7 +250,7 @@ def test_no_entry_point_loads_against_an_incompatible_core(
     module_name, _, attribute = target.partition(":")
     module = importlib.import_module(module_name)
 
-    monkeypatch.setattr("memassure.core.contracts.version.CORE_CONTRACT_VERSION", "2.0")
+    monkeypatch.setattr("limu.core.contracts.version.CORE_CONTRACT_VERSION", "2.0")
 
     with pytest.raises(ContractMismatchError):
         getattr(module, attribute)()

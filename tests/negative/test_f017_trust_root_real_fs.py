@@ -25,7 +25,7 @@ import tempfile
 
 import pytest
 
-from memassure.core.execution.deployment_mode import (
+from limu.core.execution.deployment_mode import (
     DeploymentConfigError,
     _validate_production_trust_root,
 )

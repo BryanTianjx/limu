@@ -14,8 +14,8 @@ import os
 
 import pytest
 
-from memassure.core.contracts.isolation import _decode_proof_key
-from memassure.core.contracts.keyring import KeyringError, _decode_key
+from limu.core.contracts.isolation import _decode_proof_key
+from limu.core.contracts.keyring import KeyringError, _decode_key
 
 KEY_BYTES = 32
 

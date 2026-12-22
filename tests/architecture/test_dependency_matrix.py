@@ -63,15 +63,15 @@ def _violations_for(root: Path, forbidden, allowed=()):
 
 
 def test_negative_matrix_static_import_is_detected(tmp_path):
-    """A plain ``from memassure.providers... import`` in core is a violation."""
+    """A plain ``from limu.providers... import`` in core is a violation."""
     root = tmp_path / "core"
     root.mkdir()
     _write(
         root,
-        "from memassure.providers.hindsight.adapter import HindsightProvider\n",
+        "from limu.providers.hindsight.adapter import HindsightProvider\n",
         "client.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "static provider import was not detected"
 
 
@@ -82,23 +82,23 @@ def test_negative_matrix_importlib_is_detected(tmp_path):
     _write(
         root,
         "import importlib\n"
-        "mod = importlib.import_module('memassure.providers.hindsight.adapter')\n",
+        "mod = importlib.import_module('limu.providers.hindsight.adapter')\n",
         "client.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "dynamic importlib import was not detected"
 
 
 def test_negative_matrix_dunder_import_is_detected(tmp_path):
-    """``__import__('memassure.providers...')`` is detected."""
+    """``__import__('limu.providers...')`` is detected."""
     root = tmp_path / "core"
     root.mkdir()
     _write(
         root,
-        "mod = __import__('memassure.providers.hindsight.adapter')\n",
+        "mod = __import__('limu.providers.hindsight.adapter')\n",
         "client.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "__import__ was not detected"
 
 
@@ -108,20 +108,20 @@ def test_negative_matrix_composition_root_exception_is_honoured(tmp_path):
     root.mkdir()
     _write(
         root,
-        "from memassure.providers.hindsight.adapter import HindsightProvider\n",
+        "from limu.providers.hindsight.adapter import HindsightProvider\n",
         "composition.py",
     )
     assert (
-        _violations_for(root, ("memassure.providers",), allowed=("composition.py",))
+        _violations_for(root, ("limu.providers",), allowed=("composition.py",))
         == []
     )
     _write(
         root,
-        "from memassure.providers.hindsight.adapter import HindsightProvider\n",
+        "from limu.providers.hindsight.adapter import HindsightProvider\n",
         "use_case.py",
     )
     assert _violations_for(
-        root, ("memassure.providers",), allowed=("composition.py",)
+        root, ("limu.providers",), allowed=("composition.py",)
     ), "a non-composition file imported a provider and was not flagged"
 
 
@@ -129,8 +129,8 @@ def test_negative_matrix_legitimate_import_is_not_a_violation(tmp_path):
     """core importing core is fine; the matrix is not a blanket ban."""
     root = tmp_path / "core"
     root.mkdir()
-    _write(root, "from memassure.core.contracts.store import JsonlEventStore\n", "a.py")
-    assert _violations_for(root, ("memassure.providers", "memassure.apps")) == []
+    _write(root, "from limu.core.contracts.store import JsonlEventStore\n", "a.py")
+    assert _violations_for(root, ("limu.providers", "limu.apps")) == []
 
 
 # ── the matrix resolves the package boundaries (REV-011) ───────────────
@@ -150,58 +150,58 @@ def test_negative_matrix_legitimate_import_is_not_a_violation(tmp_path):
 def test_negative_matrix_relative_import_is_detected(tmp_path):
     """A relative import that reaches a forbidden module is a violation.
 
-    The file lives in the package "memassure.core", so
+    The file lives in the package "limu.core", so
     "from ..providers.hindsight.adapter import X" names
-    "memassure.providers.hindsight.adapter".
+    "limu.providers.hindsight.adapter".
     """
-    root = tmp_path / "src" / "memassure" / "core"
+    root = tmp_path / "src" / "limu" / "core"
     root.mkdir(parents=True)
     _write(
         root,
         "from ..providers.hindsight.adapter import HindsightProvider\n",
         "contract.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "a relative import reaching a forbidden module was not detected"
-    assert violations[0][1] == "memassure.providers.hindsight.adapter"
+    assert violations[0][1] == "limu.providers.hindsight.adapter"
 
 
 def test_negative_matrix_relative_import_inside_a_package_is_detected(tmp_path):
     """The same, one level deeper, in a package's own __init__."""
-    root = tmp_path / "src" / "memassure" / "core" / "application"
+    root = tmp_path / "src" / "limu" / "core" / "application"
     root.mkdir(parents=True)
     _write(
         root,
         "from ...providers.hindsight.adapter import HindsightProvider\n",
         "__init__.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "a relative import in a package __init__ was not detected"
 
 
 def test_relative_resolution_matches_python_semantics(tmp_path):
     """The resolution is the one Python itself applies."""
-    root = tmp_path / "src" / "memassure" / "providers" / "hindsight"
+    root = tmp_path / "src" / "limu" / "providers" / "hindsight"
     root.mkdir(parents=True)
     path = _write(root, "from .client import HindsightClient\n", "adapter.py")
 
     found = dm._imports(path)
-    assert "memassure.providers.hindsight.client" in found, sorted(found)
+    assert "limu.providers.hindsight.client" in found, sorted(found)
 
 
 def test_negative_matrix_type_checking_import_is_detected(tmp_path):
     """A "TYPE_CHECKING" import is an import."""
-    root = tmp_path / "src" / "memassure" / "core"
+    root = tmp_path / "src" / "limu" / "core"
     root.mkdir(parents=True)
     _write(
         root,
         "from typing import TYPE_CHECKING\n"
         "\n"
         "if TYPE_CHECKING:\n"
-        "    from memassure.providers.hindsight.adapter import HindsightProvider\n",
+        "    from limu.providers.hindsight.adapter import HindsightProvider\n",
         "contract.py",
     )
-    violations = _violations_for(root, ("memassure.providers",))
+    violations = _violations_for(root, ("limu.providers",))
     assert violations, "a TYPE_CHECKING import of a forbidden module was not detected"
 
 
@@ -213,20 +213,20 @@ def test_negative_matrix_computed_dynamic_import_is_reported(tmp_path):
     clean bill of health either: it is listed, so that the gate can
     require the list to be empty.
     """
-    root = tmp_path / "src" / "memassure" / "core"
+    root = tmp_path / "src" / "limu" / "core"
     root.mkdir(parents=True)
     _write(
         root,
         "import importlib\n"
         "\n"
         "def load(suffix):\n"
-        "    return importlib.import_module(f'memassure.providers.{suffix}')\n",
+        "    return importlib.import_module(f'limu.providers.{suffix}')\n",
         "loader.py",
     )
     rule = dm.PackageRule(
         label="synthetic",
         root=root,
-        forbidden=("memassure.providers",),
+        forbidden=("limu.providers",),
     )
     # Not reported as a violation: the target is unknown.
     assert dm.find_violations(rule) == []

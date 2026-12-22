@@ -28,15 +28,15 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.authorization import AuthorizationDenied, AuthorizationService
-from memassure.core.authorization.claims import GrantState
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationDenied, AuthorizationService
+from limu.core.authorization.claims import GrantState
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.authorization.store import AuthorizationStore
+from limu.core.authorization.store import AuthorizationStore
 
 _OP_TYPE = "memory.e2e"
 _TARGET = "bank"
@@ -426,7 +426,7 @@ def test_the_resolution_is_recorded_as_an_audit_event(tmp_path) -> None:
     An operator decision that is not in the audit trail cannot be
     reviewed afterwards.
     """
-    from memassure.core.contracts.event_store import JsonlEventStore
+    from limu.core.contracts.event_store import JsonlEventStore
 
     store_path = tmp_path / "authorization.json"
     events_path = tmp_path / "events.jsonl"

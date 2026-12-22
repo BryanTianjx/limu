@@ -11,7 +11,7 @@ import base64
 from dataclasses import replace
 import pytest
 
-from memassure.core.contracts.isolation import (
+from limu.core.contracts.isolation import (
     ISOLATION_PROOF_KEY,
     IsolationBoundary,
     IsolationProof,
@@ -19,7 +19,7 @@ from memassure.core.contracts.isolation import (
     ResourceKind,
     load_isolation_proof_key,
 )
-from memassure.core.contracts.isolation import (
+from limu.core.contracts.isolation import (
     PROOF_KEY_FILE_ENV,
     PROOF_KEY_ENV,
 )

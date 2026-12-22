@@ -12,9 +12,9 @@ import os
 
 import pytest
 
-import memassure.core.contracts.event_store as event_store_module
-from memassure.core.contracts.event_store import JsonlEventStore
-from memassure.core.domain.redaction import RedactionLevel
+import limu.core.contracts.event_store as event_store_module
+from limu.core.contracts.event_store import JsonlEventStore
+from limu.core.domain.redaction import RedactionLevel
 
 SECRET = "hunter2"
 TOKEN = "tok123"

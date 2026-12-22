@@ -37,11 +37,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: The five distributions the packaging matrix has to prove individually.
 DISTRIBUTIONS = [
-    "memassure-core",
-    "memassure-cli",
-    "memassure-provider-hindsight",
-    "memassure",
-    "memassure-mcp",
+    "limu-core",
+    "limu-cli",
+    "limu-provider-hindsight",
+    "limu",
+    "limu-mcp",
 ]
 
 
@@ -350,8 +350,8 @@ def test_neg_ci_007_each_distribution_is_smoke_checked_in_its_own_venv() -> None
     assert "--help" in body, (
         "the CLI smoke check does not exercise the executable entry point"
     )
-    assert "/tmp/pkg-memassure-cli/bin/memassure" in body, (
-        "the CLI smoke check does not run the memassure console script"
+    assert "/tmp/pkg-limu-cli/bin/limu" in body, (
+        "the CLI smoke check does not run the limu console script"
     )
     # Each distribution's own public symbol is imported in its own venv.
     for symbol in (
@@ -383,15 +383,15 @@ def test_neg_ci_007_the_namespace_check_uses_a_per_order_directory() -> None:
         assert order in body, f"the install order {order} is missing"
     # The namespace check itself: the root has to stay an implicit
     # namespace package, and every distribution has to import.
-    assert "memassure.__file__ is None" in body, (
+    assert "limu.__file__ is None" in body, (
         "the namespace check does not assert the implicit namespace"
     )
     for module in (
-        "memassure.core.domain.check",
-        "memassure.apps.cli",
-        "memassure.providers.hindsight.adapter",
-        "memassure.sdk",
-        "memassure.mcp",
+        "limu.core.domain.check",
+        "limu.apps.cli",
+        "limu.providers.hindsight.adapter",
+        "limu.sdk",
+        "limu.mcp",
     ):
         assert module in body, f"the namespace check does not import {module}"
 

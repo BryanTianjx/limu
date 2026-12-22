@@ -2,9 +2,9 @@
 
 import pytest
 
-from memassure.core.application.implementations import application_implementations
-from memassure.core.contracts.operation_types import KNOWN_OPERATION_TYPES
-from memassure.core.execution.operations import (
+from limu.core.application.implementations import application_implementations
+from limu.core.contracts.operation_types import KNOWN_OPERATION_TYPES
+from limu.core.execution.operations import (
     DEFAULT_IMPLEMENTATION_IDS,
     OperationRegistry,
     default_operation_registry,

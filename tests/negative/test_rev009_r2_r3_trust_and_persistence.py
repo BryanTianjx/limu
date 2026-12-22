@@ -29,22 +29,22 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.contracts.operation_types import MEMORY_E2E
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.approval import (
+from limu.core.contracts.operation_types import MEMORY_E2E
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.approval import (
     FileApprovalProvider,
     resolve_approver_principal,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
     approval_challenge,
 )
-from memassure.core.authorization.store import AuthorizationStore
-from memassure.core.contracts.event_store import EventStoreError, JsonlEventStore
-from memassure.core.execution.deployment_mode import (
+from limu.core.authorization.store import AuthorizationStore
+from limu.core.contracts.event_store import EventStoreError, JsonlEventStore
+from limu.core.execution.deployment_mode import (
     DeploymentConfigError,
     DeploymentModeSource,
     resolve_deployment_mode,
@@ -77,7 +77,7 @@ def _host_owned_trust_root(monkeypatch):
     boundary are simulated here. The refusal rules themselves are
     covered by the F017 tests in ``test_rev009_r1_execution_contract.py``.
     """
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     real_uid = os.geteuid()
     monkeypatch.setattr(deployment_module.os, "geteuid", lambda: real_uid + 1000)
@@ -497,7 +497,7 @@ def test_f005_the_migration_keeps_a_grant_written_by_another_process(tmp_path):
     store.list_grants()
 
     # A new grant, written after the migration, is visible.
-    from memassure.core.authorization import AuthorizationGrant
+    from limu.core.authorization import AuthorizationGrant
 
     grant = AuthorizationGrant(
         grant_id="grant_new",

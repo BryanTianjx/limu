@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from memassure.core.domain.check import CheckResult
-from memassure.core.evidence.store import EvidenceRecord, EvidenceStore
+from limu.core.domain.check import CheckResult
+from limu.core.evidence.store import EvidenceRecord, EvidenceStore
 
 
 def _record(**kwargs) -> EvidenceRecord:

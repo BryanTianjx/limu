@@ -6,21 +6,21 @@ from types import MappingProxyType
 
 import pytest
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.operation_types import (
+from limu.core.contracts.operation_types import (
     PROVIDER_DEPLOY_PLAN,
     PROVIDER_INSPECT,
 )
-from memassure.core.domain.operation import ExecutionMode
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import (
+from limu.core.domain.operation import ExecutionMode
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import (
     OperationImplementationRegistry,
 )
 
@@ -133,7 +133,7 @@ def test_executor_dispatches_by_trusted_operation_implementation_id(tmp_path):
 
 def test_executor_run_has_no_caller_supplied_body_parameter():
     import inspect
-    from memassure.core.execution import Executor
+    from limu.core.execution import Executor
 
     assert "body" not in inspect.signature(Executor.run).parameters
     assert "OperationBody" not in vars(

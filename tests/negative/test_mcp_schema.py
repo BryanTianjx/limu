@@ -22,7 +22,7 @@ from typing import Any, Dict
 
 import pytest
 
-from memassure.mcp import MemAssureMCPServer, ToolError
+from limu.mcp import MemAssureMCPServer, ToolError
 
 
 def _server() -> MemAssureMCPServer:
@@ -72,7 +72,7 @@ def test_neg_mcp_002_extra_fields_are_rejected() -> None:
     To demonstrate the additionalProperties path, we validate directly
     against a schema that forbids extra fields.
     """
-    from memassure.mcp import _validate_input
+    from limu.mcp import _validate_input
 
     strict = {
         "type": "object",
@@ -92,7 +92,7 @@ def test_neg_mcp_002_extra_fields_are_rejected() -> None:
 
 def test_neg_mcp_002_wrong_enum_is_rejected() -> None:
     """NEG-MCP-002: a value outside the declared enum is refused."""
-    from memassure.mcp import _validate_input
+    from limu.mcp import _validate_input
 
     schema = {
         "type": "object",
@@ -158,7 +158,7 @@ def test_neg_mcp_003_schema_failure_reaches_no_handler() -> None:
 
     # An undeclared field with additionalProperties:false is rejected
     # before the handler.
-    from memassure.mcp import _validate_input
+    from limu.mcp import _validate_input
 
     strict = {
         "type": "object",

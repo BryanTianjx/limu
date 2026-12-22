@@ -31,16 +31,16 @@ from typing import Any, Dict
 
 import pytest
 
-from memassure.core.authorization import AuthorizationDenied, AuthorizationService
-from memassure.core.authorization.claims import GrantState
-from memassure.core.authorization.approval import (
+from limu.core.authorization import AuthorizationDenied, AuthorizationService
+from limu.core.authorization.claims import GrantState
+from limu.core.authorization.approval import (
     APPROVAL_CONFIRMATION_ENV,
     ApprovalError,
     FileApprovalProvider,
     confirmation_for,
     resolve_approver_principal,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,

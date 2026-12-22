@@ -13,7 +13,7 @@ system and both were only visible in a live end-to-end run:
 2. **The E2E grant binding.** A grant is bound to an operation id and to
    a plan digest (ADR-025). The authorization request must therefore
    build the *same* plan as the run, and the run must use the request's
-   operation id -- otherwise ``memassure agent validate --grant`` can
+   operation id -- otherwise ``limu agent validate --grant`` can
    never claim anything it was granted.
 """
 
@@ -24,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.authorization import plan_digest
-from memassure.core.application.integration import build_e2e_plan
+from limu.core.authorization import plan_digest
+from limu.core.application.integration import build_e2e_plan
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -49,7 +49,7 @@ def test_the_manifest_schema_accepts_an_isolation_declaration() -> None:
     )
     validator = Draft202012Validator(schema)
 
-    good = _manifest("memassure-e2e-test")
+    good = _manifest("limu-e2e-test")
     errors = sorted(validator.iter_errors(good), key=lambda e: list(map(str, e.path)))
     assert not errors, f"the e2e manifest does not validate: {errors}"
 
@@ -62,17 +62,17 @@ def test_the_manifest_schema_accepts_an_isolation_declaration() -> None:
 
 def test_the_e2e_bank_is_declared_disposable_and_the_others_are_not() -> None:
     """Only the synthetic validation bank carries a disposable declaration."""
-    from memassure.providers.hindsight.banks import load_manifests
+    from limu.providers.hindsight.banks import load_manifests
 
     banks = {b.bank_id: b for b in load_manifests()}
 
-    e2e = banks.get("memassure-e2e-test")
+    e2e = banks.get("limu-e2e-test")
     assert e2e is not None, "the e2e bank has no manifest"
     assert e2e.isolation_disposable is True
     assert e2e.isolation_reason, "a disposable declaration must state a reason"
 
     for bank_id, bank in banks.items():
-        if bank_id == "memassure-e2e-test":
+        if bank_id == "limu-e2e-test":
             continue
         assert bank.isolation_disposable is False, (
             f"bank {bank_id!r} claims to be disposable; only the dedicated "
@@ -87,7 +87,7 @@ def test_the_e2e_bank_is_not_in_the_routing_table() -> None:
         line for line in routing.splitlines() if line.startswith("|") and "`" in line
     ]
     for line in table:
-        if "memassure-e2e-test" not in line:
+        if "limu-e2e-test" not in line:
             continue
         # The only permitted mention is the verification-bank row, which
         # must say that no agent writes to it.
@@ -98,7 +98,7 @@ def test_the_e2e_bank_is_not_in_the_routing_table() -> None:
 
 def test_the_routing_table_is_parsed_into_the_routed_banks() -> None:
     """The runtime rule reads the routing table, so it cannot drift."""
-    from memassure.providers.hindsight.banks import routed_bank_ids
+    from limu.providers.hindsight.banks import routed_bank_ids
 
     routed = routed_bank_ids()
     assert routed == {
@@ -108,15 +108,15 @@ def test_the_routing_table_is_parsed_into_the_routed_banks() -> None:
         "wifi-codec",
         "protocol-knowledge",
     }, f"the parsed routing table changed: {sorted(routed)}"
-    assert "memassure-e2e-test" not in routed, (
+    assert "limu-e2e-test" not in routed, (
         "the disposable validation bank must not be a routed bank"
     )
 
 
 def test_a_routed_bank_is_never_proved_disposable() -> None:
     """The runtime check: a routed bank is refused even if it claims to be."""
-    from memassure.core.contracts.isolation import IsolationProofState
-    from memassure.providers.hindsight.adapter import HindsightProvider
+    from limu.core.contracts.isolation import IsolationProofState
+    from limu.providers.hindsight.adapter import HindsightProvider
 
     provider = HindsightProvider.__new__(HindsightProvider)
     provider.mode = "basic"
@@ -146,8 +146,8 @@ def test_a_routed_bank_is_never_proved_disposable() -> None:
 
 def test_a_bank_without_a_declaration_is_not_provable_as_isolated() -> None:
     """No declaration means no proof -- never a permit."""
-    from memassure.core.contracts.isolation import IsolationProofState
-    from memassure.providers.hindsight.adapter import HindsightProvider
+    from limu.core.contracts.isolation import IsolationProofState
+    from limu.providers.hindsight.adapter import HindsightProvider
 
     provider = HindsightProvider.__new__(HindsightProvider)
     provider.mode = "basic"
@@ -156,20 +156,20 @@ def test_a_bank_without_a_declaration_is_not_provable_as_isolated() -> None:
 
     # An unreachable server proves nothing, and the declaration is not
     # consulted to override that.
-    proof = provider._isolation_proof_unkeyed("memassure-e2e-test")
+    proof = provider._isolation_proof_unkeyed("limu-e2e-test")
     assert proof.state is IsolationProofState.NOT_VERIFIABLE
 
 
 def test_the_isolation_declaration_is_read_from_the_manifest() -> None:
     """The provider's declaration lookup returns the manifest's claim."""
-    from memassure.providers.hindsight.adapter import HindsightProvider
+    from limu.providers.hindsight.adapter import HindsightProvider
 
     provider = HindsightProvider.__new__(HindsightProvider)
     provider.mode = "basic"
     provider.api_url = "http://127.0.0.1:1"
     provider.timeout = 1
 
-    declared = provider._isolation_declaration("memassure-e2e-test")
+    declared = provider._isolation_declaration("limu-e2e-test")
     assert declared is not None, "the e2e bank has no declaration"
     assert declared["disposable"] is True
     assert declared["reason"]
@@ -184,8 +184,8 @@ def test_the_isolation_declaration_is_read_from_the_manifest() -> None:
 
 def test_the_e2e_plan_is_deterministic_and_describes_only_the_work() -> None:
     """The plan must be stable across runs and free of run-specific ids."""
-    first = build_e2e_plan("memassure-e2e-test", "hermes", True, True)
-    second = build_e2e_plan("memassure-e2e-test", "hermes", True, True)
+    first = build_e2e_plan("limu-e2e-test", "hermes", True, True)
+    second = build_e2e_plan("limu-e2e-test", "hermes", True, True)
     assert first == second
     assert plan_digest(first) == plan_digest(second)
 
@@ -201,7 +201,7 @@ def test_the_authorization_request_builds_the_same_plan_as_the_run() -> None:
     """The CLI's request plan must equal the run's plan, digest included."""
     import inspect
 
-    import memassure.apps.cli as cli_module
+    import limu.apps.cli as cli_module
 
     source = inspect.getsource(cli_module.auth_request)
     assert "build_e2e_plan" in source, (
@@ -214,7 +214,7 @@ def test_the_validate_command_accepts_the_operation_id() -> None:
     """The run must be able to use the operation the grant is bound to."""
     import inspect
 
-    import memassure.apps.cli as cli_module
+    import limu.apps.cli as cli_module
 
     source = inspect.getsource(cli_module.agent_validate)
     assert "--operation-id" in source
@@ -228,7 +228,7 @@ def test_the_sdk_exposes_the_operation_id_too() -> None:
     """The SDK and the CLI must agree on the binding (REV-007 F16)."""
     import inspect
 
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     signature = inspect.signature(MemAssure.run_memory_e2e_test)
     assert "operation_id" in signature.parameters
@@ -241,7 +241,7 @@ def test_the_mcp_tool_accepts_the_operation_id() -> None:
     ``operation_id`` in the tool schema, a grant passed over MCP could
     never be claimed -- the same defect the CLI and the SDK had.
     """
-    from memassure.mcp import MemAssureMCPServer
+    from limu.mcp import MemAssureMCPServer
 
     schema = None
     for tool in MemAssureMCPServer().list_tools():
@@ -258,7 +258,7 @@ def test_the_mcp_tool_accepts_the_operation_id() -> None:
 
 def test_the_mcp_tool_rejects_a_non_string_operation_id() -> None:
     """The new property is schema-validated like every other one."""
-    from memassure.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import MemAssureMCPServer, ToolError
 
     server = MemAssureMCPServer()
     with pytest.raises(ToolError):

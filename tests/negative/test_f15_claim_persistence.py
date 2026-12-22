@@ -28,19 +28,19 @@ from typing import Any, Dict, List
 
 import pytest
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.claims import GrantState
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.claims import GrantState
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.authorization.store import AuthorizationStore
-from memassure.core.evidence.store import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.domain.operation import ExecutionMode
+from limu.core.authorization.store import AuthorizationStore
+from limu.core.evidence.store import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.domain.operation import ExecutionMode
 
 _OP_TYPE = "memory.e2e"
 _TARGET = "bank"

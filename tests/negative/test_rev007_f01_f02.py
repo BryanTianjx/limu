@@ -16,29 +16,29 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.authorization import AuthorizationService
-from memassure.core.authorization.identity import (
+from limu.core.authorization import AuthorizationService
+from limu.core.authorization.identity import (
     PrincipalIdentity,
     TrustLevel,
     VerificationContext,
 )
-from memassure.core.contracts.operation_types import (
+from limu.core.contracts.operation_types import (
     PROVIDER_DEPLOY,
     PROVIDER_DEPLOY_PLAN,
     PROVIDER_INSPECT,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.execution.operations import DEFAULT_IMPLEMENTATION_IDS
-from memassure.core.execution.guards import (
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.execution.operations import DEFAULT_IMPLEMENTATION_IDS
+from limu.core.execution.guards import (
     REQUIRED_GUARDS,
     GuardPipeline,
     GuardResult,
     GuardVerdict,
     build_default_pipeline,
 )
-from memassure.core.policy import ExecutionMode
+from limu.core.policy import ExecutionMode
 
 
 def _service() -> AuthorizationService:

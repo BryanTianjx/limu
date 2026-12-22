@@ -24,8 +24,8 @@ from unittest import mock
 
 import pytest
 
-from memassure.providers.hindsight.command import run_cmd
-from memassure.providers.hindsight.provider_errors import (
+from limu.providers.hindsight.command import run_cmd
+from limu.providers.hindsight.provider_errors import (
     classify_provider_error,
     ProviderErrorCategory,
     diagnostic_from_http_status,
@@ -101,7 +101,7 @@ def test_neg_hin_003_a_token_in_an_error_body_is_redacted_at_the_boundary() -> N
     which applies the shared redaction boundary (MEMASSURE-AUD-002 F04):
     a bearer token in an error body never reaches the caller.
     """
-    from memassure.core.application import UseCaseResult
+    from limu.core.application import UseCaseResult
 
     body = "failed to connect: Authorization: Bearer ghp_abcdefghijklmnop timeout"
     result = UseCaseResult(

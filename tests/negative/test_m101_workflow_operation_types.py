@@ -38,29 +38,29 @@ import sys
 from pathlib import Path
 
 import pytest
-from memassure.core.contracts.provider import CheckResult
+from limu.core.contracts.provider import CheckResult
 
-from memassure.core.application import UseCaseContext
-from memassure.core.application.runtime import ApplicationRuntime
-from memassure.core.application.workflow import (
+from limu.core.application import UseCaseContext
+from limu.core.application.runtime import ApplicationRuntime
+from limu.core.application.workflow import (
     audit_workflow,
     launch_workflow,
     reliability_workflow,
 )
-from memassure.core.authorization import AuthorizationService, AuthorizationStore
-from memassure.core.contracts.event_store import JsonlEventStore
-from memassure.core.contracts.provider import ProviderCapabilities
-from memassure.core.contracts.isolation import DeploymentMode
-from memassure.core.contracts.operation_types import (
+from limu.core.authorization import AuthorizationService, AuthorizationStore
+from limu.core.contracts.event_store import JsonlEventStore
+from limu.core.contracts.provider import ProviderCapabilities
+from limu.core.contracts.isolation import DeploymentMode
+from limu.core.contracts.operation_types import (
     KNOWN_OPERATION_TYPES,
     WORKFLOW_AUDIT,
     WORKFLOW_LAUNCH,
     WORKFLOW_RELIABILITY,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.execution.operations import default_operation_registry
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.execution.operations import default_operation_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -119,7 +119,7 @@ class _FakeProvider:
     capabilities = _Capabilities()
 
     def health(self, *, check_llm: bool = False):
-        from memassure.core.contracts.provider import ProviderHealth
+        from limu.core.contracts.provider import ProviderHealth
 
         return ProviderHealth(result=CheckResult.PASS, detail="fake")
 
@@ -133,7 +133,7 @@ class _FakeProvider:
         return []
 
     def isolation_proof(self, resource_id: str):
-        from memassure.core.contracts.isolation import IsolationProof
+        from limu.core.contracts.isolation import IsolationProof
 
         return IsolationProof.not_verifiable(
             provider_id=self.provider_id,
@@ -142,7 +142,7 @@ class _FakeProvider:
         )
 
     def diagnose(self):
-        from memassure.core.contracts.provider import ProviderHealth
+        from limu.core.contracts.provider import ProviderHealth
 
         return ProviderHealth(result=CheckResult.PASS, detail="fake")
 
@@ -207,7 +207,7 @@ def _context(tmp_path) -> UseCaseContext:
         authorization=authorization,
         deployment_mode=DeploymentMode.BASIC,
     )
-    from memassure.core.application.implementations import application_implementations
+    from limu.core.application.implementations import application_implementations
 
     implementations = application_implementations()
     executor = Executor(
@@ -258,7 +258,7 @@ def test_m101_the_workflow_operation_types_are_named_constants():
     one layer both the application layer (which calls ``executor.run``)
     and the execution layer (which holds the registry) may depend on.
     """
-    from memassure.core.application import workflow as workflow_module
+    from limu.core.application import workflow as workflow_module
 
     assert workflow_module.WORKFLOW_AUDIT == "workflow.audit"
     assert workflow_module.WORKFLOW_LAUNCH == "workflow.launch"
@@ -280,7 +280,7 @@ def test_m101_no_call_site_invents_an_operation_type():
     """
     import ast
 
-    import memassure.core.contracts.operation_types as operation_types
+    import limu.core.contracts.operation_types as operation_types
 
     application = REPO_ROOT / "core/src/memassure/core/application"
     literals = []
@@ -318,7 +318,7 @@ def test_m101_no_call_site_invents_an_operation_type():
 
     assert not literals, (
         "the application layer spells operation types as literals; each one "
-        "must come from memassure.core.contracts.operation_types so the "
+        "must come from limu.core.contracts.operation_types so the "
         "call site and the registry cannot drift apart: " + "; ".join(literals)
     )
 
@@ -336,7 +336,7 @@ def test_m101_no_call_site_invents_an_operation_type():
 
 def test_m101_the_known_operation_types_cover_every_declared_one():
     """The known set and the registry must not drift either."""
-    from memassure.core.execution.operations import (
+    from limu.core.execution.operations import (
         DEFAULT_PURE_OPERATIONS,
         DEFAULT_READ_ONLY_OPERATIONS,
     )
@@ -366,8 +366,8 @@ def test_m101_readonly_operations_are_declared_in_the_registry():
     """
     import ast
 
-    import memassure.core.contracts.operation_types as operation_types
-    from memassure.core.execution.operations import (
+    import limu.core.contracts.operation_types as operation_types
+    from limu.core.execution.operations import (
         DEFAULT_PURE_OPERATIONS,
         DEFAULT_READ_ONLY_OPERATIONS,
     )

@@ -37,7 +37,7 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.execution.deployment_mode import (
+from limu.core.execution.deployment_mode import (
     DEFAULT_DEPLOYMENT_CONFIG,
     DeploymentConfigError,
     DeploymentModeSource,
@@ -73,7 +73,7 @@ def _host_owned_trust_root(monkeypatch):
     writable path for it. The refusal rules themselves are covered
     by the F017 tests in ``test_rev009_r1_execution_contract.py``.
     """
-    from memassure.core.execution import deployment_mode as deployment_module
+    from limu.core.execution import deployment_mode as deployment_module
 
     real_uid = os.geteuid()
     monkeypatch.setattr(deployment_module.os, "geteuid", lambda: real_uid + 1000)
@@ -102,7 +102,7 @@ def test_m108_the_environment_cannot_redirect_a_production_trust_root(
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 
@@ -129,7 +129,7 @@ def test_m108_the_redirection_attempt_is_visible_in_the_audit(tmp_path, monkeypa
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 
@@ -158,7 +158,7 @@ def test_m108_the_redirection_is_refused_even_when_the_fake_is_stricter(
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 
@@ -191,7 +191,7 @@ def test_m108_the_redirection_is_refused_for_the_json_form_too(tmp_path, monkeyp
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 
@@ -231,7 +231,7 @@ def test_m108_the_default_trust_root_still_decides(tmp_path, monkeypatch):
 
     monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 
@@ -250,7 +250,7 @@ def test_m108_the_environment_may_still_raise_the_level(tmp_path, monkeypatch):
     """
     monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         tmp_path / "absent.json",
     )
 
@@ -276,7 +276,7 @@ def test_m108_the_environment_fallback_is_still_honoured_without_a_root(
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fallback))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         tmp_path / "absent.json",
     )
 
@@ -294,13 +294,13 @@ def test_m108_the_default_path_is_unchanged(tmp_path, monkeypatch):
     """The default trust root keeps its location and its permissions.
 
     M1-08 changes *who may choose* the path, not where it lives.
-    REV-010-F017 moves it to the host-owned ``/etc/memassure`` so that
+    REV-010-F017 moves it to the host-owned ``/etc/limu`` so that
     the service user can read it but never write it.
     """
-    assert DEFAULT_DEPLOYMENT_CONFIG == Path("/etc/memassure/deployment.json")
+    assert DEFAULT_DEPLOYMENT_CONFIG == Path("/etc/limu/deployment.json")
 
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         tmp_path / "absent.json",
     )
     resolved = resolve_deployment_mode(environ={})
@@ -315,7 +315,7 @@ def test_m108_an_unusable_trust_root_still_fails_loudly(tmp_path, monkeypatch):
 
     monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(tmp_path / "other.json"))
     monkeypatch.setattr(
-        "memassure.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
+        "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
     )
 

@@ -29,12 +29,12 @@ from typing import List
 
 import pytest
 
-import memassure.core.contracts.store as store_module
-from memassure.core.contracts.proof_replay import (
+import limu.core.contracts.store as store_module
+from limu.core.contracts.proof_replay import (
     ProofReplayCache,
     ReplayCacheError,
 )
-from memassure.core.contracts.store import (
+from limu.core.contracts.store import (
     DurabilityError,
     atomic_write_text,
     fsync_directory,

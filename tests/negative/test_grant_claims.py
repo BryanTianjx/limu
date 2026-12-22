@@ -26,24 +26,24 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.authorization import (
+from limu.core.authorization import (
     AuthorizationDenied,
     AuthorizationService,
 )
-from memassure.core.authorization.claims import (
+from limu.core.authorization.claims import (
     GRANT_TRANSITIONS,
     GrantState,
     IllegalGrantTransition,
     can_transition,
     make_idempotency_key,
 )
-from memassure.core.authorization.identity import (
+from limu.core.authorization.identity import (
     PrincipalRole,
     TrustLevel,
     VerificationContext,
     PrincipalIdentity,
 )
-from memassure.core.authorization.store import AuthorizationStore
+from limu.core.authorization.store import AuthorizationStore
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -121,8 +121,8 @@ def _issued_grant(service: AuthorizationService):
 _CLAIM_SCRIPT = textwrap.dedent(
     """
     import json, sys, time
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.authorization.store import AuthorizationStore
+    from limu.core.authorization import AuthorizationService
+    from limu.core.authorization.store import AuthorizationStore
 
     # Widen the window between reading the store and writing it back.
     _orig_load = AuthorizationStore._load

@@ -25,11 +25,11 @@ from pathlib import Path
 
 import pytest
 
-from memassure.core.application import UseCaseContext
-from memassure.core.authorization import AuthorizationService
-from memassure.core.execution import Executor
-from memassure.core.execution.implementations import OperationImplementationRegistry
-from memassure.core.domain.operation import ExecutionMode
+from limu.core.application import UseCaseContext
+from limu.core.authorization import AuthorizationService
+from limu.core.execution import Executor
+from limu.core.execution.implementations import OperationImplementationRegistry
+from limu.core.domain.operation import ExecutionMode
 
 
 def _sdk_module() -> Path:
@@ -50,11 +50,11 @@ def test_f011_the_sdk_builds_the_executor_from_injected_ports(tmp_path):
     """
     import asyncio
 
-    from memassure.core.authorization import AuthorizationStore
-    from memassure.core.evidence.store import EvidenceStore
-    from memassure.core.contracts.event_store import JsonlEventStore
+    from limu.core.authorization import AuthorizationStore
+    from limu.core.evidence.store import EvidenceStore
+    from limu.core.contracts.event_store import JsonlEventStore
 
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     events = JsonlEventStore(tmp_path / "events.jsonl")
     evidence = EvidenceStore(tmp_path / "evidence")
@@ -101,10 +101,10 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
     here would make the test's meaning depend on whether the machine
     running it happens to have a default trust root installed.
     """
-    from memassure.core.authorization import AuthorizationService
-    from memassure.core.contracts.event_store import JsonlEventStore
-    from memassure.core.evidence.store import EvidenceStore
-    from memassure.core.execution import Executor
+    from limu.core.authorization import AuthorizationService
+    from limu.core.contracts.event_store import JsonlEventStore
+    from limu.core.evidence.store import EvidenceStore
+    from limu.core.execution import Executor
 
     executor = Executor(
         authorization=AuthorizationService(),
