@@ -3,8 +3,8 @@
 # and PEP 420 namespace orders. Every command's real exit code is recorded.
 set -u
 
-source ci/gate.sh
 export EVIDENCE_DIR="${EVIDENCE_DIR:-ci-evidence/package}"
+source ci/gate.sh
 export DIST_DIR="${DIST_DIR:-dist}"
 mkdir -p "$DIST_DIR"
 

@@ -4,8 +4,8 @@
 set -u
 
 unset PYTHONPATH VIRTUAL_ENV
-source ci/gate.sh
 export EVIDENCE_DIR="${EVIDENCE_DIR:-ci-evidence/supply-chain}"
+source ci/gate.sh
 export DIST_DIR="${DIST_DIR:-dist}"
 mkdir -p "$DIST_DIR"
 
