@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from memassure.core.application import UseCaseContext, UseCaseResult
-from memassure.core.application.backup import create_backup, test_restore, verify_backup
-from memassure.core.contracts.version import require_contract_compatibility
+from limu.core.application import UseCaseContext, UseCaseResult
+from limu.core.application.backup import create_backup, test_restore, verify_backup
+from limu.core.contracts.version import require_contract_compatibility
 
 #: The contract version this distribution was built against (ADR-022).
 #:
@@ -30,21 +30,21 @@ from memassure.core.contracts.version import require_contract_compatibility
 #: :meth:`MemAssure.__init__` refuses that combination explicitly
 #: instead of letting it fail later in a confusing way.
 REQUIRED_CORE_CONTRACT_VERSION = "1.0"
-from memassure.core.application.deployment import plan_deployment
-from memassure.core.application.doctor import doctor
-from memassure.core.application.hosts import available_hosts, discover_host
-from memassure.core.application.integration import (
+from limu.core.application.deployment import plan_deployment
+from limu.core.application.doctor import doctor
+from limu.core.application.hosts import available_hosts, discover_host
+from limu.core.application.integration import (
     run_memory_e2e_test,
     validate_agent_connection,
 )
-from memassure.core.application.provider import (
+from limu.core.application.provider import (
     diagnose_provider,
     inspect_environment,
     inspect_memory_banks,
     inspect_provider,
 )
-from memassure.core.application.report import build_report, render_markdown
-from memassure.core.authorization import (
+from limu.core.application.report import build_report, render_markdown
+from limu.core.authorization import (
     AuthorizationService,
     AuthorizationStore,
     FileApprovalProvider,
@@ -54,9 +54,9 @@ from memassure.core.authorization import (
     resolve_client_principal,
     resolve_local_principal,
 )
-from memassure.core.evidence import EvidenceStore
-from memassure.core.execution import Executor, OperationImplementationRegistry
-from memassure.core.application.runtime import ApplicationRuntime
+from limu.core.evidence import EvidenceStore
+from limu.core.execution import Executor, OperationImplementationRegistry
+from limu.core.application.runtime import ApplicationRuntime
 
 
 class MemAssure:
@@ -134,7 +134,7 @@ class MemAssure:
         # The audit trail is on the default path for the SDK too
         # (MEMASSURE-AUD-002 F11): authorization lifecycle events use
         # the same event store as the executor (REV-007-F08).
-        from memassure.core.contracts.event_store import JsonlEventStore
+        from limu.core.contracts.event_store import JsonlEventStore
 
         self.events = JsonlEventStore()
         self.authorization = authorization or AuthorizationService(
@@ -155,8 +155,8 @@ class MemAssure:
         # is never weaker than the Executor's own level. A BASIC
         # pipeline in a production deployment would be refused by the
         # Executor (REV-008-F03).
-        from memassure.core.execution.deployment_mode import resolve_deployment_mode
-        from memassure.core.execution.guards import build_default_pipeline
+        from limu.core.execution.deployment_mode import resolve_deployment_mode
+        from limu.core.execution.guards import build_default_pipeline
 
         # REV-009-F002: the deployment mode comes from the deployment
         # trust root (a protected configuration file), not from the
@@ -174,26 +174,26 @@ class MemAssure:
 
         def default_provider_factory() -> Any:
             try:
-                from memassure.providers.hindsight.adapter import (
+                from limu.providers.hindsight.adapter import (
                     HindsightProvider,
                 )
             except ImportError as exc:  # pragma: no cover - provider optional
                 raise ImportError(
                     "the Hindsight provider is not installed; install "
-                    "memassure-provider-hindsight to use the SDK with a "
+                    "limu-provider-hindsight to use the SDK with a "
                     "live deployment"
                 ) from exc
             return HindsightProvider(mode=mode)
 
         def default_operations_factory() -> Any:
             try:
-                from memassure.providers.hindsight.operations import (
+                from limu.providers.hindsight.operations import (
                     HindsightOperations,
                 )
             except ImportError as exc:  # pragma: no cover - provider optional
                 raise ImportError(
                     "the Hindsight provider is not installed; install "
-                    "memassure-provider-hindsight to use the SDK with a "
+                    "limu-provider-hindsight to use the SDK with a "
                     "live deployment"
                 ) from exc
             return HindsightOperations(mode=mode)
@@ -202,7 +202,7 @@ class MemAssure:
         # SDK only asks the registry. Importing the provider's host
         # module is the composition step, and it is optional.
         try:
-            from memassure.providers.hindsight import hosts as _hosts  # noqa: F401
+            from limu.providers.hindsight import hosts as _hosts  # noqa: F401
         except Exception:  # noqa: BLE001 - the provider may not be installed
             pass
 
@@ -215,7 +215,7 @@ class MemAssure:
             deployment_mode=self._deployment_mode,
         )
 
-        from memassure.core.application.implementations import (
+        from limu.core.application.implementations import (
             application_implementations,
         )
 
@@ -347,7 +347,7 @@ class MemAssure:
         The requester is the verified local principal. A caller-supplied
         identity is deliberately not accepted (MEMASSURE-AUD-002 F01).
         """
-        from memassure.core.domain.operation import new_operation_id
+        from limu.core.domain.operation import new_operation_id
 
         request = self.authorization.request(
             operation_id=new_operation_id(),
@@ -408,7 +408,7 @@ class MemAssure:
 
         This never runs a check of its own (NEG-022).
         """
-        from memassure.core.domain.compatibility import VersionFingerprint
+        from limu.core.domain.compatibility import VersionFingerprint
 
         return build_report(
             evidence_store=self.evidence,
