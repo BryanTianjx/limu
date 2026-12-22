@@ -1,15 +1,15 @@
 
 [project]
-name = "memassure-workspace"
+name = "limu-workspace"
 version = "0.1.0"
-description = "MemAssure workspace root"
+description = "LIMU workspace root"
 requires-python = ">=3.12"
 dependencies = [
-    "memassure-core",
-    "memassure-cli",
-    "memassure-provider-hindsight",
-    "memassure",
-    "memassure-mcp",
+    "limu-core",
+    "limu-cli",
+    "limu-provider-hindsight",
+    "limu",
+    "limu-mcp",
 ]
 
 [tool.uv.workspace]
@@ -22,11 +22,11 @@ members = [
 ]
 
 [tool.uv.sources]
-memassure-core = { workspace = true }
-memassure-cli = { workspace = true }
-memassure-provider-hindsight = { workspace = true }
-memassure = { workspace = true }
-memassure-mcp = { workspace = true }
+limu-core = { workspace = true }
+limu-cli = { workspace = true }
+limu-provider-hindsight = { workspace = true }
+limu = { workspace = true }
+limu-mcp = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.5"]

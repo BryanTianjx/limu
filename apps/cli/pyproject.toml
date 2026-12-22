@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "memassure-cli"
+name = "limu-cli"
 version = "0.1.0"
-description = "MemAssure command line interface"
+description = "LIMU command line interface"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,13 +13,13 @@ dependencies = [
     # The core is bounded so a resolver refuses a core from another
     # release line instead of installing it and leaving the breakage
     # to runtime (ADR-017 / ADR-022).
-    "memassure-core>=0.1,<0.2",
+    "limu-core>=0.1,<0.2",
     "typer>=0.12",
     "click>=8.1",
 ]
 
 [project.scripts]
-memassure = "memassure.apps.cli:main"
+limu = "limu.apps.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

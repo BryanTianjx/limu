@@ -8,7 +8,7 @@
 
 ## 背景
 
-MemAssure 需要建立可长期演进的 Agent Memory 工程平台。该决策用于明确一个具体架构方向，并约束后续实现，避免不同模块采用互相冲突的方案。
+LIMU 需要建立可长期演进的 Agent Memory 工程平台。该决策用于明确一个具体架构方向，并约束后续实现，避免不同模块采用互相冲突的方案。
 
 ## 决策
 
@@ -44,4 +44,4 @@ MemAssure 需要建立可长期演进的 Agent Memory 工程平台。该决策�
 
 ## R1.1 审计修订提案（Proposed）
 
-产品类别调整为 **Agent Memory Engineering & Production Assurance Platform**；市场主张为 **Production Assurance for Agent Memory**。前者界定产品能力边界，后者表达商业价值，不构成将产品缩窄为监控工具。不得暗示 Hindsight 官方关系或官方认证。品牌 MemAssure/忆验仍待冲突核验。
+产品类别调整为 **Agent Memory Engineering & Production Assurance Platform**；市场主张为 **Production Assurance for Agent Memory**。前者界定产品能力边界，后者表达商业价值，不构成将产品缩窄为监控工具。不得暗示 Hindsight 官方关系或官方认证。品牌 LIMU/忆验仍待冲突核验。

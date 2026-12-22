@@ -1,11 +1,14 @@
-# PRD-001 — MemAssure 产品需求文档
+# Brand: LIMU (formerly LIMU) — 迁移中
+
+
+# PRD-001 — LIMU 产品需求文档
 
 | 属性 | 内容 |
 |---|---|
 | 文档编号 | PRD-001 |
 | 版本 | R1.0 |
 | 状态 | Proposed |
-| 产品 | MemAssure（工程项目名暂定） |
+| 产品 | LIMU（工程项目名暂定） |
 | 产品品牌 | 待定 |
 | 产品类别 | Agent Memory Engineering Platform |
 
@@ -21,7 +24,7 @@
 
 ### 1.3 产品定位
 
-MemAssure 是面向 Agent Memory 的专业工程平台，位于 Agent 应用与 Memory Infrastructure 之间，提供工程控制、集成验证和可靠性交付能力。
+LIMU (原 LIMU) 是面向 Agent Memory 的专业工程平台，位于 Agent 应用与 Memory Infrastructure 之间，提供工程控制、集成验证和可靠性交付能力。
 
 产品不实现新的 Agent Framework、Memory Database 或记忆检索算法，也不要求代理 Agent 的日常记忆读写流量。
 
@@ -296,7 +299,7 @@ MVP 通过条件：
 - MCP 本地运行安全边界。
 - Skill 分发和宿主兼容性测试策略。
 
-# PRD-001 R1.1 修订附录 — MemAssure 产品定义与接口契约
+# PRD-001 R1.1 修订附录 — LIMU 产品定义与接口契约
 
 > 本附录补充 R1.0，不删除历史决策。状态：Proposed。
 
@@ -304,7 +307,7 @@ MVP 通过条件：
 
 - 产品类别：**Agent Memory Engineering & Production Assurance Platform**。
 - 市场主张：**Production Assurance for Agent Memory.**
-- 产品品牌候选：MemAssure（中文名：忆验，待商标、域名和包名核验）。
+- 产品品牌候选：LIMU（中文名：忆验，待商标、域名和包名核验）。
 - 工程仓库：`memassure`。
 - 本产品不是 Hindsight 官方产品、官方部署工具替代品或官方认证项目。
 
@@ -411,8 +414,8 @@ Authorization Grant 至少绑定：
 
 ## H. Slogan 修订
 
-- 主标：**MemAssure — Production Assurance for Agent Memory.**
-- 中文：**MemAssure（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验证、可恢复。**
+- 主标：**LIMU — Production Assurance for Agent Memory.**
+- 中文：**LIMU（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验证、可恢复。**
 - 恢复支柱：**A backup is only proven by restore.**
 - 中文：**备份是否可靠，必须通过恢复演练验证。**
 

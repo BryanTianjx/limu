@@ -12,7 +12,7 @@
 ## Decision
 
 候选命名层次：
-- 产品品牌：MemAssure；中文名：忆验（均待核验）。
+- 产品品牌：LIMU；中文名：忆验（均待核验）。
 - 工程仓库：`memassure`（仓库根固定为该名称）。
 - CLI：`memassure`。
 - Core 分发物：`memassure-core`（首期为 Python 实现；Rust crate 名在 ADR-007 修订后另行确定）。

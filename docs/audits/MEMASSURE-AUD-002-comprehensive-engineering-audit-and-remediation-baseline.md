@@ -1,3 +1,6 @@
+# Brand: LIMU (formerly LIMU) — 迁移中
+
+
 # MEMASSURE-AUD-002 — 全面工程审计与整改基线
 
 - **文档编号**：MEMASSURE-AUD-002
@@ -14,7 +17,7 @@
 
 ## 1. 执行摘要
 
-本次审计针对 MemAssure 当前主分支进行代码、架构、接口、存储、安全边界、交付和文档的一致性审查。项目已经建立模块化单体、Ports & Adapters、共享 Application Use Cases、显式授权、Evidence-first 等设计方向，并包含 CLI、SDK、MCP、Hindsight Provider 和 Skills 等交付面。
+本次审计针对 LIMU 当前主分支进行代码、架构、接口、存储、安全边界、交付和文档的一致性审查。项目已经建立模块化单体、Ports & Adapters、共享 Application Use Cases、显式授权、Evidence-first 等设计方向，并包含 CLI、SDK、MCP、Hindsight Provider 和 Skills 等交付面。
 
 但静态审查发现，若干核心安全承诺尚未由实现可靠保证。最重要的问题不是功能缺失本身，而是**授权身份、一次性授权消费、E2E 隔离和敏感信息脱敏等安全属性存在可绕过或无法证明的路径**。因此，在 P0 问题关闭并通过负向验收之前，不应将当前实现用于生产环境，也不应宣称其已提供完整的 Memory Assurance 安全闭环。
 
@@ -324,7 +327,7 @@
 ### AUD-002-F11 — EventStore 未接入默认执行路径
 
 - **严重性**：P1
-- **定位**：EventStorePort、`Executor._record_event`、CLI `build_context()`、SDK `MemAssure.__init__()`
+- **定位**：EventStorePort、`Executor._record_event`、CLI `build_context()`、SDK `LIMU.__init__()`
 - **现象**：
   - 存在 EventStorePort Contract，但没有默认可用的持久化 EventStore 实现/组装。
   - CLI/SDK 创建 Executor 时未传入 events。
@@ -460,7 +463,7 @@
 - **整改要求**：
   1. 逐项分类个人数据、产品模板、旧项目资产和迁移资料。
   2. 个人运行数据迁移至独立私有配置仓库；产品仓库仅保留脱敏模板。
-  3. 删除、归档或隔离与 MemAssure 无关的旧项目资产；先保留迁移清单和来源追踪。
+  3. 删除、归档或隔离与 LIMU 无关的旧项目资产；先保留迁移清单和来源追踪。
   4. 更新 README、memory-bank 文档和部署脚本，移除不存在的命令/路径。
   5. 加强 .gitignore，并增加 Secret/PII 扫描。
 - **负向测试**：NEG-REPO-001：产品发布包不得包含个人运行配置、Bank 路由或旧项目私有资产；NEG-REPO-002：文档中的命令和脚本引用必须可解析/可执行。
@@ -615,7 +618,7 @@ Issue 状态建议：
 
 ## 9. 审计最终结论
 
-MemAssure 已具备可继续工程化的架构基础，但当前实现与其核心安全承诺之间仍存在实质差距。项目定位应继续坚持 Agent Memory Engineering / Assurance 的工程方向；产品价值不能只依赖 Hindsight 部署封装，而应通过可验证的授权、隔离、事件审计、Evidence 完整性、兼容性和恢复演练形成差异化。
+LIMU 已具备可继续工程化的架构基础，但当前实现与其核心安全承诺之间仍存在实质差距。项目定位应继续坚持 Agent Memory Engineering / Assurance 的工程方向；产品价值不能只依赖 Hindsight 部署封装，而应通过可验证的授权、隔离、事件审计、Evidence 完整性、兼容性和恢复演练形成差异化。
 
 **最终裁决：Conditional Reject。**
 

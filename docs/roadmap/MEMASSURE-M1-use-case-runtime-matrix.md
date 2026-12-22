@@ -220,7 +220,7 @@ class UseCaseSpec:
 
 ### M1-03 — 核心层缺与入口无关的组合根工厂（**P1，O2 前置**）
 
-**根因**：`apps/cli/composition.py::build_context` 与 `interfaces/sdk-python/.../sdk/__init__.py::MemAssure.__init__` **各自装配** Executor / AuthorizationService / EvidenceStore / EventStore。REV-009-R4 已验证二者等价，但等价性由**测试断言**保证，不是由**同一份代码**保证——两份装配代码可以各自漂移。
+**根因**：`apps/cli/composition.py::build_context` 与 `interfaces/sdk-python/.../sdk/__init__.py::LIMU.__init__` **各自装配** Executor / AuthorizationService / EvidenceStore / EventStore。REV-009-R4 已验证二者等价，但等价性由**测试断言**保证，不是由**同一份代码**保证——两份装配代码可以各自漂移。
 
 插件需要第三个入口。若插件自己写第三份，三个入口的漂移风险从 2 变 3。
 

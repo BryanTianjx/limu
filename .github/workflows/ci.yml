@@ -34,9 +34,9 @@ jobs:
       - name: Lint
         run: uv run ruff check .
       - name: CLI help
-        run: uv run memassure --help
+        run: uv run limu --help
       - name: CLI version
-        run: uv run memassure version --output json
+        run: uv run limu version --output json
       - name: Compose config
         run: |
           set -euo pipefail
@@ -94,10 +94,10 @@ jobs:
       - name: Smoke-import every public module and run a functional check
         run: |
           printf '%s\n' \
-            'import memassure.core.domain.check, memassure.apps.cli, memassure.providers.hindsight.adapter, memassure.sdk, memassure.mcp' \
-            'from memassure.core.authorization import AuthorizationService' \
-            'from memassure.core.execution import Executor, ExecutionMode' \
-            'from memassure.core.evidence import EvidenceStore' \
+            'import limu.core.domain.check, limu.apps.cli, limu.providers.hindsight.adapter, limu.sdk, limu.mcp' \
+            'from limu.core.authorization import AuthorizationService' \
+            'from limu.core.execution import Executor, ExecutionMode' \
+            'from limu.core.evidence import EvidenceStore' \
             'import tempfile, pathlib' \
             'svc = AuthorizationService()' \
             'ex = Executor(authorization=svc, evidence=EvidenceStore(pathlib.Path(tempfile.mkdtemp())))' \
@@ -142,11 +142,11 @@ jobs:
         run: |
           set -euo pipefail
           for spec in \
-            "memassure-core:memassure_core" \
-            "memassure-cli:memassure_cli" \
-            "memassure-provider-hindsight:memassure_provider_hindsight" \
-            "memassure:memassure" \
-            "memassure-mcp:memassure_mcp"; do
+            "limu-core:limu_core" \
+            "limu-cli:limu_cli" \
+            "limu-provider-hindsight:limu_provider_hindsight" \
+            "limu:limu" \
+            "limu-mcp:limu_mcp"; do
             dist="${spec%%:*}"
             wheel="${spec##*:}"
             venv="/tmp/pkg-${dist}"
@@ -166,33 +166,33 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' \
-            'from memassure.core.domain.check import CheckResult' \
+            'from limu.core.domain.check import CheckResult' \
             'assert CheckResult.PASS.value == "PASS", CheckResult.PASS' \
             'assert CheckResult.coerce("warn") is CheckResult.WARN' \
             > /tmp/smoke-core.py
-          /tmp/pkg-memassure-core/bin/python /tmp/smoke-core.py
+          /tmp/pkg-limu-core/bin/python /tmp/smoke-core.py
 
           printf '%s\n' \
             'import subprocess' \
-            'from memassure.apps.cli import main' \
+            'from limu.apps.cli import main' \
             'assert callable(main), main' \
             'proc = subprocess.run(' \
-            '    ["/tmp/pkg-memassure-cli/bin/memassure", "--help"],' \
+            '    ["/tmp/pkg-limu-cli/bin/limu", "--help"],' \
             '    capture_output=True, text=True,' \
             ')' \
             'assert proc.returncode == 0, proc.stderr' \
             'assert "Usage" in proc.stdout, proc.stdout[:400]' \
             > /tmp/smoke-cli.py
-          /tmp/pkg-memassure-cli/bin/python /tmp/smoke-cli.py
+          /tmp/pkg-limu-cli/bin/python /tmp/smoke-cli.py
 
           printf '%s\n' \
-            'from memassure.providers.hindsight.adapter import HindsightProvider' \
+            'from limu.providers.hindsight.adapter import HindsightProvider' \
             'assert callable(HindsightProvider), HindsightProvider' \
             > /tmp/smoke-provider.py
-          /tmp/pkg-memassure-provider-hindsight/bin/python /tmp/smoke-provider.py
+          /tmp/pkg-limu-provider-hindsight/bin/python /tmp/smoke-provider.py
 
           printf '%s\n' \
-            'from memassure.sdk import MemAssure' \
+            'from limu.sdk import MemAssure' \
             'client = MemAssure()' \
             'for name in (' \
             '    "inspect_provider",' \
@@ -203,11 +203,11 @@ jobs:
             '):' \
             '    assert hasattr(client, name), name' \
             > /tmp/smoke-sdk.py
-          /tmp/pkg-memassure/bin/python /tmp/smoke-sdk.py
+          /tmp/pkg-limu/bin/python /tmp/smoke-sdk.py
 
           printf '%s\n' \
-            'from memassure.mcp import MemAssureMCPServer' \
-            'from memassure.mcp.server import StdioServer' \
+            'from limu.mcp import MemAssureMCPServer' \
+            'from limu.mcp.server import StdioServer' \
             'server = MemAssureMCPServer()' \
             'tools = server.list_tools()' \
             'assert tools, "no tools registered"' \
@@ -219,7 +219,7 @@ jobs:
             ')' \
             'assert reply["result"]["tools"], reply' \
             > /tmp/smoke-mcp.py
-          /tmp/pkg-memassure-mcp/bin/python /tmp/smoke-mcp.py
+          /tmp/pkg-limu-mcp/bin/python /tmp/smoke-mcp.py
       # ── Part 2: the shared namespace, in both orders ─────────────────
       #
       # Each order gets its OWN target directory. Sharing one directory
@@ -244,10 +244,10 @@ jobs:
           mkdir -p "$target"
           case "${{ matrix.order }}" in
             core-cli-provider-sdk-mcp)
-              order="memassure_core memassure_cli memassure_provider_hindsight memassure memassure_mcp"
+              order="limu_core limu_cli limu_provider_hindsight limu limu_mcp"
               ;;
             mcp-sdk-provider-cli-core)
-              order="memassure_mcp memassure memassure_provider_hindsight memassure_cli memassure_core"
+              order="limu_mcp limu limu_provider_hindsight limu_cli limu_core"
               ;;
           esac
           for wheel in $order; do
@@ -257,13 +257,13 @@ jobs:
           printf '%s\n' \
             'import sys' \
             "sys.path.insert(0, \"${target}\")" \
-            'import memassure' \
-            'assert memassure.__file__ is None, memassure.__file__' \
-            'from memassure.core.domain.check import CheckResult' \
-            'from memassure.apps.cli import main' \
-            'from memassure.providers.hindsight.adapter import HindsightProvider' \
-            'from memassure.sdk import MemAssure' \
-            'from memassure.mcp import MemAssureMCPServer' \
+            'import limu' \
+            'assert limu.__file__ is None, limu.__file__' \
+            'from limu.core.domain.check import CheckResult' \
+            'from limu.apps.cli import main' \
+            'from limu.providers.hindsight.adapter import HindsightProvider' \
+            'from limu.sdk import MemAssure' \
+            'from limu.mcp import MemAssureMCPServer' \
             'print("PEP 420 namespace sharing OK")' \
             > "$base/ns_check.py"
           "$base/checker/bin/python" "$base/ns_check.py"
@@ -383,7 +383,7 @@ jobs:
       - name: Run tests with coverage
         # The whole tree is measured and reported; the gate below is on
         # the core package, where the security logic lives.
-        run: uv run --with pytest-cov pytest --cov=memassure --cov-report=term --cov-report=xml -q
+        run: uv run --with pytest-cov pytest --cov=limu --cov-report=term --cov-report=xml -q
       - name: Enforce the core coverage threshold
         # A coverage gate that is never enforced is decoration. The core
         # package currently sits at 79%; the threshold is 75%, which
@@ -392,7 +392,7 @@ jobs:
         run: |
           set -euo pipefail
           uv run --with pytest-cov coverage report \
-            --include="*/memassure/core/*" \
+            --include="*/limu/core/*" \
             --fail-under=75
       - name: Upload coverage
         uses: actions/upload-artifact@v4

@@ -172,8 +172,8 @@ not used) and a distribution-specific smoke check:
 | `memassure-core` | `CheckResult` imports and coerces |
 | `memassure-cli` | `memassure.apps.cli.main` imports; `memassure --help` runs |
 | `memassure-provider-hindsight` | `HindsightProvider` imports |
-| `memassure` (SDK) | `MemAssure` constructs; the public API is present |
-| `memassure-mcp` | `MemAssureMCPServer` registers tools; a `tools/list` round trip answers |
+| `memassure` (SDK) | `LIMU` constructs; the public API is present |
+| `memassure-mcp` | `LIMUMCPServer` registers tools; a `tools/list` round trip answers |
 
 The namespace-sharing check keeps both install orders, and each order
 now gets **its own** target directory — previously both matrix legs

@@ -213,10 +213,16 @@ def _http_category(status: int, body: str) -> ProviderErrorCategory:
     if status in _RATE_LIMIT_STATUSES:
         return ProviderErrorCategory.RATE_LIMIT
     if status == 404:
-        # A 404 from an OpenAI-compatible endpoint is overwhelmingly
+        # A 404 from an OpenAI-compatible endpoint overwhelmingly means
         # "unknown model" (the endpoint itself exists — it answered).
+        # However, 404 can also indicate:
+        # - API endpoint path error (wrong route)
+        # - Base URL misconfiguration
+        # - Provider missing the implemented API route
         # The body often names the model; the model-not-found category
-        # is the actionable one.
+        # is the actionable one when the response explicitly identifies
+        # a missing model. If the error is about the route or base URL,
+        # it should be classified as API_INCOMPATIBLE or UNKNOWN respectively.
         return ProviderErrorCategory.MODEL_NOT_FOUND
     if status in (400, 405, 406, 415, 422):
         # The provider understood the request well enough to reject its

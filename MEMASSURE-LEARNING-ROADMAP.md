@@ -1,19 +1,19 @@
-# MemAssure Learning Roadmap
+# LIMU Learning Roadmap
 
 - **Document**: MEMASSURE-LEARNING-ROADMAP
 - **Version**: R1.0
 - **Date**: 2026-12-15
-- **Scope**: Learning plan derived from the MemAssure architecture, implementation direction, and `MEMASSURE-AUD-002` engineering audit.
+- **Scope**: Learning plan derived from the LIMU architecture, implementation direction, and `MEMASSURE-AUD-002` engineering audit.
 - **Status**: Learning baseline; this document does not represent implementation or audit remediation evidence.
 
 ## 1. Purpose
 
-This roadmap turns the engineering knowledge exposed by MemAssure into a structured, project-driven learning programme. The objective is not to study technologies in isolation. Each topic should improve the ability to design, implement, test, review, and operate a reliable Agent Memory Engineering platform.
+This roadmap turns the engineering knowledge exposed by LIMU into a structured, project-driven learning programme. The objective is not to study technologies in isolation. Each topic should improve the ability to design, implement, test, review, and operate a reliable Agent Memory Engineering platform.
 
 The learning loop is:
 
 1. Understand a concept and the failure mode it addresses.
-2. Locate the corresponding MemAssure design, source code, ADR, or audit finding.
+2. Locate the corresponding LIMU design, source code, ADR, or audit finding.
 3. Implement a bounded exercise or prototype.
 4. Add positive and negative tests.
 5. Record evidence, trade-offs, and unresolved questions.
@@ -38,7 +38,7 @@ On completion, the learner should be able to:
 
 ## 3. Learning principles
 
-1. **Project-driven, not syllabus-driven**: every topic must map to a real MemAssure design decision, source path, test, or audit finding.
+1. **Project-driven, not syllabus-driven**: every topic must map to a real LIMU design decision, source path, test, or audit finding.
 2. **Security before convenience**: identity, authorization, isolation, and secret handling must fail closed.
 3. **Contracts before adapters**: stabilize domain semantics and ports before expanding provider-specific behavior.
 4. **Negative tests are first-class**: test how a system must refuse unsafe or invalid operations, not only its happy path.
@@ -76,7 +76,7 @@ Build the ability to understand the repository as a modular system, preserve dep
 - State machines and explicit transition tables.
 - Pytest fixtures, parametrization, monkeypatching, temporary directories, and architecture tests.
 
-### MemAssure application
+### LIMU application
 
 - Trace one operation from CLI/SDK entry point through Application Use Case, Domain model, Port, Adapter, and Provider.
 - Identify which dependencies belong in Domain, Application, Contracts, and Adapters.
@@ -123,7 +123,7 @@ Understand the trust boundaries that protect memory operations and ensure that u
 - Secret management and credential redaction.
 - Security testing: negative tests, adversarial inputs, bypass attempts, and side-effect assertions.
 
-### MemAssure application
+### LIMU application
 
 - Replace caller-asserted approver strings conceptually with a trusted Principal/Approval boundary.
 - Model a Grant as a state machine with explicit legal transitions.
@@ -134,7 +134,7 @@ Understand the trust boundaries that protect memory operations and ensure that u
 
 ### Practical exercises
 
-1. Create a threat model for a memory write operation, including Agent, operator, MemAssure process, provider, and storage actors.
+1. Create a threat model for a memory write operation, including Agent, operator, LIMU process, provider, and storage actors.
 2. Write a Grant transition table and tests for every illegal transition.
 3. Design negative tests for forged approver identity, self-approval, expired/revoked grants, wrong operation IDs, and concurrent use.
 4. Build a credential-redaction test corpus covering DSNs, bearer tokens, nested JSON, exception messages, and OFF mode.
@@ -173,7 +173,7 @@ Design operations that remain correct under concurrency, retries, partial failur
 - Checksums, hash chains, signatures, and the distinct guarantees each provides.
 - Fault injection and recovery testing.
 
-### MemAssure application
+### LIMU application
 
 - Analyze the interval between Grant validation and consumption as a concurrency race.
 - Design an atomic claim that occurs before the provider side effect.
@@ -222,10 +222,10 @@ Understand memory as a governed data lifecycle and evaluate memory behavior inde
 - Provider abstraction and capability negotiation.
 - Hindsight and Mem0 OSS architecture concepts; compare responsibilities and integration boundaries rather than assuming feature equivalence.
 
-### MemAssure application
+### LIMU application
 
 - Define the lifecycle of a memory operation from ingestion through retrieval and deletion.
-- Identify which lifecycle guarantees belong to MemAssure and which are delegated to a provider.
+- Identify which lifecycle guarantees belong to LIMU and which are delegated to a provider.
 - Define a provider-neutral contract for the capabilities the application actually needs.
 - Treat provider capability declarations as claims that require contract tests and runtime evidence.
 - Build evaluation datasets that test retrieval quality and lifecycle behavior separately from security controls.
@@ -271,7 +271,7 @@ Expose consistent application capabilities through multiple interfaces without d
 - Versioning, semantic compatibility, optional dependencies, and distribution boundaries.
 - Documentation as an executable interface contract.
 
-### MemAssure application
+### LIMU application
 
 - Ensure CLI, SDK, and MCP call the same Application Use Cases.
 - Validate MCP input types and constraints before application execution.
@@ -321,7 +321,7 @@ Turn engineering controls into repeatable verification, operational confidence, 
 - Product capability maturity and release governance.
 - Product positioning for Agent Memory Engineering / Memory Assurance.
 
-### MemAssure application
+### LIMU application
 
 - Map each security invariant and audit requirement to an automated gate.
 - Require P0 negative tests as release-blocking checks.
@@ -416,4 +416,4 @@ Paths are learning entry points, not assertions that every desired capability is
 
 | Version | Date | Changes |
 |---|---|---|
-| R1.0 | 2026-12-15 | Initial project-driven learning roadmap derived from MemAssure engineering topics and AUD-002 findings. |
+| R1.0 | 2026-12-15 | Initial project-driven learning roadmap derived from LIMU engineering topics and AUD-002 findings. |

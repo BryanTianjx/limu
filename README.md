@@ -1,17 +1,19 @@
-# MemAssure
+# Brand: LIMU (formerly LIMU) — 迁移进行中
+
+# LIMU
 
 **Production Assurance for Agent Memory.**
 
-MemAssure is an engineering platform for agent memory infrastructure: it
+LIMU is an engineering platform for agent memory infrastructure: it
 deploys, inspects, diagnoses, validates, backs up and delivers against a
 memory provider, and it produces evidence for every claim it makes.
 
-> MemAssure is **not** an official Hindsight product and does not claim
+> LIMU is **not** an official Hindsight product and does not claim
 > endorsement by the upstream project. It is not a general agent
 > framework and not a memory database. The memory algorithms belong to
-> the provider; MemAssure owns the engineering around them.
+> the provider; LIMU owns the engineering around them.
 
-MemAssure（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验证、可恢复。
+LIMU（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验证、可恢复。
 
 ---
 

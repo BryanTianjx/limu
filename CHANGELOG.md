@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Architecture.** The codebase is rebuilt on the MemAssure design
+- **Architecture.** The codebase is rebuilt on the LIMU design
   baseline (PRD-001, SAD-001, ADR-001..023): a modular monolith with
   ports and adapters. The layers are `domain`, `contracts`,
   `application`, `execution`, `authorization`, `policy` and `evidence`,
