@@ -88,7 +88,7 @@ def test_neg_001_plan_and_apply_are_mutually_exclusive() -> None:
         [
             sys.executable,
             "-m",
-            "memassure.apps.cli",
+            "limu.apps.cli",
             "provider",
             "deploy",
             "--plan",
@@ -494,7 +494,7 @@ def test_neg_014_a_write_without_an_isolated_target_is_refused() -> None:
 
     # The fake provider proves nothing, so the write is refused --
     # whatever the bank is called.
-    for bank_id in ("personal-bryan", "memassure-e2e-test", "test-sandbox"):
+    for bank_id in ("personal-bryan", "limu-e2e-test", "test-sandbox"):
         result = run_memory_e2e_test(context, bank_id=bank_id)
         assert result.refused is True, f"the write to {bank_id!r} was not refused"
         assert any(c["result"] == "FAIL" for c in result.checks)
@@ -617,7 +617,7 @@ def test_neg_021_the_use_case_result_is_entry_point_independent() -> None:
 def test_neg_044_json_stdout_carries_no_progress_text() -> None:
     """NEG-044: stdout must be pure machine output."""
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "doctor", "--output", "json"],
+        [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "json"],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
@@ -649,7 +649,7 @@ def test_neg_045_strict_redaction_hides_credentials_at_every_level() -> None:
 def test_neg_046_an_unknown_output_format_is_a_usage_error() -> None:
     """NEG-046: an unknown format must not fall back to text."""
     result = subprocess.run(
-        [sys.executable, "-m", "memassure.apps.cli", "doctor", "--output", "yaml"],
+        [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "yaml"],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,

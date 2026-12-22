@@ -14,7 +14,7 @@ That happened because the operation type was a bare string literal at
 two places that had to agree -- the call site and the registry -- and
 nothing checked that they did. ``workflow.audit``, ``workflow.launch``
 and ``workflow.reliability`` were never added to the registry, so
-``memassure workflow audit`` has exited 3 since REV-007, and the two
+``limu workflow audit`` has exited 3 since REV-007, and the two
 skills whose first step is one of those commands could not run.
 
 The fix has two halves, and the tests below cover both:
@@ -181,11 +181,11 @@ class _OperationsStub:
         from types import SimpleNamespace
 
         return SimpleNamespace(
-            project_name="memassure-stub",
+            project_name="limu-stub",
             compose_file="docker-compose.stub.yml",
             services=[],
             ports={},
-            image="memassure-stub:latest",
+            image="limu-stub:latest",
             mode=mode,
             error=None,
         )
@@ -254,7 +254,7 @@ def test_m101_the_workflow_operation_types_are_named_constants():
     """The call site and the registry must share one name.
 
     This is the structural half of the fix. The names live in
-    ``memassure.core.contracts.operation_types`` because that is the
+    ``limu.core.contracts.operation_types`` because that is the
     one layer both the application layer (which calls ``executor.run``)
     and the execution layer (which holds the registry) may depend on.
     """
@@ -282,7 +282,7 @@ def test_m101_no_call_site_invents_an_operation_type():
 
     import limu.core.contracts.operation_types as operation_types
 
-    application = REPO_ROOT / "core/src/memassure/core/application"
+    application = REPO_ROOT / "core/src/limu/core/application"
     literals = []
     names = set()
 
@@ -326,7 +326,7 @@ def test_m101_no_call_site_invents_an_operation_type():
         assert hasattr(operation_types, name), (
             f"the application layer names the operation type {name!r}, which "
             "is not a constant in "
-            "memassure.core.contracts.operation_types"
+            "limu.core.contracts.operation_types"
         )
         value = getattr(operation_types, name)
         assert value in KNOWN_OPERATION_TYPES, (
@@ -390,7 +390,7 @@ def test_m101_readonly_operations_are_declared_in_the_registry():
             ):
                 constants[target.id] = node.value.value
 
-    application = REPO_ROOT / "core/src/memassure/core/application"
+    application = REPO_ROOT / "core/src/limu/core/application"
     offenders: list[str] = []
     scanned = 0
     for path in sorted(application.glob("*.py")):
@@ -463,7 +463,7 @@ def test_m101_readonly_operations_are_declared_in_the_registry():
     # pass an undeclared id and the guard stays green while the
     # command is refused. Close that by checking the workflow entry
     # points pass a declared id to their aggregator.
-    workflow_module = REPO_ROOT / "core/src/memassure/core/application/workflow.py"
+    workflow_module = REPO_ROOT / "core/src/limu/core/application/workflow.py"
     workflow_tree = ast.parse(workflow_module.read_text(encoding="utf-8"))
     entry_points = {"audit_workflow", "launch_workflow", "reliability_workflow"}
     unresolved: list[str] = []
