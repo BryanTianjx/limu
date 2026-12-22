@@ -1,4 +1,4 @@
-# Ruff configuration for MemAssure.
+# Ruff configuration for LIMU.
 #
 # The rule set is pinned deliberately. Ruff's default rule set grows
 # between releases, so a bare `ruff check` produces a different number of
