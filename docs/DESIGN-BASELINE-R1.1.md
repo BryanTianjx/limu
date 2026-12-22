@@ -1,7 +1,7 @@
 # LIMU / LIMU — Design Baseline R1.1
 
 - **产品品牌（候选）**：LIMU（中文名：忆验，待商标/域名/包名核验）
-- **工程仓库名**：`memassure`
+- **工程仓库名**：`limu`
 - **文档版本**：R1.1
 - **文档状态**：Proposed / Awaiting Architecture Review
 - **前序基线**：R1.0（保留在本次修订的历史上下文中）
@@ -10,7 +10,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| `docs/audits/MEMASSURE-AUD-001-product-and-interface-architecture-audit.md` | 正式产品定义与接口架构审计报告 |
+| `docs/audits/LIMU-AUD-001-product-and-interface-architecture-audit.md` | 正式产品定义与接口架构审计报告 |
 | `docs/product/PRD-001-product-requirements.md` | PRD-001 原文及 R1.1 修订附录 |
 | `docs/architecture/SAD-001-system-architecture.md` | SAD-001 原文及 R1.1 修订附录 |
 | `docs/adr/ADR-001` 至 `ADR-017` | 原 ADR 保留，并追加本次审计相关修订提案 |
@@ -35,7 +35,7 @@
 
 ## 建议评审顺序
 
-1. 审查 `MEMASSURE-AUD-001` 的 P0/P1 发现与整改任务。
+1. 审查 `LIMU-AUD-001` 的 P0/P1 发现与整改任务。
 2. 评审 PRD-001、SAD-001 的 R1.1 修订附录。
 3. 逐项裁决 ADR-001、004、005、006、011、012、014、015、016、017。
 4. 新增 ADR-018 至 ADR-022，逐项评审并通过负向测试。

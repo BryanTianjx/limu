@@ -13,7 +13,7 @@ REV-007-F03：`verify_isolation_proof` 只做语义校验（provider/resource/�
 1. `IsolationProof` 增加 `proof_mac`、`proof_issuer`、`proof_jti`（frozen dataclass；issuer 用 `dataclasses.replace` 生成新对象）。
 2. canonical 绑定覆盖：provider_id、resource_id、resource_kind、boundary、state、production、issued_at、expires_at、detail 以及 metadata 的 SHA-256；HMAC-SHA256 输出 hex。
 3. `IsolationProofIssuer`：持有密钥，`issue(proof)` 返回签名副本（含 jti 与 issuer 名）。
-4. `load_isolation_proof_key()`：`MEMASSURE_ISOLATION_PROOF_KEY_FILE` 优先（文件内 base64/hex 文本），否则 `MEMASSURE_ISOLATION_PROOF_KEY`；文件权限若 group/world 可访问即拒绝（ValueError）；密钥非 32 字节拒绝。未配置返回 None。
+4. `load_isolation_proof_key()`：`LIMU_ISOLATION_PROOF_KEY_FILE` 优先（文件内 base64/hex 文本），否则 `LIMU_ISOLATION_PROOF_KEY`；文件权限若 group/world 可访问即拒绝（ValueError）；密钥非 32 字节拒绝。未配置返回 None。
 5. `verify_isolation_proof(..., proof_key=...)`：配置了密钥时先验 MAC；未签/篡改/错密钥/jti 缺失 → `NOT_VERIFIABLE` 拒绝；未配置密钥时保留旧的语义校验（开发模式，文档要求生产必须配置）。
 7. `decide_isolation(..., proof_key=...)` 同样先验 MAC；`integration.py` 的 E2E 门把加载到的密钥传给它，故 E2E 决策与守卫同一规则（未签/篡改/错密钥拒绝）。密钥不可加载时预决策降为语义规则，但执行守卫仍 fail closed（DENY），不会写入。
 6. `guards.isolation_guard`：加载密钥（ValueError 即 DENY，fail closed）并传入 proof_key。

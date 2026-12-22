@@ -308,7 +308,7 @@ MVP 通过条件：
 - 产品类别：**Agent Memory Engineering & Production Assurance Platform**。
 - 市场主张：**Production Assurance for Agent Memory.**
 - 产品品牌候选：LIMU（中文名：忆验，待商标、域名和包名核验）。
-- 工程仓库：`memassure`。
+- 工程仓库：`limu`。
 - 本产品不是 Hindsight 官方产品、官方部署工具替代品或官方认证项目。
 
 ## B. 首期接口和命名
@@ -317,17 +317,17 @@ MVP 通过条件：
 
 | 载体 | 标识 | 约束 |
 |---|---|---|
-| 仓库根 | `memassure/` | 固定，不使用其他名称 |
-| CLI | `memassure` | console script，入口 `memassure.apps.cli:main` |
-| Core | `memassure-core` | Domain / Contracts / Application / Execution / Authorization / Policy / Evidence |
-| Provider Adapter | `memassure-provider-hindsight` | Hindsight Provider Adapter |
-| Python SDK | `memassure` | 稳定 Application API |
-| MCP | `memassure-mcp` | 暴露高内聚 Use Case |
-| Skills | `memassure-skills` | 遵循宿主原生 SKILL.md 格式 |
-| Host Plugin | `memassure-plugin-<host>` | 遵循宿主原生 Manifest |
+| 仓库根 | `limu/` | 固定，不使用其他名称 |
+| CLI | `limu` | console script，入口 `limu.apps.cli:main` |
+| Core | `limu-core` | Domain / Contracts / Application / Execution / Authorization / Policy / Evidence |
+| Provider Adapter | `limu-provider-hindsight` | Hindsight Provider Adapter |
+| Python SDK | `limu` | 稳定 Application API |
+| MCP | `limu-mcp` | 暴露高内聚 Use Case |
+| Skills | `limu-skills` | 遵循宿主原生 SKILL.md 格式 |
+| Host Plugin | `limu-plugin-<host>` | 遵循宿主原生 Manifest |
 
-**R1.1 修订（2026-12-14）**：仓库根定名为 `memassure/`；Rust Core 候选名 `memassure-core`
-改为 Python 实现的首期 Core 分发物名 `memassure-core`（ADR-007 的 Rust 边界仍为 Proposed）。
+**R1.1 修订（2026-12-14）**：仓库根定名为 `limu/`；Rust Core 候选名 `limu-core`
+改为 Python 实现的首期 Core 分发物名 `limu-core`（ADR-007 的 Rust 边界仍为 Proposed）。
 包名发布前仍须核验注册占用和宿主分发规范。
 
 ## C. CLI 产品需求
@@ -343,25 +343,25 @@ MVP 通过条件：
 ### C.1 核心命令
 
 ```text
-memassure version
-memassure doctor
-memassure env audit
-memassure provider inspect
-memassure provider diagnose
-memassure provider deploy
-memassure agent check
-memassure agent validate
-memassure backup verify
-memassure restore test
-memassure workflow audit
-memassure workflow launch
-memassure workflow reliability
-memassure operation inspect
-memassure operation list
-memassure auth request
-memassure auth approve
-memassure auth inspect
-memassure report generate
+limu version
+limu doctor
+limu env audit
+limu provider inspect
+limu provider diagnose
+limu provider deploy
+limu agent check
+limu agent validate
+limu backup verify
+limu restore test
+limu workflow audit
+limu workflow launch
+limu workflow reliability
+limu operation inspect
+limu operation list
+limu auth request
+limu auth approve
+limu auth inspect
+limu report generate
 ```
 
 Workflow 组合 Use Case，不复制业务逻辑。Report 只消费已有 Operation/Evidence，不隐式触发检查。
@@ -421,4 +421,4 @@ Authorization Grant 至少绑定：
 
 ## I. R1.1 验收要求
 
-PRD 的 R1.1 验收至少覆盖 MEMASSURE-AUD-001 的 R11-T01 至 R11-T14。P0 任务未完成前，不得将产品安全和核心接口设计标记为 Accepted。
+PRD 的 R1.1 验收至少覆盖 LIMU-AUD-001 的 R11-T01 至 R11-T14。P0 任务未完成前，不得将产品安全和核心接口设计标记为 Accepted。

@@ -2,7 +2,7 @@
 
 > 文档编号：HD-DELIVERY-004
 > 状态：Implemented
-> 实现位置：`providers/hindsight/src/memassure/providers/hindsight/adapter.py`
+> 实现位置：`providers/hindsight/src/limu/providers/hindsight/adapter.py`
 > 契约测试：`tests/test_provider_contract_matrix.py`
 
 ## 1. 为什么有能力矩阵
@@ -40,7 +40,7 @@ SAD-001 §13 要求：Provider 声明的每一个能力，都必须由一个**�
 - **`banks`** — 部署有第一等的 Bank 容器。适配器把 Provider 返回的 bank 对象
   映射成核心的 `MemoryBank` 词汇；Provider 不可达时返回空列表而不是编造。
 
-- **`isolated_namespaces`** — Bank 就是隔离单元。`memassure-e2e-test` 是清单里
+- **`isolated_namespaces`** — Bank 就是隔离单元。`limu-e2e-test` 是清单里
   唯一声明为可销毁的 bank（`isolation_disposable: true`，且带原因），并且不在
   路由表里。适配器只为这样的 bank 出具 `PROVEN` 证明，其余一律
   `NOT_VERIFIABLE`——证明不了就是拒绝写入，不是放行。

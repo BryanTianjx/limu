@@ -1,14 +1,14 @@
 # Brand: LIMU (formerly LIMU) — 迁移中
 
 
-# MEMASSURE-AUD-002 — 全面工程审计与整改基线
+# LIMU-AUD-002 — 全面工程审计与整改基线
 
-- **文档编号**：MEMASSURE-AUD-002
+- **文档编号**：LIMU-AUD-002
 - **版本**：R1.0
 - **审计日期**：2026-12-15
-- **审计对象**：`BryanTianjx/memassure`
+- **审计对象**：`BryanTianjx/limu`
 - **审计基线**：`main` @ `128f39e79484555dcbfa4249e2f957a89a377edb`
-- **审计分支**：`audit/memassure-aud-002-r1.0`
+- **审计分支**：`audit/limu-aud-002-r1.0`
 - **审计类型**：静态工程审计（Architecture / Security / Interface / Delivery）
 - **总体裁决**：**Conditional Reject — 不满足 Production Release 条件**
 - **整改状态**：待实施；本文件是整改基线，不是整改完成证明。
@@ -108,7 +108,7 @@
 ### AUD-002-F01 — 审批身份由调用方声明，缺少可信身份绑定
 
 - **严重性**：P0
-- **定位**：`core/src/memassure/core/authorization/__init__.py`
+- **定位**：`core/src/limu/core/authorization/__init__.py`
 - **现象**：
   - `approve(..., approved_by: str, approval_source: str = "local-cli")` 接受调用方提供的审批身份字符串。
   - `DEFAULT_TRUSTED_APPROVERS` 使用静态字符串集合（例如 `local-admin`、`operator`）。
@@ -132,7 +132,7 @@
 ### AUD-002-F02 — Grant 验证与消费分离，存在并发重放窗口
 
 - **严重性**：P0
-- **定位**：`core/src/memassure/core/authorization/__init__.py`；Execution 主执行路径
+- **定位**：`core/src/limu/core/authorization/__init__.py`；Execution 主执行路径
 - **现象**：
   - `AuthorizationService.validate()` 与 `consume()` 分开调用。
   - 当前执行顺序为验证 Grant → 执行副作用 → 写 Evidence → consume Grant。
@@ -155,7 +155,7 @@
 ### AUD-002-F03 — E2E 隔离依赖 Bank 名称启发式，无法证明资源隔离
 
 - **严重性**：P0
-- **定位**：`core/src/memassure/core/application/integration.py`；`providers/hindsight/e2e.py`
+- **定位**：`core/src/limu/core/application/integration.py`；`providers/hindsight/e2e.py`
 - **现象**：
   - `_TEST_MARKERS` 通过 `test/probe/e2e/sandbox/tmp/scratch` 等名称片段判断目标是否隔离。
   - `is_isolated_target(bank_id)` 只依据名称，不证明实际资源身份、权限边界或命名空间隔离。
@@ -183,7 +183,7 @@
 ### AUD-002-F04 — Redaction OFF 可泄漏连接字符串凭据
 
 - **严重性**：P0
-- **定位**：`core/src/memassure/core/evidence/redaction.py`
+- **定位**：`core/src/limu/core/evidence/redaction.py`
 - **现象**：
   - `redact_text()` 仅在 redaction level 不是 OFF 时执行连接字符串正则脱敏。
   - `postgresql://user:password@host/db` 等 DSN 中的凭据可能在 OFF 模式保留。
@@ -207,7 +207,7 @@
 ### AUD-002-F05 — Execution 安全策略未形成强制执行闭环
 
 - **严重性**：P0
-- **定位**：`core/src/memassure/core/execution/__init__.py`；`core/src/memassure/core/application/integration.py`
+- **定位**：`core/src/limu/core/execution/__init__.py`；`core/src/limu/core/application/integration.py`
 - **现象**：
   - Execution 直接依赖具体 AuthorizationService、EvidenceStore、ExecutionPolicy。
   - 主执行流程未能证明所有副作用前都强制执行目标隔离、生产目标保护和可信审批。
@@ -229,7 +229,7 @@
 ### AUD-002-F06 — Grant 状态机校验不完整
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/authorization/__init__.py`
+- **定位**：`core/src/limu/core/authorization/__init__.py`
 - **现象**：显式 grant_id 解析路径在检查撤销、过期和次数耗尽后，没有统一要求 Grant 必须处于 `ISSUED` 状态。
 - **风险**：REQUESTED、APPROVED、REJECTED、CONSUMED 等非可用状态可能进入不完整校验路径。
 - **整改要求**：
@@ -243,7 +243,7 @@
 ### AUD-002-F07 — Operation ID 默认未严格绑定 Grant
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/authorization/__init__.py`
+- **定位**：`core/src/limu/core/authorization/__init__.py`
 - **现象**：当 Grant 的 operation_id 不匹配时，仅在 metadata 中 `bind_operation_id == "strict"` 才拒绝；默认签发路径未强制 strict。
 - **风险**：授权语义与 ADR-019 及 README 中“Grant 绑定 Operation”的承诺不一致。
 - **整改要求**：
@@ -257,7 +257,7 @@
 ### AUD-002-F08 — E2E Plan Marker 不稳定，授权计划不可复现
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/application/integration.py`；`providers/hindsight/e2e.py`
+- **定位**：`core/src/limu/core/application/integration.py`；`providers/hindsight/e2e.py`
 - **现象**：
   - Application 层每次执行内部生成随机 Marker 并将其加入 Plan Digest。
   - Provider E2E 实现又独立生成 Probe Marker，Application Marker 没有传递给 Provider。
@@ -275,11 +275,11 @@
 ### AUD-002-F09 — 依赖规则与 ADR-023 声明不一致
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/execution/__init__.py`；`tests/architecture/test_layer_dependencies.py`
+- **定位**：`core/src/limu/core/execution/__init__.py`；`tests/architecture/test_layer_dependencies.py`
 - **现象**：
   - Execution 直接导入具体 AuthorizationService、EvidenceStore、ExecutionPolicy。
   - ADR-023 要求 Execution/Authorization/Policy/Evidence 只依赖 Domain + Contracts。
-  - 架构测试对 Provider 导入规则采用过宽豁免：遇到 `memassure.core.*` 导入时跳过，不能证明只依赖 Contracts。
+  - 架构测试对 Provider 导入规则采用过宽豁免：遇到 `limu.core.*` 导入时跳过，不能证明只依赖 Contracts。
   - CLI 直接导入 AuthorizationService 的路径被豁免，绕过 Application Use Case 的架构约束。
 - **风险**：架构约束只是测试表象，模块耦合继续扩大，业务入口可能绕过共享 Use Case。
 - **整改要求**：
@@ -307,7 +307,7 @@
 ### AUD-002-F10 — MCP 输入边界未执行完整 Schema 校验
 
 - **严重性**：P1
-- **定位**：`interfaces/mcp-server/src/memassure/mcp/__init__.py`
+- **定位**：`interfaces/mcp-server/src/limu/mcp/__init__.py`
 - **现象**：
   - `call_tool()` 主要检查 required 字段，未完整执行 JSON Schema 类型、枚举和 additionalProperties 校验。
   - `bool(args.get("write_probe", True))` 会将字符串 `"false"` 转换为 True。
@@ -347,7 +347,7 @@
 ### AUD-002-F12 — Evidence Hash 不是 Hash Chain，完整性承诺需收敛
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/evidence/store.py`
+- **定位**：`core/src/limu/core/evidence/store.py`
 - **现象**：
   - 当前 `record_hash` 是单条记录 SHA-256。
   - 未发现前序记录 Hash 链接、HMAC/签名或外部不可变锚定。
@@ -419,7 +419,7 @@
 ### AUD-002-F16 — E2E 阶段失败统一降级 WARN，严重性映射不足
 
 - **严重性**：P1
-- **定位**：`core/src/memassure/core/application/integration.py`
+- **定位**：`core/src/limu/core/application/integration.py`
 - **现象**：部分关键 API health / write probe 阶段失败统一转换为 WARN，未按失败性质和安全影响区分 FAIL。
 - **风险**：关键验证失败但整体结果仍可能被误读为可接受。
 - **整改要求**：定义阶段级 Severity Mapping；身份、隔离、写入验证、清理等关键步骤失败应为 FAIL 或 REFUSED；非关键诊断缺失可为 WARN/NOT_CHECKED。
@@ -509,18 +509,18 @@
 
 | Task ID | Priority | GitHub Issue | 覆盖发现 | 主要交付 |
 |---|---|---|---|---|
-| AUD-002-001 | P0 | [AUD-002-001](https://github.com/BryanTianjx/memassure/issues/1) — Authorization Trust Boundary & Principal Identity | F01 | 可信身份、审批提供者、SoD、负向测试 |
-| AUD-002-002 | P0 | [AUD-002-002](https://github.com/BryanTianjx/memassure/issues/2) — Grant Lifecycle, Atomic Claim & Replay Protection | F02/F06/F07 | 原子 Claim、状态机、幂等、防并发重放 |
-| AUD-002-003 | P0 | [AUD-002-003](https://github.com/BryanTianjx/memassure/issues/3) — E2E Isolation Proof & Production Target Guard | F03 | IsolationProof、生产目标排除、清理证据 |
-| AUD-002-004 | P0 | [AUD-002-004](https://github.com/BryanTianjx/memassure/issues/4) — Credential Redaction Must Be Enforced at Every Level | F04 | 强制凭据脱敏、全入口输出测试 |
-| AUD-002-005 | P0 | [AUD-002-005](https://github.com/BryanTianjx/memassure/issues/5) — Unified Execution Guard Pipeline | F05/F16 | 唯一副作用入口、Guard 顺序、失败关闭 |
-| AUD-002-006 | P1 | [AUD-002-006](https://github.com/BryanTianjx/memassure/issues/6) — Evidence Integrity & Persistent Event Store | F11/F12/F13 | EventStore、Hash 语义、状态机、文件安全 |
-| AUD-002-007 | P1 | [AUD-002-007](https://github.com/BryanTianjx/memassure/issues/7) — Enforce Ports-and-Adapters Dependency Rules | F09 | Port 重构、严格架构测试、依赖矩阵 |
-| AUD-002-008 | P1 | [AUD-002-008](https://github.com/BryanTianjx/memassure/issues/8) — CLI / SDK / MCP Contract and Input Validation | F08/F10 | 可复现 Plan、严格 MCP Schema、契约一致性 |
-| AUD-002-009 | P1 | [AUD-002-009](https://github.com/BryanTianjx/memassure/issues/9) — Hindsight Provider Error, Command and Capability Audit | F14 | 结构化错误、安全命令、Provider 边界 |
-| AUD-002-010 | P1 | [AUD-002-010](https://github.com/BryanTianjx/memassure/issues/10) — Independent Distribution Packaging & Install Matrix | F15 | 五包构建安装矩阵、PEP 420 验证 |
-| AUD-002-011 | P1 | [AUD-002-011](https://github.com/BryanTianjx/memassure/issues/11) — Remove Personal Runtime Data and Legacy Repository Artifacts | F18 | 个人数据隔离、旧资产清理、文档脚本修复 |
-| AUD-002-012 | P1 | [AUD-002-012](https://github.com/BryanTianjx/memassure/issues/12) — CI/CD Release Gates and Product Capability Accuracy | F17/F19/F20 | CI 根因、Release Gates、版本指纹、能力状态 |
+| AUD-002-001 | P0 | [AUD-002-001](https://github.com/BryanTianjx/limu/issues/1) — Authorization Trust Boundary & Principal Identity | F01 | 可信身份、审批提供者、SoD、负向测试 |
+| AUD-002-002 | P0 | [AUD-002-002](https://github.com/BryanTianjx/limu/issues/2) — Grant Lifecycle, Atomic Claim & Replay Protection | F02/F06/F07 | 原子 Claim、状态机、幂等、防并发重放 |
+| AUD-002-003 | P0 | [AUD-002-003](https://github.com/BryanTianjx/limu/issues/3) — E2E Isolation Proof & Production Target Guard | F03 | IsolationProof、生产目标排除、清理证据 |
+| AUD-002-004 | P0 | [AUD-002-004](https://github.com/BryanTianjx/limu/issues/4) — Credential Redaction Must Be Enforced at Every Level | F04 | 强制凭据脱敏、全入口输出测试 |
+| AUD-002-005 | P0 | [AUD-002-005](https://github.com/BryanTianjx/limu/issues/5) — Unified Execution Guard Pipeline | F05/F16 | 唯一副作用入口、Guard 顺序、失败关闭 |
+| AUD-002-006 | P1 | [AUD-002-006](https://github.com/BryanTianjx/limu/issues/6) — Evidence Integrity & Persistent Event Store | F11/F12/F13 | EventStore、Hash 语义、状态机、文件安全 |
+| AUD-002-007 | P1 | [AUD-002-007](https://github.com/BryanTianjx/limu/issues/7) — Enforce Ports-and-Adapters Dependency Rules | F09 | Port 重构、严格架构测试、依赖矩阵 |
+| AUD-002-008 | P1 | [AUD-002-008](https://github.com/BryanTianjx/limu/issues/8) — CLI / SDK / MCP Contract and Input Validation | F08/F10 | 可复现 Plan、严格 MCP Schema、契约一致性 |
+| AUD-002-009 | P1 | [AUD-002-009](https://github.com/BryanTianjx/limu/issues/9) — Hindsight Provider Error, Command and Capability Audit | F14 | 结构化错误、安全命令、Provider 边界 |
+| AUD-002-010 | P1 | [AUD-002-010](https://github.com/BryanTianjx/limu/issues/10) — Independent Distribution Packaging & Install Matrix | F15 | 五包构建安装矩阵、PEP 420 验证 |
+| AUD-002-011 | P1 | [AUD-002-011](https://github.com/BryanTianjx/limu/issues/11) — Remove Personal Runtime Data and Legacy Repository Artifacts | F18 | 个人数据隔离、旧资产清理、文档脚本修复 |
+| AUD-002-012 | P1 | [AUD-002-012](https://github.com/BryanTianjx/limu/issues/12) — CI/CD Release Gates and Product Capability Accuracy | F17/F19/F20 | CI 根因、Release Gates、版本指纹、能力状态 |
 
 ### 5.1 依赖关系
 

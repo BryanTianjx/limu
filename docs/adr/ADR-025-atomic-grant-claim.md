@@ -2,9 +2,9 @@
 
 - **状态**：Proposed
 - **日期**：2026-12-15
-- **关联审计**：MEMASSURE-AUD-002 / AUD-002-F02 / F06 / F07 / AUD-002-002
+- **关联审计**：LIMU-AUD-002 / AUD-002-F02 / F06 / F07 / AUD-002-002
 - **修订**：ADR-019
-- **实现**：`core/src/memassure/core/authorization/claims.py`
+- **实现**：`core/src/limu/core/authorization/claims.py`
 
 ## Context
 
@@ -18,7 +18,7 @@ service.consume(grant_id)  # 事后才记账
 ```
 
 这是一个典型的 validate-then-act 竞争：两个进程可以同时通过一次性 Grant 的校验，
-各自执行一次副作用。MEMASSURE-AUD-002 将其记为 F02。
+各自执行一次副作用。LIMU-AUD-002 将其记为 F02。
 
 同时（F06）Grant 状态没有白名单：`REQUESTED` / `REJECTED` 等状态只检查了
 「是否过期」，因此一个被拒绝的 Grant 也能通过校验。（F07）Operation ID 的绑定

@@ -1,10 +1,10 @@
-# MEMASSURE-M1 立项 — 逐内部 Use Case 运行时矩阵
+# LIMU-M1 立项 — 逐内部 Use Case 运行时矩阵
 
 | 属性 | 内容 |
 |---|---|
 | 立项日期 | 2026-12-20 |
 | 状态 | **部分已实施**：M1-01、M1-08 已修复（2026-12-20，实测证据见各节）；其余仍为立项 |
-| 依据 | 《MEMASSURE-REV-009 整改审计结论》§6.4（F-011 运行时）遗留项；本轮 O2 接口设计暴露的 T-P1/T-P2/T-P3 |
+| 依据 | 《LIMU-REV-009 整改审计结论》§6.4（F-011 运行时）遗留项；本轮 O2 接口设计暴露的 T-P1/T-P2/T-P3 |
 | 关联 | `docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`（§10 缺口表） |
 | 方法 | 独立工程复审；以**实际运行**的逐用例探测为据，不以提交说明或测试总数认定覆盖 |
 
@@ -31,7 +31,7 @@ pytest: 9.0.3
 基线: 488 passed, 2 skipped
 ```
 
-> **环境注记**：本次运行前 `PYTHONPATH` 被外部 venv（`~/.hermes/installs/.../python3.14/site-packages`）污染，导致 `pydantic_core` 与 `rpds` 导入失败、pytest 收集期 2 个 error。`unset PYTHONPATH PYTHONHOME` 后基线恢复正常（488 passed）。**这不是 memassure 的缺陷**，但它污染了取证，必须先隔离再测——记录在此以免后续复核误判。
+> **环境注记**：本次运行前 `PYTHONPATH` 被外部 venv（`~/.hermes/installs/.../python3.14/site-packages`）污染，导致 `pydantic_core` 与 `rpds` 导入失败、pytest 收集期 2 个 error。`unset PYTHONPATH PYTHONHOME` 后基线恢复正常（488 passed）。**这不是 limu 的缺陷**，但它污染了取证，必须先隔离再测——记录在此以免后续复核误判。
 
 ### 1.2 逐用例探测结果
 
@@ -69,13 +69,13 @@ the operation 'workflow.audit' declares the side effect 'write', which the
 body (REV-009-F001)
 ```
 
-CLI 侧同源验证（`uv run memassure workflow <name> --output json`）：
+CLI 侧同源验证（`uv run limu workflow <name> --output json`）：
 
 | 命令 | status | refused | exit_code |
 |---|---|---|---|
-| `memassure workflow audit` | FAILED | true | 3 |
-| `memassure workflow launch` | FAILED | true | 3 |
-| `memassure workflow reliability` | FAILED | true | 3 |
+| `limu workflow audit` | FAILED | true | 3 |
+| `limu workflow launch` | FAILED | true | 3 |
+| `limu workflow reliability` | FAILED | true | 3 |
 
 ### 1.3 回归溯源
 
@@ -100,17 +100,17 @@ REV-009 §6.4 的判断针对的是 **F-011 的原始诉求**（"SDK 入口的�
 
 ### M1-01 — 三个 workflow 操作类型未在受信注册表声明（**P0，真实缺陷**）— **已修复**（2026-12-20）
 
-**根因**：`core/src/memassure/core/execution/operations.py::DEFAULT_READ_ONLY_OPERATIONS` 列出了 8 个只读操作类型，**不含** `workflow.audit` / `workflow.launch` / `workflow.reliability`。`OperationRegistry.side_effect()` 对未声明者返回 `SideEffect.WRITE`（安全默认），于是 READ_ONLY 模式下这三个 workflow 被 mode contract 拒绝。
+**根因**：`core/src/limu/core/execution/operations.py::DEFAULT_READ_ONLY_OPERATIONS` 列出了 8 个只读操作类型，**不含** `workflow.audit` / `workflow.launch` / `workflow.reliability`。`OperationRegistry.side_effect()` 对未声明者返回 `SideEffect.WRITE`（安全默认），于是 READ_ONLY 模式下这三个 workflow 被 mode contract 拒绝。
 
 **为什么它此前不报**：在 REV-009 之前，拒绝的原因是"需要 grant"，与"workflow 应该是只读的"这件事看起来无关；REV-009 之后拒绝更明确，但仍无测试驱动这三个 Use Case，因此没人看到"workflow 命令根本跑不起来"。
 
 **修法（在持有决策的层：受信操作注册表）**：
 
 - 把 `workflow.audit` / `workflow.launch` / `workflow.reliability` 加入 `DEFAULT_READ_ONLY_OPERATIONS`。
-- **同时**在 `core/src/memassure/core/application/workflow.py` 中把这些操作类型**提取为具名常量**（如 `WORKFLOW_AUDIT_OPERATION = "workflow.audit"`），注册表与调用点引用同一常量——避免"注册表写字符串、调用点写字符串"这种会漂移的重复。
+- **同时**在 `core/src/limu/core/application/workflow.py` 中把这些操作类型**提取为具名常量**（如 `WORKFLOW_AUDIT_OPERATION = "workflow.audit"`），注册表与调用点引用同一常量——避免"注册表写字符串、调用点写字符串"这种会漂移的重复。
 - 确认 workflow 的**聚合体**本身不产生副作用：`_aggregate()` 只调用各 Use Case 并合并结果，它自己的 `executor.run(mode=READ_ONLY)` 不写任何东西。**这一点必须由测试证明，不能由注释断言**（见 T-M1-02）。
 
-**为什么选这一层**：注册表是"这个操作类型允许有什么副作用"的**受信**事实源（`core/src/memassure/core/execution/operations.py` 文件头："A composition root that needs a new read-only operation adds it here in trusted code, not at the Executor call site"）。把只读声明加在 Executor 调用点会重蹈"调用方可声明"的覆辙。
+**为什么选这一层**：注册表是"这个操作类型允许有什么副作用"的**受信**事实源（`core/src/limu/core/execution/operations.py` 文件头："A composition root that needs a new read-only operation adds it here in trusted code, not at the Executor call site"）。把只读声明加在 Executor 调用点会重蹈"调用方可声明"的覆辙。
 
 **测试形状（三件套）**：
 
@@ -118,7 +118,7 @@ REV-009 §6.4 的判断针对的是 **F-011 的原始诉求**（"SDK 入口的�
 |---|---|---|
 | `T-M1-01a` 三个 workflow 经真实 Executor 驱动 | `status != FAILED` 且 `refused is False` | refused=True → 失败 |
 | `T-M1-01b` 副作用型 Use Case 仍被拒 | `create_backup` / `plan_deployment(apply)` / `run_memory_e2e_test` 无 grant → `refused is True` | 已通过（防"修复即放行一切"） |
-| `T-M1-01c` CLI 命令端到端 | `memassure workflow audit --output json` → `status == "SUCCEEDED"`（或至少非 refused） | status=FAILED → 失败 |
+| `T-M1-01c` CLI 命令端到端 | `limu workflow audit --output json` → `status == "SUCCEEDED"`（或至少非 refused） | status=FAILED → 失败 |
 
 **验收**：三个 workflow 在真实 Executor 下可运行；副作用用例仍被拒；CLI 三个命令退出码不再是 3。
 
@@ -127,28 +127,28 @@ REV-009 §6.4 的判断针对的是 **F-011 的原始诉求**（"SDK 入口的�
 *修了什么*：
 - **根因**：operation type 是裸字符串字面量，出现在两处必须一致的地方——调用点（`executor.run(operation_type=...)`）与受信注册表。没有任何机制检查二者一致。
 - **修法（两层）**：
-  1. **结构性**：新建 `core/src/memassure/core/contracts/operation_types.py`，把全部 16 个 operation type 命名为常量。放在 contracts 层是因为它是 application 层（调用 `executor.run`）与 execution 层（持有注册表）**共同**可依赖的唯一层——放在任一层都会倒置依赖箭头。
+  1. **结构性**：新建 `core/src/limu/core/contracts/operation_types.py`，把全部 16 个 operation type 命名为常量。放在 contracts 层是因为它是 application 层（调用 `executor.run`）与 execution 层（持有注册表）**共同**可依赖的唯一层——放在任一层都会倒置依赖箭头。
   2. **声明层**：注册表 `DEFAULT_READ_ONLY_OPERATIONS` 从常量派生，并加入三个 workflow 类型。
 - **为什么选这一层**：注册表是"这个操作类型允许有什么副作用"的受信事实源；把只读声明加在 Executor 调用点会重蹈"调用方可声明"的覆辙（`operations.py` 文件头的原话）。而把常量放进 contracts 层，则让调用点与注册表**物理上无法**用不同的字符串。
 
 *验证证据*：
 - 新增 `tests/negative/test_m101_workflow_operation_types.py`（7 项）；**反向验证**：移除注册表里的 `WORKFLOW_AUDIT` 后 4 项失败（含护卫与 CLI 端到端），恢复后 7 项全过。护卫对`_aggregate`的参数化有盲点，故补了"入口点必须传已声明 id"的第二道检查——否则移除声明时护卫仍会绿。
 - 修复前：三个 workflow 命令实测 `status=FAILED` / `refused=true` / `exit_code=3`；修复后：`refused=false`，`reliability` 为 `SUCCEEDED`，`audit`/`launch` 为 `FAILED` 但 `refused=false`——那是 provider 不可达的真实检查失败，不是授权拒绝。
-- 两个 Skill 的完整链路实测跑通：`memassure workflow reliability` → `memassure report generate --output json` 产出完整报告；`memassure workflow audit` → `memassure report generate --out` 产出 `report.json` + `report.md`。
+- 两个 Skill 的完整链路实测跑通：`limu workflow reliability` → `limu report generate --output json` 产出完整报告；`limu workflow audit` → `limu report generate --out` 产出 `report.json` + `report.md`。
 - 全量：`pytest` 488 → **507 passed**（+19）；`ruff` 0；`mypy` 0（76 files）。
 
 *没有做什么*：
 - **没有**把"每个 Use Case 都跑一遍"的完整矩阵做出来——那是 M1-02，仍是立项。本轮只修了 M1-01 这个具体缺陷。
 - **没有**给 `OperationRegistry` 加完整性守卫（M1-05 的 `T-M1-05c`，含写操作的完整清单）——M1-02 与 M1-05 一起做才有共用清单，否则会出现两份事实源。
 - **已加**的只是面向 M1-01 的窄护卫：`core/application` 里任何 `READ_ONLY` 的 `executor.run` 必须使用已声明为只读/纯的操作类型，并检查三个工作流入口点传给聚合体的 id 已声明。它不涵盖写操作，也不替代 M1-05 的完整性守卫。
-- **环境缺陷（已修复，2026-12-20，与 M1-01 无关）**：`deploy/compose/basic/hindsight.yaml` 原来把 `${HERMES_AUTH_JSON_HOST:-}` 直接做成 bind 挂载源，默认为空，导致 `docker compose config` 报 `empty section between colons`（基础文件本身就非法），hindsight/llama 探针全部 FAIL，`memassure workflow audit --output json` 退出 1（status=FAILED，9 项环境检查 FAIL，无授权拒绝）。修法：基础文件移除该挂载，改为可选覆盖 `hindsight.auth-mount.yaml`（用 `:?` 要求变量，缺失时在配置阶段明确报错而不是等到容器创建才报），`deploy/scripts/deploy.sh` 与 `deploy/scripts/systemd-install.sh` 在变量非空时都自动带上该覆盖（并在生成/校验时设置但为空即拒绝），CI 也校验"基础单独可用 / 覆盖带路径可用 / 覆盖无变量失败闭合"。回归测试：`tests/negative/test_compose_credential_mount.py`（4 项，含真实 docker 三场景）。注意：运行中的 stack 需重新 deploy 才会从环境 FAIL 恢复（本轮只改了仓库配置，未重启服务）。
+- **环境缺陷（已修复，2026-12-20，与 M1-01 无关）**：`deploy/compose/basic/hindsight.yaml` 原来把 `${HERMES_AUTH_JSON_HOST:-}` 直接做成 bind 挂载源，默认为空，导致 `docker compose config` 报 `empty section between colons`（基础文件本身就非法），hindsight/llama 探针全部 FAIL，`limu workflow audit --output json` 退出 1（status=FAILED，9 项环境检查 FAIL，无授权拒绝）。修法：基础文件移除该挂载，改为可选覆盖 `hindsight.auth-mount.yaml`（用 `:?` 要求变量，缺失时在配置阶段明确报错而不是等到容器创建才报），`deploy/scripts/deploy.sh` 与 `deploy/scripts/systemd-install.sh` 在变量非空时都自动带上该覆盖（并在生成/校验时设置但为空即拒绝），CI 也校验"基础单独可用 / 覆盖带路径可用 / 覆盖无变量失败闭合"。回归测试：`tests/negative/test_compose_credential_mount.py`（4 项，含真实 docker 三场景）。注意：运行中的 stack 需重新 deploy 才会从环境 FAIL 恢复（本轮只改了仓库配置，未重启服务）。
 
 **下游影响（同一缺陷的可见后果，必须一并修好）**：两个已分发的 Skill 把这些命令当作**唯一**的执行入口，当前会直接失败：
 
 | Skill | 依赖的命令 | 当前行为 |
 |---|---|---|
-| `skills/memory-acceptance-report/SKILL.md` | `memassure workflow audit --output json` | 命令 exit 3 → 交付物 `acceptance/report.json` 无法生成 |
-| `skills/memory-reliability-audit/SKILL.md` | `memassure workflow reliability --output json` | 命令 exit 3 → 报告无法生成 |
+| `skills/memory-acceptance-report/SKILL.md` | `limu workflow audit --output json` | 命令 exit 3 → 交付物 `acceptance/report.json` 无法生成 |
+| `skills/memory-reliability-audit/SKILL.md` | `limu workflow reliability --output json` | 命令 exit 3 → 报告无法生成 |
 
 这不是"Skill 文档写错了"——命令本身坏了，Skill 只是忠实地报告了失败。修复 M1-01 即同时修好两个 Skill 的可执行性。
 
@@ -226,11 +226,11 @@ class UseCaseSpec:
 
 **修法（核心层，contracts 或 application）**：
 
-- 新 `core/src/memassure/core/composition.py`（或等价位置）：`build_core_context(...)`，参数化 provider/operations 工厂、channel、mode、部署模式、store 路径。
-- CLI 的 `apps/cli/src/memassure/apps/cli/composition.py` 与 SDK 的 `interfaces/sdk-python/src/memassure/sdk/__init__.py` **改为调用它**，不再各自装配。
+- 新 `core/src/limu/core/composition.py`（或等价位置）：`build_core_context(...)`，参数化 provider/operations 工厂、channel、mode、部署模式、store 路径。
+- CLI 的 `apps/cli/src/limu/apps/cli/composition.py` 与 SDK 的 `interfaces/sdk-python/src/limu/sdk/__init__.py` **改为调用它**，不再各自装配。
 - 插件（同进程）**也调用它**。
 
-**为什么这一层**：组合根是"选择实现"的地方，核心层已有 `UseCaseContext`（`core/src/memassure/core/application/__init__.py`）作为形态定义；把装配逻辑放在入口层导致每个入口一份，是当前的结构性缺陷。
+**为什么这一层**：组合根是"选择实现"的地方，核心层已有 `UseCaseContext`（`core/src/limu/core/application/__init__.py`）作为形态定义；把装配逻辑放在入口层导致每个入口一份，是当前的结构性缺陷。
 
 **注意**：这**不是**把具体 Provider 名字放进核心。Provider 仍由调用方以工厂注入——`core` 命名一个 adapter 就违反 `tests/architecture/dependency_matrix.py`。
 
@@ -239,7 +239,7 @@ class UseCaseSpec:
 | 测试 | 断言 |
 |---|---|
 | `T-M1-03a` 三入口装配等价 | CLI / SDK / 核心工厂产出的 Executor 在同样输入下产生同样的 guard 集合、同样的 deployment_mode |
-| `T-M1-03b` 核心层不命名 adapter | 核心新模块不 import 任何 `memassure.providers.*`（依赖矩阵扩展断言） |
+| `T-M1-03b` 核心层不命名 adapter | 核心新模块不 import 任何 `limu.providers.*`（依赖矩阵扩展断言） |
 | `T-M1-03c` 部署模式一致 | 三入口的 `deployment_mode` 来自同一信任根解析（REV-009-F002 语义保持） |
 
 **验收**：CLI 与 SDK 改为复用核心工厂；现有 488 个测试仍全绿；依赖矩阵扩展到覆盖新模块。
@@ -260,7 +260,7 @@ class UseCaseSpec:
 
 ### M1-05 — 受信注册表的死代码与重复事实源（**P2，清理**）
 
-**根因**：REV-009 把 Executor 的授权判定从 `is_read_only(operation_type)` 改为 `side_effect(operation_type)`（后者同时承载 PURE/READ/WRITE 三态）。改造后，`core/src/memassure/core/execution/operations.py` 中三个方法**已无任何调用方**：
+**根因**：REV-009 把 Executor 的授权判定从 `is_read_only(operation_type)` 改为 `side_effect(operation_type)`（后者同时承载 PURE/READ/WRITE 三态）。改造后，`core/src/limu/core/execution/operations.py` 中三个方法**已无任何调用方**：
 
 | 死代码 | 行 | 状态 |
 |---|---|---|
@@ -291,7 +291,7 @@ class UseCaseSpec:
 
 ### M1-06 — 能力 → Use Case 的受信注册表（**P1，O2 前置**）
 
-**根因**：`core/src/memassure/core/execution/operations.py` 的注册表管的是"操作类型 → 副作用等级"，**没有**"插件能力 → Use Case"的映射。ADR-014-R1.2 §3.1 的 Manifest 里 `provides[].use_case` 需要一个受信事实源来校验，否则插件 Manifest 里的 Use Case 路径无人验证——插件可以声称自己暴露 `inspect_provider` 实际绑定到别的函数。
+**根因**：`core/src/limu/core/execution/operations.py` 的注册表管的是"操作类型 → 副作用等级"，**没有**"插件能力 → Use Case"的映射。ADR-014-R1.2 §3.1 的 Manifest 里 `provides[].use_case` 需要一个受信事实源来校验，否则插件 Manifest 里的 Use Case 路径无人验证——插件可以声称自己暴露 `inspect_provider` 实际绑定到别的函数。
 
 **修法**：
 - 核心新增"插件能力注册表"：能力 id → (Use Case 可调用对象, 副作用等级, 是否需 grant)。
@@ -306,15 +306,15 @@ class UseCaseSpec:
 
 **来源**：ADR-014-R1.2 D4 裁决（2026-12-20）——跨进程形态允许，但**必须由核心直接拉起子进程并清空继承环境**。
 
-**根因**：核心目前没有"以白名单环境拉起子进程"的入口。`core/src/memassure/core/execution/deployment_mode.py::resolve_deployment_mode()` 只能解析**当前进程**的环境与信任根，没有"把已解析的模式传递给子进程"的机制。跨进程插件若自己拉起子进程（D4 禁止），或即使核心拉起却继承完整环境，D4 的约束就落空。
+**根因**：核心目前没有"以白名单环境拉起子进程"的入口。`core/src/limu/core/execution/deployment_mode.py::resolve_deployment_mode()` 只能解析**当前进程**的环境与信任根，没有"把已解析的模式传递给子进程"的机制。跨进程插件若自己拉起子进程（D4 禁止），或即使核心拉起却继承完整环境，D4 的约束就落空。
 
 **修法（核心层）**：
 - 新增一个"受控子进程"构造入口：以**白名单**构造环境（不是"继承后删除"），核心显式传递已解析的 `ResolvedDeploymentMode` 与 `channel=plugin:<host>`；
-- 子进程不得看到 `MEMASSURE_APPROVAL_CONFIRMATION`、`MEMASSURE_HUMAN_PRESENT`、`MEMASSURE_APPROVAL_CHALLENGE`（ADR-014-R1.2 §3.4 的凭据/信任标记类）；
+- 子进程不得看到 `LIMU_APPROVAL_CONFIRMATION`、`LIMU_HUMAN_PRESENT`、`LIMU_APPROVAL_CHALLENGE`（ADR-014-R1.2 §3.4 的凭据/信任标记类）；
 - 插件不得控制子进程的环境变量、命令行或工作目录。
 
 **测试形状**：
-- `T-M1-07a` 白名单环境：核心拉起的子进程环境中，不含插件进程设置的任何 `MEMASSURE_*`（除核心显式传递的项）；
+- `T-M1-07a` 白名单环境：核心拉起的子进程环境中，不含插件进程设置的任何 `LIMU_*`（除核心显式传递的项）；
 - `T-M1-07b` 模式显式传递：父进程为 `production` 时，子进程解析出的模式**仍为** `production`，且不依赖子进程自己的环境；
 - `T-M1-07c` channel 由核心设定：插件无法让子进程冒充 `cli` / `sdk`。
 
@@ -324,14 +324,14 @@ class UseCaseSpec:
 
 ### M1-08 — 信任根可被环境变量重定向（**P0，独立缺陷**）— **已修复**（2026-12-20）
 
-**根因（实测，2026-12-20）**：`MEMASSURE_DEPLOYMENT_CONFIG` 可把部署信任根**重定向**到另一个 0600 文件，从而把 `production` 降级为 `basic`：
+**根因（实测，2026-12-20）**：`LIMU_DEPLOYMENT_CONFIG` 可把部署信任根**重定向**到另一个 0600 文件，从而把 `production` 降级为 `basic`：
 
 ```
 trusted root says production -> production
 after env redirect           -> basic | source: trusted_config
 ```
 
-这与 REV-009-F002 的设计意图（"环境变量只能升级不能降级"）不符：`MEMASSURE_DEPLOYMENT_MODE` 确实只影响级别方向，但 `MEMASSURE_DEPLOYMENT_CONFIG` 走的是**替换信任根**的路子——形式上没降低级别，是**换了一个更弱的主张者**。
+这与 REV-009-F002 的设计意图（"环境变量只能升级不能降级"）不符：`LIMU_DEPLOYMENT_MODE` 确实只影响级别方向，但 `LIMU_DEPLOYMENT_CONFIG` 走的是**替换信任根**的路子——形式上没降低级别，是**换了一个更弱的主张者**。
 
 **影响范围**：任何能影响进程环境的调用方（跨进程插件、Agent 派生的子进程、包装脚本）都能在生产部署里把强制等级降到 `basic`。而 `basic` 模式接受未签名的隔离证明、接受 BASIC guard 流水线、不要求写操作留审计轨迹——这正是 REV-009-F002/F003/F004 想防的那一组降级。
 
@@ -343,7 +343,7 @@ after env redirect           -> basic | source: trusted_config
 
 | 方案 | 做法 | 代价 |
 |---|---|---|
-| A | **移除** `MEMASSURE_DEPLOYMENT_CONFIG` 环境变量，只保留默认路径（`~/.config/memassure/deployment.json`） | 测试与 CI 需要改用默认路径或直接调用 `config_path=` 参数 |
+| A | **移除** `LIMU_DEPLOYMENT_CONFIG` 环境变量，只保留默认路径（`~/.config/limu/deployment.json`） | 测试与 CI 需要改用默认路径或直接调用 `config_path=` 参数 |
 | B | 保留环境变量，但**只允许指向与默认路径同一信任根**的候选（如同目录同 inode），重定向到别处 → 拒绝 | 部署灵活性受限（不能自定义路径） |
 | C | 保留环境变量，但把它的作用降为**仅在没有默认路径文件时**生效（fallback），且默认路径存在时环境变量**被忽略并记录为降级尝试** | 需要定义"默认路径存在但不可读"时的行为 |
 
@@ -359,15 +359,15 @@ after env redirect           -> basic | source: trusted_config
 **实施记录（2026-12-20）**
 
 *修了什么*：
-- **根因**：`MEMASSURE_DEPLOYMENT_CONFIG` **替换**了信任根本身。形式上环境变量没有"降低"级别，是换了一个更弱的主张者——但结果一样。
-- **修法（方案 A 的变体）**：`MEMASSURE_DEPLOYMENT_CONFIG` 降级为 **fallback only**——只在默认信任根**不存在**时被consulted，且此时 `source` 记为 `environment`（审计可见"当时没有信任根在位"）。默认信任根存在时，该变量被忽略，且**重定向尝试被记录进 audit detail**。
+- **根因**：`LIMU_DEPLOYMENT_CONFIG` **替换**了信任根本身。形式上环境变量没有"降低"级别，是换了一个更弱的主张者——但结果一样。
+- **修法（方案 A 的变体）**：`LIMU_DEPLOYMENT_CONFIG` 降级为 **fallback only**——只在默认信任根**不存在**时被consulted，且此时 `source` 记为 `environment`（审计可见"当时没有信任根在位"）。默认信任根存在时，该变量被忽略，且**重定向尝试被记录进 audit detail**。
 - **为什么是这个修法而不是直接删掉变量**：直接删会破坏"信任根不在默认位置"的部署能力。降级为 fallback 保留了这项能力，同时消除了降级路径——**fallback 无法替换一个已存在的信任根**。而且审计里能看见"有人试过重定向"。
 - **额外修的连带问题**：`tests/negative/test_rev009_r4_sdk_composition_boundary.py` 原用该环境变量注入生产信任根。修复后它依赖 fallback 路径——**测试的含义会随机器上是否装了默认信任根而漂移**。改为用既有的 `require_audit_trail=True` 参数显式表达生产要求。
 
 *验证证据*：
 - 新增 `tests/negative/test_m108_trust_root_redirection.py`（10 项）；**反向验证**：回退修复后 6 项失败（含 JSON 编码变体、fallback 语义、fail-loud），恢复后 10 项全过。
 - 恶意用例覆盖：production → basic 重定向被拒；**反向**（basic → production）同样被拒（信任根是"单方决定"，环境在任何方向都无投票权）；JSON 编码变体同样被拒；重定向尝试出现在 audit detail 中。
-- 合法用例保持：`MEMASSURE_DEPLOYMENT_MODE=production` 仍能升级等级；默认信任根仍正常生效；默认路径缺失时环境 fallback 仍可用但 `source=environment`。
+- 合法用例保持：`LIMU_DEPLOYMENT_MODE=production` 仍能升级等级；默认信任根仍正常生效；默认路径缺失时环境 fallback 仍可用但 `source=environment`。
 - 全量：`pytest` 488 → **507 passed**（+19，含 M1-01 的 9 项）；`ruff` 0；`mypy` 0。
 
 *没有做什么*：
@@ -396,7 +396,7 @@ M1-01、M1-03、M1-05 可并行（不同层 / 不同关注点）。M1-04 必须�
 
 > **注意 M1-05 的 `T-M1-05c`**（矩阵完备性守卫）与 M1-02 的矩阵共用同一份 Use Case 清单：两者应当一起落地，否则"清单"会有两份事实源。
 
-> **注意 M1-08 与现有测试的耦合**：`tests/negative/test_rev009_r4_sdk_composition_boundary.py` 目前用 `MEMASSURE_DEPLOYMENT_CONFIG` 环境变量注入信任根。若采纳方案 A（移除该环境变量），该测试需改为直接调用 `resolve_deployment_mode(config_path=...)` 或走组合根参数注入。改动前需确认没有其他测试依赖该环境变量（`grep -rn "MEMASSURE_DEPLOYMENT_CONFIG" tests/` 当前 1 处命中）。
+> **注意 M1-08 与现有测试的耦合**：`tests/negative/test_rev009_r4_sdk_composition_boundary.py` 目前用 `LIMU_DEPLOYMENT_CONFIG` 环境变量注入信任根。若采纳方案 A（移除该环境变量），该测试需改为直接调用 `resolve_deployment_mode(config_path=...)` 或走组合根参数注入。改动前需确认没有其他测试依赖该环境变量（`grep -rn "LIMU_DEPLOYMENT_CONFIG" tests/` 当前 1 处命中）。
 
 ## 4. 门禁
 
@@ -406,7 +406,7 @@ M1-01、M1-03、M1-05 可并行（不同层 / 不同关注点）。M1-04 必须�
 uv run pytest -q                        # 基线 488 passed, 2 skipped
 uv run ruff check .
 uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports
-coverage report --include="*/memassure/core/*" --fail-under=75
+coverage report --include="*/limu/core/*" --fail-under=75
 ```
 
 新增矩阵测试会**增加**测试数（预期 +20 以上）；若测试数减少或既有测试被改弱，门禁失败。

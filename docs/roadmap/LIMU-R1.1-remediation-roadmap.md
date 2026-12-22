@@ -1,7 +1,7 @@
 # LIMU R1.1 审计整改路线图
 
 - 状态：Proposed
-- 输入：MEMASSURE-AUD-001
+- 输入：LIMU-AUD-001
 - 目标：完成产品定义、接口、安全和兼容性设计整改；不代表实施已完成。
 
 | Task | Priority | Scope | Dependencies | Acceptance |

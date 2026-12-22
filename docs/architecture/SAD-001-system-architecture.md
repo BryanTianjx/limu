@@ -389,9 +389,9 @@ Rust/Python 边界尚需 PoC 验证，不应在代码审计前承诺全面重写
 ## 12. 目标仓库结构
 
 ```text
-memassure/                                  # 仓库根（本目录）
-├── core/                                   # memassure-core 分发物
-│   └── src/memassure/core/
+limu/                                  # 仓库根（本目录）
+├── core/                                   # limu-core 分发物
+│   └── src/limu/core/
 │       ├── domain/                         # L3 领域模型
 │       ├── contracts/                      # L3 Port 契约（Provider / Host / Store）
 │       ├── application/                    # L2 Use Cases（跨入口共享的唯一业务内核）
@@ -400,19 +400,19 @@ memassure/                                  # 仓库根（本目录）
 │       ├── policy/                         # L4 统一安全策略
 │       └── evidence/                       # L4/L6 证据存储与脱敏
 ├── apps/
-│   ├── cli/                                # memassure-cli 分发物（唯一 console script: memassure）
-│   │   └── src/memassure/apps/cli/
+│   ├── cli/                                # limu-cli 分发物（唯一 console script: limu）
+│   │   └── src/limu/apps/cli/
 │   └── tui/                                # R6 预留，不预建空模块
 ├── providers/
-│   └── hindsight/                          # memassure-provider-hindsight 分发物
-│       └── src/memassure/providers/hindsight/
+│   └── hindsight/                          # limu-provider-hindsight 分发物
+│       └── src/limu/providers/hindsight/
 ├── integrations/
 │   ├── hermes/
 │   ├── cursor/
 │   └── codex/
 ├── interfaces/
-│   ├── mcp-server/                         # memassure-mcp 分发物
-│   ├── sdk-python/                         # memassure 分发物（Python SDK 入口）
+│   ├── mcp-server/                         # limu-mcp 分发物
+│   ├── sdk-python/                         # limu 分发物（Python SDK 入口）
 │   └── api/
 ├── skills/                                 # 宿主原生 SKILL.md 格式
 ├── plugins/
@@ -424,19 +424,19 @@ memassure/                                  # 仓库根（本目录）
 
 **R1.1 修订（2026-12-14，仓库根与分发形态定案）**
 
-- 仓库根固定为 `memassure/`（不再使用 `memops-foundry` 名称）。
-- 采用 **PEP 420 隐式命名空间包**：各分发物的 `src/` 下只放 `memassure/<sub>/<pkg>/`，
-  `memassure/`、`memassure/apps/`、`memassure/providers/` 目录**不放 `__init__.py`**。
+- 仓库根固定为 `limu/`（不再使用 `memops-foundry` 名称）。
+- 采用 **PEP 420 隐式命名空间包**：各分发物的 `src/` 下只放 `limu/<sub>/<pkg>/`，
+  `limu/`、`limu/apps/`、`limu/providers/` 目录**不放 `__init__.py`**。
 - 分发物（各自独立 SemVer，见 ADR-017 / ADR-021）：
   | 分发物 | 目录 | 提供 |
   |---|---|---|
-  | `memassure-core` | `core/` | Domain / Contracts / Application / Execution / Authorization / Policy / Evidence |
-  | `memassure-cli` | `apps/cli/` | `memassure` console script（ADR-008） |
-  | `memassure-provider-hindsight` | `providers/hindsight/` | Hindsight Provider Adapter（ADR-003） |
-  | `memassure-mcp` | `interfaces/mcp-server/` | MCP Server（ADR-013） |
-  | `memassure` | `interfaces/sdk-python/` | Python SDK / Application API（ADR-011） |
-  | `memassure-skills` | `skills/` | Skills 集合（ADR-012） |
-  | `memassure-plugin-<host>` | `plugins/<host>/` | Host Plugin（ADR-014） |
+  | `limu-core` | `core/` | Domain / Contracts / Application / Execution / Authorization / Policy / Evidence |
+  | `limu-cli` | `apps/cli/` | `limu` console script（ADR-008） |
+  | `limu-provider-hindsight` | `providers/hindsight/` | Hindsight Provider Adapter（ADR-003） |
+  | `limu-mcp` | `interfaces/mcp-server/` | MCP Server（ADR-013） |
+  | `limu` | `interfaces/sdk-python/` | Python SDK / Application API（ADR-011） |
+  | `limu-skills` | `skills/` | Skills 集合（ADR-012） |
+  | `limu-plugin-<host>` | `plugins/<host>/` | Host Plugin（ADR-014） |
 - 首期 **Python 单语言实现**：ADR-007 的 Rust 核心保持 Proposed，不在 R1 落地；
   Rust 边界待 PoC 后另立 ADR 修订。
 
@@ -598,7 +598,7 @@ Grant 必须防止目标替换、计划篡改、范围扩大、过期使用和�
 
 ## H. 文件存储与并发
 
-- 项目级 `.memassure/`、用户级配置、系统级 `/var/lib/memassure/` 和临时目录必须分离。
+- 项目级 `.limu/`、用户级配置、系统级 `/var/lib/limu/` 和临时目录必须分离。
 - 明确权限、原子写入、锁策略、保留期限和清理策略。
 - JSONL 事件写入必须支持并发安全；Evidence 不得因临时目录清理而丢失。
 - 默认不引入独立业务数据库；改变此决策必须单独 ADR。

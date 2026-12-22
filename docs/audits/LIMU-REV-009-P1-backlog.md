@@ -1,7 +1,7 @@
-# MEMASSURE-REV-009 剩余 P1 整改立项（R5–R7 + 其他问题）
+# LIMU-REV-009 剩余 P1 整改立项（R5–R7 + 其他问题）
 
 审计日期：2026-12-19
-对象：`BryanTianjx/memassure`（main，`01ce176` 之后）
+对象：`BryanTianjx/limu`（main，`01ce176` 之后）
 依据：《REV-009 整改审计结论》（R1–R4 已实施，`1a67b5c` + `01ce176`）
 方法：独立工程复审；以代码、调用链、负向测试、实际运行为据；不以提交说明认定关闭。
 
@@ -21,7 +21,7 @@
 | O2 | F-012 Host Plugin：README 展示但无独立 Distribution | P2 | **接口已定**（`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`，Proposed）；原生 Plugin 未实现。前置缺口 M1-03/M1-04/M1-05 已立项 |
 | O3 | 远端 CI 以新 commit 重新取证 | 阻断级验收 | 已 push（见 §8）；远端 Run 结果待取证 |
 
-R5/R6 共享密钥根与 HMAC 模式（已有 `MEMASSURE_ISOLATION_PROOF_KEY` 既成范式），合并一个补丁面、一次测试运行。
+R5/R6 共享密钥根与 HMAC 模式（已有 `LIMU_ISOLATION_PROOF_KEY` 既成范式），合并一个补丁面、一次测试运行。
 R7 纯测试/架构约束，不碰运行时安全路径，可独立验证。
 
 ---
@@ -31,7 +31,7 @@ R7 纯测试/架构约束，不碰运行时安全路径，可独立验证。
 **根因**：`EvidenceStore.record_hash` 只是 SHA-256。谁能写 store 就能改记录并重算 hash，`verify` 仍过——审计已明确这不是防伪。
 
 **修法（在拥有决策的层：evidence 写/验证路径）**
-- 新 `core/contracts/keyring.py`：复用 isolation 既成范式——32 字节密钥，从 0600 文件（`MEMASSURE_EVIDENCE_MAC_KEY_FILE`）或环境变量（`MEMASSURE_EVIDENCE_MAC_KEY`）加载；拒绝组/世界可读的密钥文件；base64/hex；指纹（key id，便于轮换）。
+- 新 `core/contracts/keyring.py`：复用 isolation 既成范式——32 字节密钥，从 0600 文件（`LIMU_EVIDENCE_MAC_KEY_FILE`）或环境变量（`LIMU_EVIDENCE_MAC_KEY`）加载；拒绝组/世界可读的密钥文件；base64/hex；指纹（key id，便于轮换）。
 - 新 `core/evidence/mac.py`：`HMAC-SHA256( key , canonical(record  minus {mac, mac_key_id}) )`；写入时在记录中加 `mac` 与 `mac_key_id`；验证时若配置了密钥则**必须**存在且匹配，缺失/不符 → authenticity 失败（仍报告 record_hash 结果，两者分开返回）。
 - `EvidenceStore` 增可选 `mac_key_path`/配置：配置即启用 MAC；未配置 → 保持 integrity-only，`verify` 显式返回 `authenticity="integrity-only"`（不伪装成防伪）。
 - **密钥不得与 store 同目录**（否则 store 写入者也能拿密钥）：代码校验密钥路径不在 evidence 目录下，否则拒绝。
@@ -52,7 +52,7 @@ R7 纯测试/架构约束，不碰运行时安全路径，可独立验证。
 **根因**：Checkpoint 与日志同目录、同写入者。能写日志的攻击者通常也能写 Checkpoint → 仅抬高成本，非不可能。审计要求"外部可信 Checkpoint"。
 
 **修法（在持有"锚定信任"的层：event checkpoint）**
-- 复用 `keyring.py`：Checkpoint 增加 `anchor_mac = HMAC(anchor_key, canonical(log_path, sequence, tail_digest))` + `anchor_key_id`；anchor 密钥用独立密钥根（`MEMASSURE_ANCHOR_KEY_FILE`/ENV），**且必须不在日志目录下**（代码拒绝）。
+- 复用 `keyring.py`：Checkpoint 增加 `anchor_mac = HMAC(anchor_key, canonical(log_path, sequence, tail_digest))` + `anchor_key_id`；anchor 密钥用独立密钥根（`LIMU_ANCHOR_KEY_FILE`/ENV），**且必须不在日志目录下**（代码拒绝）。
 - 追加时写 anchor_mac；验证时：配置了 anchor 密钥则**必须**校验通过，缺失/不符 → 拒绝追加（fail-closed）。
 - **外部锚点接口**（`ExternalAnchor`）：可选的只追加外部接收器（例如另一挂载/远端/只追加文件），记录 `(sequence, tail_digest, anchor_mac)`；验证时交叉比对——即使 Checkpoint 被伪造，外部锚点仍持有真实尾部。代码支持"外部锚点路径不在日志目录"的配置；文档明确：**同一用户能同时写密钥与锚点时仍可抵消**，真正防需 OS 隔离（另一账号）或远端/只追加服务——本轮实现本地分离密钥/锚点 + 接口，不声称已实现远端防。
 - 保留无密钥的回退（开发）：不配置 anchor 时行为不变（但 `verify` 标签标明 `anchored="none"`）。
@@ -94,7 +94,7 @@ README 展示 Host Plugin，但五个 Distribution 无独立 Plugin Distribution
 
 > **2026-12-20 更新**：宿主插件**接口已定**——`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`（Proposed）定义了内部 Manifest 契约、调用契约、三层权限模型、生命周期、兼容矩阵与 8 项验证测试形状，并基于本机 Hermes 的真实插件契约（`plugin.yaml` / `register(ctx)` / capability 授予模型）而非假设。
 >
-> 原生 Plugin **仍未实现**，且实现依赖三个已立项的前置缺口（见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`）：
+> 原生 Plugin **仍未实现**，且实现依赖三个已立项的前置缺口（见 `docs/roadmap/LIMU-M1-use-case-runtime-matrix.md`）：
 > - **M1-03** 核心层缺与入口无关的组合根工厂（CLI/SDK 各自装配，插件需要第三处复用入口）；
 > - **M1-04** 插件路径的授权证明（第四条入口路径，当前无覆盖）；
 > - **M1-06** 能力 → Use Case 的受信注册表（Manifest 的 `provides[].use_case` 需要受信事实源校验）。
@@ -127,7 +127,7 @@ R5+R6+O1（一个补丁面：密钥根 + MAC/签名 + 严格读）→ 测试 →
 
 **原因**：现有测试对 Use Case 的覆盖是**入口点抽样**（CLI 测 doctor、MCP 测 inspect_provider、SDK 测 doctor）。没有任何测试枚举全部内部 Use Case 并断言其运行时行为——这个抽样盲区正是 M1-01 藏身之处（三个 workflow 无人调用，于是无人发现它被拒绝）。
 
-**立项内容**（完整设计见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md` §M1-02，摘要）：
+**立项内容**（完整设计见 `docs/roadmap/LIMU-M1-use-case-runtime-matrix.md` §M1-02，摘要）：
 
 - 新建数据驱动矩阵 `tests/architecture/use_case_matrix.py` + 断言测试 `tests/negative/test_use_case_runtime_matrix.py`。
 - 清单 16 个（实测）：13 个入口级 Use Case + 3 个 workflow；`build_report` 不走 Executor，单列。

@@ -2,7 +2,7 @@
 
 - **状态**：Proposed
 - **日期**：2026-12-14
-- **关联审计**：MEMASSURE-AUD-001 / MA-007 / MA-012
+- **关联审计**：LIMU-AUD-001 / MA-007 / MA-012
 - **关联任务**：R11-T07、R11-T12
 
 ## Context
@@ -13,13 +13,13 @@
 
 候选命名层次：
 - 产品品牌：LIMU；中文名：忆验（均待核验）。
-- 工程仓库：`memassure`（仓库根固定为该名称）。
-- CLI：`memassure`。
-- Core 分发物：`memassure-core`（首期为 Python 实现；Rust crate 名在 ADR-007 修订后另行确定）。
-- Python distribution/import：`memassure`。
-- MCP distribution：优先候选 `memassure-mcp`；如选择 npm scope，应另行确定唯一 canonical 名称。
-- Skills 集合：`memassure-skills`。
-- Host Plugin：`memassure-plugin-<host>`。
+- 工程仓库：`limu`（仓库根固定为该名称）。
+- CLI：`limu`。
+- Core 分发物：`limu-core`（首期为 Python 实现；Rust crate 名在 ADR-007 修订后另行确定）。
+- Python distribution/import：`limu`。
+- MCP distribution：优先候选 `limu-mcp`；如选择 npm scope，应另行确定唯一 canonical 名称。
+- Skills 集合：`limu-skills`。
+- Host Plugin：`limu-plugin-<host>`。
 
 所有名称在发布前核验商标、域名、包管理器占用和宿主分发规范。Skill 必须遵循宿主原生格式。
 

@@ -14,7 +14,7 @@ repository.**
 ## The constraint that decides it
 
 A distribution must not depend on a sibling's *files*. If
-`memassure-cli` reached into `memassure-core`'s source directory, the
+`limu-cli` reached into `limu-core`'s source directory, the
 two could not be versioned or installed independently.
 
 The only mechanism Python offers for "several distributions, one
@@ -23,17 +23,17 @@ namespace" is the **implicit namespace package** (PEP 420).
 ## The layout
 
 ```text
-core/src/memassure/core/                         <- memassure-core
-apps/cli/src/memassure/apps/cli/                 <- memassure-cli
-providers/hindsight/src/memassure/providers/hindsight/   <- memassure-provider-hindsight
-interfaces/sdk-python/src/memassure/sdk/         <- memassure
-interfaces/mcp-server/src/memassure/mcp/         <- memassure-mcp
+core/src/limu/core/                         <- limu-core
+apps/cli/src/limu/apps/cli/                 <- limu-cli
+providers/hindsight/src/limu/providers/hindsight/   <- limu-provider-hindsight
+interfaces/sdk-python/src/limu/sdk/         <- limu
+interfaces/mcp-server/src/limu/mcp/         <- limu-mcp
 ```
 
-The `memassure/`, `memassure/apps/` and `memassure/providers/`
+The `limu/`, `limu/apps/` and `limu/providers/`
 directories carry **no `__init__.py`**. That is what makes them
 namespace portions rather than regular packages, and it is what allows
-each distribution to contribute to the same `memassure.*` tree.
+each distribution to contribute to the same `limu.*` tree.
 
 `tests/architecture/test_layer_dependencies.py::test_namespace_directories_have_no_init`
 asserts this, because a stray `__init__.py` would silently collapse the
@@ -64,7 +64,7 @@ members = ["core", "apps/cli", "providers/hindsight",
            "interfaces/sdk-python", "interfaces/mcp-server"]
 
 [tool.uv.sources]
-memassure-core = { workspace = true }
+limu-core = { workspace = true }
 ...
 ```
 
@@ -75,7 +75,7 @@ The layout was proven empirically before the code was written:
 1. A single distribution with `package-dir = {"" = "src"}` and
    `namespaces = true` imports correctly and installs a console script.
 2. Five distributions with the same layout install side by side and all
-   import from the shared `memassure` namespace.
+   import from the shared `limu` namespace.
 3. A namespace directory that *does* carry an `__init__.py` breaks the
    sharing -- which is why the architecture test forbids it.
 
@@ -85,10 +85,10 @@ The layout was proven empirically before the code was written:
   ADR-017: the CLI, the provider adapter and the SDK could no longer be
   versioned independently, and a user installing only the SDK would
   pull in the provider.
-* **A regular package with `__init__.py` in `memassure/`.** Works for
+* **A regular package with `__init__.py` in `limu/`.** Works for
   one distribution. With five, the first one installed wins the
   namespace and the others become invisible.
-* **Different top-level names per distribution** (`memassure_core`,
-  `memassure_cli`, ...). Avoids the namespace problem, but breaks the
-  import paths the design baseline specifies (`memassure.core.domain`,
-  `memassure.apps.cli`) and makes the shared vocabulary awkward.
+* **Different top-level names per distribution** (`limu_core`,
+  `limu_cli`, ...). Avoids the namespace problem, but breaks the
+  import paths the design baseline specifies (`limu.core.domain`,
+  `limu.apps.cli`) and makes the shared vocabulary awkward.
