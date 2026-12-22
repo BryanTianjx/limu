@@ -30,16 +30,16 @@ loader decodes base64 or hex and requires exactly 32 bytes.
 ## Deploying
 
 Preferred: a 0600 file owned by the service user, referenced by the
-environment variable `MEMASSURE_ISOLATION_PROOF_KEY_FILE`:
+environment variable `LIMU_ISOLATION_PROOF_KEY_FILE`:
 
-    install -m 600 /dev/null /etc/memassure/isolation-proof.key
+    install -m 600 /dev/null /etc/limu/isolation-proof.key
     # write the base64/hex key text into that file
-    chown memassure:memassure /etc/memassure/isolation-proof.key
+    chown limu:limu /etc/limu/isolation-proof.key
 
 The loader refuses a key file that is group/world accessible
 (`mode & 0o077 != 0`) or that does not decode to 32 bytes.
 
-Alternative: `MEMASSURE_ISOLATION_PROOF_KEY` with the base64/hex key in
+Alternative: `LIMU_ISOLATION_PROOF_KEY` with the base64/hex key in
 the environment. Use this only where secrets management injects the
 environment securely; environment values can leak through process
 inspection, crash dumps and child processes.
@@ -52,7 +52,7 @@ Verification at startup/operations:
 
     python3 - <<'PY'
     import os
-    from memassure.core.contracts.isolation import load_isolation_proof_key
+    from limu.core.contracts.isolation import load_isolation_proof_key
     key = load_isolation_proof_key()
     assert key is not None and len(key) == 32, "proof key missing or invalid"
     print("proof key loaded:", len(key), "bytes")

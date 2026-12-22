@@ -1,4 +1,4 @@
-# MEMASSURE-REV-006 Remediation Report
+# LIMU-REV-006 Remediation Report
 
 Status: remediated 2026-12-17 (the three P0 findings of the REV-006
 incremental review of `5d61c5e`, plus the two CI/packaging items).
@@ -70,7 +70,7 @@ count stays at 1.
 ## P0-002 — Approval identity trust root
 
 **The problem.** The operator's approval right came from a
-*session-level environment marker* (`MEMASSURE_HUMAN_PRESENT`). Any
+*session-level environment marker* (`LIMU_HUMAN_PRESENT`). Any
 process in the session could export it, so the marker proved only that
 somebody set a variable — not that the operator approving had seen the
 request being approved. The approval was *ambient*.
@@ -82,7 +82,7 @@ request being approved. The approval was *ambient*.
 * The confirmation is a keyed MAC (HMAC-SHA-256) over the request's
   **challenge** — a digest of the request's own content (operation,
   target, scope, plan). It is valid for that request and no other.
-* The key lives in a **0600 file** (`~/.memassure/approval.key`), not
+* The key lives in a **0600 file** (`~/.limu/approval.key`), not
   in the environment. A provider refuses to use a secret that others
   can read.
 * The approver resolver may now be **request-aware**: it receives the
@@ -90,8 +90,8 @@ request being approved. The approval was *ambient*.
   challenge and decides the trust level itself. Without a matching
   confirmation the operator comes back `TRUSTED_LOCAL`, which cannot
   approve.
-* The CLI prints the challenge with `memassure auth request` and takes
-  `--confirmation` on `memassure auth approve`. The SDK takes the same
+* The CLI prints the challenge with `limu auth request` and takes
+  `--confirmation` on `limu auth approve`. The SDK takes the same
   parameter.
 * `AuthorizationService.confirmation_for(request)` is public: the
   operator has to be able to obtain the confirmation, and the way to
@@ -169,11 +169,11 @@ not used) and a distribution-specific smoke check:
 
 | Distribution | Smoke check |
 |---|---|
-| `memassure-core` | `CheckResult` imports and coerces |
-| `memassure-cli` | `memassure.apps.cli.main` imports; `memassure --help` runs |
-| `memassure-provider-hindsight` | `HindsightProvider` imports |
-| `memassure` (SDK) | `LIMU` constructs; the public API is present |
-| `memassure-mcp` | `LIMUMCPServer` registers tools; a `tools/list` round trip answers |
+| `limu-core` | `CheckResult` imports and coerces |
+| `limu-cli` | `limu.apps.cli.main` imports; `limu --help` runs |
+| `limu-provider-hindsight` | `HindsightProvider` imports |
+| `limu` (SDK) | `LIMU` constructs; the public API is present |
+| `limu-mcp` | `LIMUMCPServer` registers tools; a `tools/list` round trip answers |
 
 The namespace-sharing check keeps both install orders, and each order
 now gets **its own** target directory — previously both matrix legs

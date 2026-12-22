@@ -6,7 +6,7 @@
 | 文档版本 | R1.0 |
 | 文档状态 | Implemented ||
 | 品牌决策状态 | 已完成全量品牌迁移 ||
-| 适用项目 | LIMU（原 MemAssure） |
+| 适用项目 | LIMU（原 LIMU） |
 | 维护范围 | 品牌定位、命名、语言、产品表达与迁移原则 |
 
 ---
@@ -17,11 +17,11 @@
 
 本次品牌决策为：
 
-- 原产品名称：MemAssure
+- 原产品名称：LIMU
 - 新产品品牌：LIMU
 - 中文名称：櫔木
 - 英文品牌名称：LIMU
-- 品牌架构：独立产品品牌，LIMU 直接承接原 MemAssure 产品，不另设母品牌。
+- 品牌架构：独立产品品牌，LIMU 直接承接原 LIMU 产品，不另设母品牌。
 
 本文件只确立品牌与产品表达基线，不代表已经完成 GitHub 仓库、Python Distribution、CLI、Import Namespace、域名或商标的变更。
 
@@ -96,11 +96,11 @@ LIMU 的核心价值不是重新实现底层记忆算法，而是将 Agent Memor
 |---|---|---|
 | 产品品牌 | LIMU | 已确认 |
 | 中文名称 | 櫔木 | 已确认 |
-| 旧产品名称 | MemAssure | 已迁移至 LIMU，历史记录保留 |
-| 仓库名称 | memassure | 迁移完成前保持现状 |
-| Python Distribution | memassure-* | 迁移前保持现状 |
-| Python Namespace | memassure.* | 迁移前保持现状 |
-| CLI | memassure | 迁移前保持现状 |
+| 旧产品名称 | LIMU | 已迁移至 LIMU，历史记录保留 |
+| 仓库名称 | limu | 迁移完成前保持现状 |
+| Python Distribution | limu-* | 迁移前保持现状 |
+| Python Namespace | limu.* | 迁移前保持现状 |
+| CLI | limu | 迁移前保持现状 |
 | 新 CLI 名称 | limu | 候选方案，需单独决策和兼容性评估 |
 | GitHub Organization / Repository | limu / LIMU | 可用性待核查 |
 | 域名 | limu.ai / limu.dev 等 | 可用性与权利状态待核查 |
@@ -109,7 +109,7 @@ LIMU 的核心价值不是重新实现底层记忆算法，而是将 Agent Memor
 
 - 新撰写的品牌介绍使用 LIMU。
 - 历史文档不应机械替换后破坏历史语境、审计结论或原始记录。
-- 迁移期可使用“LIMU (formerly MemAssure)”说明项目沿革。
+- 迁移期可使用“LIMU (formerly LIMU)”说明项目沿革。
 - 代码符号、配置键、API 字段和命令只有在迁移方案批准后才能更名。
 - 不应仅为品牌一致性而破坏现有用户配置、自动化脚本和集成接口。
 
@@ -243,7 +243,7 @@ LIMU does not replace the underlying memory provider or its memory algorithms. I
 
 | 决策项 | 结论 | 状态 |
 |---|---|---|
-| 产品品牌由 MemAssure 更名为 LIMU | 确认 | Approved |
+| 产品品牌由 LIMU 更名为 LIMU | 确认 | Approved |
 | 中文名称使用「櫔木」 | 确认 | Approved |
 | 英文品牌使用 LIMU | 确认 | Approved |
 | 品牌架构为独立产品品牌 | 确认 | Approved |

@@ -2,7 +2,7 @@
 
 - **状态**：Proposed
 - **日期**：2026-12-14
-- **关联审计**：MEMASSURE-AUD-001 / MA-001 / MA-005 / MA-008
+- **关联审计**：LIMU-AUD-001 / MA-001 / MA-005 / MA-008
 - **关联任务**：R11-T01 / R11-T05 / R11-T08
 - **前置**：ADR-007（Rust + Python 策略）
 
@@ -41,15 +41,15 @@ R1.1 审计的裁决是 **Conditional Accept**，P0 整改（R11-T01..T05）未�
 
 ## Decision
 
-### 1. 仓库根固定为 `memassure/`
+### 1. 仓库根固定为 `limu/`
 
-- 工程仓库名 = 产品品牌 = `memassure`。不再使用 `memops-foundry`。
+- 工程仓库名 = 产品品牌 = `limu`。不再使用 `memops-foundry`。
 - 中文名「忆验」保持候选状态（商标核验前不作为 Final）。
 
 ### 2. 首期单语言：Python 实现完整 Core
 
 - ADR-007 的 Rust Core 保持 **Proposed**，**不在 R1 落地**。
-- R1 的 `memassure-core` 用 Python 实现完整 Domain / Contracts / Application /
+- R1 的 `limu-core` 用 Python 实现完整 Domain / Contracts / Application /
   Execution / Authorization / Policy / Evidence。
 - ADR-007 需要修订：R1 阶段 Rust 候选范围收窄为「仅在需要时对 Execution / Authorization
   的性能或内存安全敏感路径做 PoC」，不得成为 R1 的落地前提。
@@ -61,28 +61,28 @@ R1.1 审计的裁决是 **Conditional Accept**，P0 整改（R11-T01..T05）未�
 SAD §5 的依赖约束是**架构测试可验证**的，不是纸面约定。落地为可执行规则：
 
 ```text
-memassure.core.domain        ← 不 import 任何 memassure.* 其他层
-memassure.core.contracts     ← 只依赖 domain
-memassure.core.application    ← 只依赖 domain + contracts（+ authorization/policy/evidence 的接口）
-memassure.core.execution     ← 只依赖 domain + contracts
-memassure.core.authorization ← 只依赖 domain + contracts
-memassure.core.policy        ← 只依赖 domain + contracts
-memassure.core.evidence      ← 只依赖 domain + contracts
-memassure.providers.*        ← 只依赖 contracts（实现 Port）
-memassure.apps.cli           ← 只依赖 application（+ 渲染层）
+limu.core.domain        ← 不 import 任何 limu.* 其他层
+limu.core.contracts     ← 只依赖 domain
+limu.core.application    ← 只依赖 domain + contracts（+ authorization/policy/evidence 的接口）
+limu.core.execution     ← 只依赖 domain + contracts
+limu.core.authorization ← 只依赖 domain + contracts
+limu.core.policy        ← 只依赖 domain + contracts
+limu.core.evidence      ← 只依赖 domain + contracts
+limu.providers.*        ← 只依赖 contracts（实现 Port）
+limu.apps.cli           ← 只依赖 application（+ 渲染层）
 ```
 
 由 `tests/architecture/test_layer_dependencies.py` 自动断言，违反即测试失败（NEG-019 / NEG-020 / NEG-023）。
 
 ### 4. PEP 420 命名空间包 + 多独立分发物
 
-- 各分发物 `src/` 下只放 `memassure/<sub>/<pkg>/`；`memassure/`、`memassure/apps/`、
-  `memassure/providers/` 目录**不放 `__init__.py`**（隐式命名空间包）。
+- 各分发物 `src/` 下只放 `limu/<sub>/<pkg>/`；`limu/`、`limu/apps/`、
+  `limu/providers/` 目录**不放 `__init__.py`**（隐式命名空间包）。
 - 每个分发物独立 `pyproject.toml`、独立 SemVer、独立构建后端声明：
-  `memassure-core` / `memassure-cli` / `memassure-provider-hindsight` /
-  `memassure-mcp` / `memassure`（SDK）。
+  `limu-core` / `limu-cli` / `limu-provider-hindsight` /
+  `limu-mcp` / `limu`（SDK）。
 - 仓库根 `pyproject.toml` 为 uv workspace 根，只负责依赖解析与 `tool.uv.sources`。
-- 唯一 console script：`memassure` → `memassure.apps.cli:main`。
+- 唯一 console script：`limu` → `limu.apps.cli:main`。
 - 已实测：PEP 420 命名空间下多分发物可同时 editable 安装并正确 import（见
   `docs/architecture/PACKAGING-NOTE.md`）。
 
@@ -123,8 +123,8 @@ memassure.apps.cli           ← 只依赖 application（+ 渲染层）
 
 ## Negative Acceptance Tests
 
-- `memassure.core.domain` import 任一上层或 adapter → 架构测试失败。
-- `memassure.apps.cli` 直接 import `memassure.providers.*` → 架构测试失败（业务逻辑不得在 CLI）。
+- `limu.core.domain` import 任一上层或 adapter → 架构测试失败。
+- `limu.apps.cli` 直接 import `limu.providers.*` → 架构测试失败（业务逻辑不得在 CLI）。
 - CLI 同名参数 `--json` 与 `--output json` 并存 → 发布检查失败。
 - Operation=SUCCEEDED 且含 Check=FAIL → 退出码必须非 0。
 - 含 WARN/NOT_CHECKED 且无 FAIL → 退出码必须为 2。

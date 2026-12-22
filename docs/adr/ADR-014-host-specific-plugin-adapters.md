@@ -44,4 +44,4 @@ Hermes、Cursor、Codex 分别适配其实际扩展机制；优先复用 Skill�
 
 ## R1.1 审计修订提案（Proposed）
 
-Plugin 包名采用 `memassure-plugin-<host>` 候选规则，但每个宿主的安装、Manifest、权限和调用机制必须分别验证。Plugin 不复制业务实现，不得绕过统一 Application Policy。跨进程集成可选择本地 MCP/CLI；同进程集成可调用受支持 Application API。
+Plugin 包名采用 `limu-plugin-<host>` 候选规则，但每个宿主的安装、Manifest、权限和调用机制必须分别验证。Plugin 不复制业务实现，不得绕过统一 Application Policy。跨进程集成可选择本地 MCP/CLI；同进程集成可调用受支持 Application API。

@@ -2,9 +2,9 @@
 
 - **状态**：Proposed
 - **日期**：2026-12-15
-- **关联审计**：MEMASSURE-AUD-002 / AUD-002-F01 / AUD-002-001
+- **关联审计**：LIMU-AUD-002 / AUD-002-F01 / AUD-002-001
 - **修订**：ADR-005、ADR-019
-- **实现**：`core/src/memassure/core/authorization/identity.py`
+- **实现**：`core/src/limu/core/authorization/identity.py`
 
 ## Context
 
@@ -17,7 +17,7 @@ service.approve(request_id, approved_by="local-admin")
 
 字符串比较无法证明调用者的身份。任何能传入 `--approved-by local-admin` 的调用方
 ——包括 Agent 运行时——都会被当作管理员。审批边界因此形同虚设
-（MEMASSURE-AUD-002 F01）。
+（LIMU-AUD-002 F01）。
 
 同时，Requester / Approver / Executor 三个角色没有可表达的分离语义：
 在单一管理员账户下，Agent 侧与人类侧是同一个主体，SoD 规则无法落地。
@@ -79,10 +79,10 @@ CI runner、`script` 调用、以及分配了伪终端的 Agent harness 都满�
 审批权需要第二个独立信号：操作者显式声明人类在场。
 
 ```bash
-export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
+export LIMU_HUMAN_PRESENT=interactive-operator-confirmed
 ```
 
-该标记的值是特异的：`MEMASSURE_HUMAN_PRESENT=1` 不生效，确保设置它是
+该标记的值是特异的：`LIMU_HUMAN_PRESENT=1` 不生效，确保设置它是
 操作者的**刻意行为**，而非某个包装脚本的副作用。
 
 | 场景 | `trust_level` | 可审批 |

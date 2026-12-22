@@ -2,16 +2,16 @@
 
 - **状态**：Proposed
 - **日期**：2026-12-15
-- **关联审计**：MEMASSURE-AUD-002 / AUD-002-F04 / AUD-002-004
+- **关联审计**：LIMU-AUD-002 / AUD-002-F04 / AUD-002-004
 - **修订**：ADR-006、ADR-023
-- **实现**：`core/src/memassure/core/evidence/redaction.py`
+- **实现**：`core/src/limu/core/evidence/redaction.py`
 
 ## Context
 
 ADR-006 要求「先有证据，再有结论」，并要求输出经过脱敏。实现把脱敏做成了
 **分级**：`strict` / `standard` / `off`。
 
-MEMASSURE-AUD-002 F04 指出这个设计有两个真实缺陷：
+LIMU-AUD-002 F04 指出这个设计有两个真实缺陷：
 
 1. **连接字符串脱敏受 level 控制。** `OFF` 级别下，PostgreSQL / MySQL / Redis
    DSN 里的用户名和密码会原样输出。

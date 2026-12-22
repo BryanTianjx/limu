@@ -2,7 +2,7 @@
 
 - **状态**: Accepted
 - **日期**: 2026-12-17
-- **关联审计**: MEMASSURE-REV-006 (P0-001, P0-002, P0-003)
+- **关联审计**: LIMU-REV-006 (P0-001, P0-002, P0-003)
 - **修订**: ADR-025 (grant claim), ADR-028 / ADR-029 (principal trust), ADR-020 (isolation)
 
 ## Context
@@ -15,7 +15,7 @@ state-enum addition did not close:
   provider write but *before* `complete_claim()` would let the same
   work run again. The duplicate side effect was real.
 * **P0-002** — the operator's approval right came from a *session-level
-  environment marker* (`MEMASSURE_HUMAN_PRESENT`). Any process in the
+  environment marker* (`LIMU_HUMAN_PRESENT`). Any process in the
   session could export it, so the marker proved only that somebody set
   a variable — not that the operator approving had seen the request.
 * **P0-003** — the isolation guard read a caller-supplied
@@ -70,7 +70,7 @@ The approval now has two independent halves:
 
 The confirmation is a keyed MAC (HMAC-SHA-256) produced by an
 `ApprovalProvider`. The default provider, `FileApprovalProvider`, keys
-on a 32-byte secret in a **0600 file** (`~/.memassure/approval.key`),
+on a 32-byte secret in a **0600 file** (`~/.limu/approval.key`),
 not in the environment. A provider refuses to use a secret that is
 readable by others.
 
@@ -87,8 +87,8 @@ request, so it can check the confirmation against *this* request's
 challenge and decide the trust level itself. A resolver that takes no
 positional argument keeps the older, identity-only behaviour.
 
-The CLI prints the challenge with `memassure auth request` and accepts
-`--confirmation` on `memassure auth approve`.
+The CLI prints the challenge with `limu auth request` and accepts
+`--confirmation` on `limu auth approve`.
 
 ### 3. The isolation guard verifies the proof; the caller supplies it, not the verdict
 
@@ -143,7 +143,7 @@ cannot be acted on.
   another provider, expired, or unverifiable, is refused. The
   production-bank test now observes the refusal at the *guard*, which
   is stronger than the old "the body noticed".
-- The `memassure` namespace no longer accepts an `isolation` metadata
+- The `limu` namespace no longer accepts an `isolation` metadata
   mapping. The application layer passes `ISOLATION_PROOF_KEY`.
 
 ## Verification

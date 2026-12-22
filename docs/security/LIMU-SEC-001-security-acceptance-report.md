@@ -1,12 +1,12 @@
-# MEMASSURE-SEC-001 安全验收报告 (G0 Security Gate)
+# LIMU-SEC-001 安全验收报告 (G0 Security Gate)
 
-> 文档编号：MEMASSURE-SEC-001
+> 文档编号：LIMU-SEC-001
 > 版本：R1.0
 > 状态：Pass（G0 全部通过；真实 Forgejo CI 证据已补齐）
 > 审计基准 SHA：`6d3b7b4a4a2262a5edbc6ef5c7f7c7aee6b7b925`（CI 实跑）/ `0bf50e2c955686f7fb9126676dc133b09b1822c9`（源码审计基线）
 > 执行时间：2026-12-21T00:41Z（UTC）／2026-12-21 08:41 +08:00（CI 实跑）；2026-12-20T16:11:16Z（源码审计）
 > 任务编号：PRR-002
-> CI 运行 URL：`https://forgejo.lan:3300/bryan/memassure/actions/runs/43` ～ `.../runs/48`（runs 43–48 全 success）
+> CI 运行 URL：`https://forgejo.lan:3300/bryan/limu/actions/runs/43` ～ `.../runs/48`（runs 43–48 全 success）
 
 ---
 
@@ -101,7 +101,7 @@ env -u PYTHONPATH .venv/bin/python -m pytest tests/negative/ -q --no-header
 | mypy | `uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports` | 79 文件，0 issues | 0 |
 | ruff check | `uv run ruff check .` | All checks passed | 0 |
 | ruff format | `uv run ruff format --check .` | 217 files already formatted | 0 |
-| pytest (全量 + 覆盖率) | `uv run pytest --cov=memassure --cov-report=xml` | 556 passed / 2 skipped；`--include="*/memassure/core/*"` 门槛 TOTAL 83%，exit 0 | 0 |
+| pytest (全量 + 覆盖率) | `uv run pytest --cov=limu --cov-report=xml` | 556 passed / 2 skipped；`--include="*/limu/core/*"` 门槛 TOTAL 83%，exit 0 | 0 |
 
 ### 3.3 关键负向测试的执行真实性说明
 
@@ -123,9 +123,9 @@ env -u PYTHONPATH .venv/bin/python -m pytest tests/negative/ -q --no-header
 
 ## 3.5 真实 Forgejo CI 流水线执行证据（commit `6d3b7b4`）
 
-**Runner**：memassure-host-runner（act_runner v0.2.0，host executor，systemd `act-runner-host.service`）
+**Runner**：limu-host-runner（act_runner v0.2.0，host executor，systemd `act-runner-host.service`）
 **环境**：WSL2 Ubuntu (Linux 6.18.58.1)，Python 3.14.4，uv 0.14.0
-**Forgejo**：17.0.3+gitea-1.22.0，仓库 `bryan/memassure`（private），入口 `https://forgejo.lan:3300`
+**Forgejo**：17.0.3+gitea-1.22.0，仓库 `bryan/limu`（private），入口 `https://forgejo.lan:3300`
 
 ### 3.5.1 Workflow 与 Job 结果
 
@@ -175,8 +175,8 @@ total=14 pass=14 fail=0
 # Job 88 (ci-package/pep420-matrix) — PEP 420 两种安装顺序
 ### PASS build-core / build-apps/cli / build-providers/hindsight /
 ### PASS build-interfaces/sdk-python / build-interfaces/mcp-server (exit 0)
-### PASS install-memassure-core / install-memassure-cli /
-### PASS install-memassure-provider-hindsight / install-memassure / install-memassure-mcp (exit 0)
+### PASS install-limu-core / install-limu-cli /
+### PASS install-limu-provider-hindsight / install-limu / install-limu-mcp (exit 0)
 ### PASS pep420-order-core-cli-provider-sdk-mcp (exit 0)
 ### PASS pep420-order-mcp-sdk-provider-cli-core (exit 0)
 total=12 pass=12 fail=0
@@ -202,7 +202,7 @@ total=2 pass=2 fail=0
 ### PASS sync-uv-lock / plugin-guard (exit 0)    → total=2 pass=2 fail=0
 ```
 
-日志归档：`/tmp/ci002-logs/job-{85..96}.log`（Forgejo API `GET /api/v1/repos/bryan/memassure/actions/jobs/{id}/logs` 原始返回）。
+日志归档：`/tmp/ci002-logs/job-{85..96}.log`（Forgejo API `GET /api/v1/repos/bryan/limu/actions/jobs/{id}/logs` 原始返回）。
 
 ### 3.5.3 G0 相关 Job 的具体意义
 
@@ -281,7 +281,7 @@ total=2 pass=2 fail=0
 | **Current Source** | WSL2 `/etc/hosts`；`/srv/personal-forgejo/runner/config.yml`（container options、api 段） |
 | **Latest Commit** | `0bf50e2`（CI 配置基线） |
 | **Implementation** | 部分实现 —— `/etc/hosts` 已加入 `127.0.0.1 forgejo.lan`（`sudo sh -c 'echo ... >> /etc/hosts'`，退出码 0）；runner config 已加入 `api.url` / `api.admin_api_url` / `api.default_actions_url` 与 `--add-host=forgejo.lan:host-gateway` |
-| **Test Evidence** | `getent hosts forgejo.lan` → `127.0.0.1 forgejo.lan`；`curl -k https://forgejo.lan:3300/` → **HTTP 200**；`git clone http://127.0.0.1:3000/bryan/memassure.git` → exit 0，clone 出完整工作树 |
+| **Test Evidence** | `getent hosts forgejo.lan` → `127.0.0.1 forgejo.lan`；`curl -k https://forgejo.lan:3300/` → **HTTP 200**；`git clone http://127.0.0.1:3000/bryan/limu.git` → exit 0，clone 出完整工作树 |
 | **CI Evidence** | Forgejo runs 1–18（commit `6294aed`/`cabf26a`/`5749573`）全部 failure，根因均为 checkout；runs 19–24（commit `0bf50e2`）状态 `waiting`，修复后尚未被 runner 领取执行 |
 | **Negative Test** | 修复前 `act_runner exec` 全部 6 个 workflow 均 exit 1，错误为 `Could not connect to server`；修复后本机 HTTP clone exit 0 |
 | **Status** | **BLOCKED**（基础设施层面已修复；真实 CI 执行待 runner 领取队列中的 6 个 run） |

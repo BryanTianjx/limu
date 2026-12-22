@@ -1,10 +1,10 @@
-# MEMASSURE-REV-009 — 整改审计结论（R1–R4 已实施）
+# LIMU-REV-009 — 整改审计结论（R1–R4 已实施）
 
 审计日期：2026-12-19
-对象：`BryanTianjx/memassure`（main，提交 `1a67b5c`）
+对象：`BryanTianjx/limu`（main，提交 `1a67b5c`）
 审计方法：独立工程复审。以代码实现、调用链、负向测试与实际 CI/本地验证结果为据，不以提交说明或测试数量认定缺陷关闭。
 
-> 安全敏感环境变量（`MEMASSURE_APPROVAL_CONFIRMATION`、`MEMASSURE_HUMAN_PRESENT`、`MEMASSURE_APPROVAL_KEY`、`MEMASSURE_DEPLOYMENT_MODE`）仅在本文提及名称，其值不记录。
+> 安全敏感环境变量（`LIMU_APPROVAL_CONFIRMATION`、`LIMU_HUMAN_PRESENT`、`LIMU_APPROVAL_KEY`、`LIMU_DEPLOYMENT_MODE`）仅在本文提及名称，其值不记录。
 
 ---
 
@@ -73,18 +73,18 @@ PLAN+write -> refused: True | calls: 0
 
 ### 2.1 F-002：部署模式信任来源
 
-修复前 `Executor`/CLI/SDK 三处 `os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")`。R2.1 已让三者**一致**，但来源仍是环境变量——子进程可降级。
+修复前 `Executor`/CLI/SDK 三处 `os.environ.get("LIMU_DEPLOYMENT_MODE", "basic")`。R2.1 已让三者**一致**，但来源仍是环境变量——子进程可降级。
 
 新增 `core/execution/deployment_mode.py`：
 
-- 信任根：`~/.config/memassure/deployment.json`（默认 0600），可 `MEMASSURE_DEPLOYMENT_CONFIG` 覆盖；
+- 信任根：`~/.config/limu/deployment.json`（默认 0600），可 `LIMU_DEPLOYMENT_CONFIG` 覆盖；
 - 规则：信任根优先；环境只能**升级**（production 无视 basic）；无配置则 basic；
 - 信任根存在但不可读/不可解析/权限过宽 → 抛 `DeploymentConfigError`（不静默降级）；
 - 解析结果记录 `source`（trusted_config/environment/default）与 `detail`，降级尝试可见。
 
-> **2026-12-20 更正（实测）**：本条当时写"`MEMASSURE_DEPLOYMENT_CONFIG` 覆盖"未被视为降级路径。实测证明它是：`MEMASSURE_DEPLOYMENT_MODE` 确实只影响级别方向，但 `MEMASSURE_DEPLOYMENT_CONFIG` 走的是**替换信任根**的路子——形式上没降低级别，是**换了一个更弱的主张者**。实测：信任根声明 `production` 时，把该环境变量指向另一个 0600 的 `basic` 文件 → 解析结果变为 `basic`。
+> **2026-12-20 更正（实测）**：本条当时写"`LIMU_DEPLOYMENT_CONFIG` 覆盖"未被视为降级路径。实测证明它是：`LIMU_DEPLOYMENT_MODE` 确实只影响级别方向，但 `LIMU_DEPLOYMENT_CONFIG` 走的是**替换信任根**的路子——形式上没降低级别，是**换了一个更弱的主张者**。实测：信任根声明 `production` 时，把该环境变量指向另一个 0600 的 `basic` 文件 → 解析结果变为 `basic`。
 >
-> 这与 REV-009-F002 "环境不是信任根" 的主张冲突，且**不依赖 O2**——任何能影响进程环境的调用方都能利用。已立为 **M1-08（P0，独立缺陷）**，见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`。修复方案 A（移除该环境变量）的代价已核实：仅 1 处测试依赖它，且 `resolve_deployment_mode(config_path=..., environ={})` 的参数注入路径已被现有测试广泛使用。
+> 这与 REV-009-F002 "环境不是信任根" 的主张冲突，且**不依赖 O2**——任何能影响进程环境的调用方都能利用。已立为 **M1-08（P0，独立缺陷）**，见 `docs/roadmap/LIMU-M1-use-case-runtime-matrix.md`。修复方案 A（移除该环境变量）的代价已核实：仅 1 处测试依赖它，且 `resolve_deployment_mode(config_path=..., environ={})` 的参数注入路径已被现有测试广泛使用。
 >
 > **2026-12-20 已修复（M1-08）**：该变量降级为 **fallback only**——只在默认信任根不存在时被consulted，且此时 `source=environment`（审计可见）；默认信任根存在时被忽略，重定向尝试记入 audit detail。fallback 无法替换一个已存在的信任根。新增 10 项负向测试，回退修复后 6 项失败（反向验证）。
 
@@ -170,8 +170,8 @@ SDK 把 authorization/evidence/events/executor 组装在一个类中。单入口
 | 全部测试 | `uv run pytest -q` | **464 passed, 2 skipped** |
 | Ruff | `uv run ruff check .` | All checks passed |
 | mypy | `uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports` | no issues in 73 source files |
-| core 覆盖率（CI 门槛 75%） | `coverage report --include="*/memassure/core/*" --fail-under=75` | **81%**（3827 stmts, 741 miss） |
-| CLI help/version | `uv run memassure --help` / `version --output json` | 通过 |
+| core 覆盖率（CI 门槛 75%） | `coverage report --include="*/limu/core/*" --fail-under=75` | **81%**（3827 stmts, 741 miss） |
+| CLI help/version | `uv run limu --help` / `version --output json` | 通过 |
 | compileall | `python -m compileall -q core apps providers interfaces` | OK |
 | entrypoint 一致性 | `pytest tests/test_entrypoint_consistency.py` | 9 passed |
 | plugin capability guard | `pytest tests/architecture/test_plugin_capability_status.py` | 4 passed |
@@ -187,9 +187,9 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 3. **证据 MAC 的残余**（R5）：MAC 密钥不在 Store 内，能证明"未持密钥者改过"；但持有密钥的生产者本身可造假——这超出 MAC 能覆盖的范围（需可信时间/外部公证）。
 4. **F-011 运行时**：入口点的"无 grant 即拒绝"**已覆盖**——NEG-002（apply 无 grant 拒绝并留证据）、NEG-003（非 CLI 路径也拒）、NEG-018（MCP 无 grant 拒）、`test_rev009_r1`（APPLY 无 grant 拒）。R7 已补完整依赖矩阵（11 包/5 顶层、动态导入检测）。"每个内部 Use Case 都走同一 Executor/审计"的**逐用例运行时矩阵**仍待做。
 
-   > **2026-12-20 更正（实测）**：本条原写"矩阵是覆盖广度非缺口"。逐用例实测证明**这一推断过于乐观**——矩阵立项（`docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`）立即暴露了一个真实缺陷：`workflow.audit` / `workflow.launch` / `workflow.reliability` 从未在受信操作注册表声明为 READ，自 `b6502dc`（REV-007 引入注册表）起**三个 workflow 命令全部无法运行**（实测 `status=FAILED`、`refused=true`、exit_code=3），且测试套件对这三个 Use Case **零覆盖**。入口点抽样覆盖看不到它——这正是矩阵的必要性。
+   > **2026-12-20 更正（实测）**：本条原写"矩阵是覆盖广度非缺口"。逐用例实测证明**这一推断过于乐观**——矩阵立项（`docs/roadmap/LIMU-M1-use-case-runtime-matrix.md`）立即暴露了一个真实缺陷：`workflow.audit` / `workflow.launch` / `workflow.reliability` 从未在受信操作注册表声明为 READ，自 `b6502dc`（REV-007 引入注册表）起**三个 workflow 命令全部无法运行**（实测 `status=FAILED`、`refused=true`、exit_code=3），且测试套件对这三个 Use Case **零覆盖**。入口点抽样覆盖看不到它——这正是矩阵的必要性。
    >
-   > **2026-12-20 已修复（M1-01）**：operation type 改为 `memassure.core.contracts.operation_types` 的具名常量（调用点与注册表共用，无法漂移），三个 workflow 类型已声明为 READ。实测三个命令 `refused=false`；两个依赖它们的 Skill（`memory-acceptance-report` / `memory-reliability-audit`）链路实测跑通。新增 9 项负向测试，回退修复后 4 项失败（反向验证）。
+   > **2026-12-20 已修复（M1-01）**：operation type 改为 `limu.core.contracts.operation_types` 的具名常量（调用点与注册表共用，无法漂移），三个 workflow 类型已声明为 READ。实测三个命令 `refused=false`；两个依赖它们的 Skill（`memory-acceptance-report` / `memory-reliability-audit`）链路实测跑通。新增 9 项负向测试，回退修复后 4 项失败（反向验证）。
 5. **F-010（Secret 创建）**：源码已为 `O_EXCL|O_NOFOLLOW`（此前已修），复核确认无需改动——审计报告中部分发现已存在，本次以实际代码核验而非信任报告。
 
 ---
@@ -206,7 +206,7 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 
 ## 8. 剩余 P1 整改立项（R5–R7 + 其他问题）
 
-已立项，见 [`MEMASSURE-REV-009-P1-backlog.md`](MEMASSURE-REV-009-P1-backlog.md) 与
+已立项，见 [`LIMU-REV-009-P1-backlog.md`](LIMU-REV-009-P1-backlog.md) 与
 [`DELIVERY-CAPABILITY-STATUS.md`](../architecture/DELIVERY-CAPABILITY-STATUS.md)。
 
 | 项 | 内容 | 状态 |
@@ -220,7 +220,7 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 
 剩余真实缺口（未做，原因见 backlog 台账）：远端锚定需 OS/远端隔离（非单机可证）；证据 MAC 无法防止持密钥生产者造假；O2 原生 Plugin 的**接口**已定（`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`，Proposed），实现待立项，且依赖组合根工厂等前置缺口。
 
-**F-011 修正（2026-12-20 实测）**：入口点拒绝已由 NEG-002/003/018 + r1 覆盖，这一条成立；但"逐内部 Use Case 运行时矩阵"**不是纯覆盖广度**——立项实测发现 `workflow.audit`/`workflow.launch`/`workflow.reliability` 从 REV-007 起即无法运行（受信注册表未声明为 READ），测试零覆盖。矩阵立项见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`（M1-01 缺陷 + M1-02 矩阵 + M1-05 清理 + M1-03/04/06 前置缺口）。
+**F-011 修正（2026-12-20 实测）**：入口点拒绝已由 NEG-002/003/018 + r1 覆盖，这一条成立；但"逐内部 Use Case 运行时矩阵"**不是纯覆盖广度**——立项实测发现 `workflow.audit`/`workflow.launch`/`workflow.reliability` 从 REV-007 起即无法运行（受信注册表未声明为 READ），测试零覆盖。矩阵立项见 `docs/roadmap/LIMU-M1-use-case-runtime-matrix.md`（M1-01 缺陷 + M1-02 矩阵 + M1-05 清理 + M1-03/04/06 前置缺口）。
 
 ---
 
@@ -228,5 +228,5 @@ Bandit：HIGH 0（CI 门槛 `--severity-level high`）。MEDIUM/LOW 共 61 条�
 
 1. **请求 push 授权**以触发远端 CI（O3，阻断级验收）——本机 488/ruff/mypy/coverage 已绿。
 2. 若 CI 全绿：逐项建立"原始发现/代码位置/修复提交/负向测试/远端证据"后关闭 Issue（不批量）。
-3. **M1-01 缺陷修复**（三个 workflow 无法运行，见 `docs/roadmap/MEMASSURE-M1-use-case-runtime-matrix.md`）——P0，已立项。
+3. **M1-01 缺陷修复**（三个 workflow 无法运行，见 `docs/roadmap/LIMU-M1-use-case-runtime-matrix.md`）——P0，已立项。
 4. O2 原生 Host Plugin：接口已定（`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`，Proposed）；实现待用户决策，且依赖 M1-03（组合根工厂）/M1-04/M1-06。

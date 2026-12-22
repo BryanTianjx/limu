@@ -8,8 +8,8 @@ architecture diagrams are not read as claiming more than exists.
 
 | Capability | Where | Notes |
 |---|---|---|
-| CLI | `apps/cli` (`memassure`) | deploy, doctor, backup/restore, workflow, operation/evidence inspection |
-| Python SDK | `interfaces/sdk-python` (`memassure.sdk`) | composes the core; provider via factory/registry |
+| CLI | `apps/cli` (`limu`) | deploy, doctor, backup/restore, workflow, operation/evidence inspection |
+| Python SDK | `interfaces/sdk-python` (`limu.sdk`) | composes the core; provider via factory/registry |
 | MCP Server | `interfaces/mcp-server` | tool surface over the use cases |
 | Hindsight provider adapter | `providers/hindsight` | the first-party provider adapter |
 | 8 task Skills | skills/ | host integration through skills, not a plugin |
@@ -26,7 +26,7 @@ architecture diagrams are not read as claiming more than exists.
 
 | Capability | Status | What would make it delivered |
 |---|---|---|
-| `memassure-plugin-<host>` Host Plugin | **Planned** (ADR-014; interface defined in ADR-014-R1.2, still Proposed) | an installable plugin package with a host manifest, permission model, lifecycle and a compatibility matrix |
+| `limu-plugin-<host>` Host Plugin | **Planned** (ADR-014; interface defined in ADR-014-R1.2, still Proposed) | an installable plugin package with a host manifest, permission model, lifecycle and a compatibility matrix |
 | Full multi-provider matrix | planned | additional adapters + conformance tests |
 
 ## Known defects (not yet fixed)
@@ -35,8 +35,8 @@ None. The two defects found on 2026-12-20 were fixed the same day:
 
 | Defect | Status | Where |
 |---|---|---|
-| `workflow.audit` / `workflow.launch` / `workflow.reliability` were not declared READ in the trusted operation registry, so the three `memassure workflow <name>` commands could not run (exit 3) | **fixed** — the operation types are now named constants shared by the call site and the registry | `core/src/memassure/core/contracts/operation_types.py`, `core/src/memassure/core/execution/operations.py`; M1-01 |
-| `MEMASSURE_DEPLOYMENT_CONFIG` could redirect the deployment trust root to another 0600 file, downgrading a production deployment to `basic` | **fixed** — the variable is now a fallback, consulted only when the default trust root does not exist | `core/src/memassure/core/execution/deployment_mode.py`; M1-08 |
+| `workflow.audit` / `workflow.launch` / `workflow.reliability` were not declared READ in the trusted operation registry, so the three `limu workflow <name>` commands could not run (exit 3) | **fixed** — the operation types are now named constants shared by the call site and the registry | `core/src/limu/core/contracts/operation_types.py`, `core/src/limu/core/execution/operations.py`; M1-01 |
+| `LIMU_DEPLOYMENT_CONFIG` could redirect the deployment trust root to another 0600 file, downgrading a production deployment to `basic` | **fixed** — the variable is now a fallback, consulted only when the default trust root does not exist | `core/src/limu/core/execution/deployment_mode.py`; M1-08 |
 
 ## Rules for docs and diagrams
 
@@ -46,6 +46,6 @@ None. The two defects found on 2026-12-20 were fixed the same day:
    now annotates Host Plugin as Planned).
 3. "Integration through Skills" is not evidence of a plugin.
 
-See `docs/audits/MEMASSURE-AUD-002-comprehensive-engineering-audit-and-remediation-baseline.md`
+See `docs/audits/LIMU-AUD-002-comprehensive-engineering-audit-and-remediation-baseline.md`
 (F19) and `docs/architecture/SAD-001-system-architecture.md` for the
 decisions this status reflects.
