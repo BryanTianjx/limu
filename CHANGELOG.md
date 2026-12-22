@@ -97,6 +97,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   acceptance report.
 - **Packaging.** A uv workspace with five independently versioned
   distributions sharing a PEP 420 implicit namespace.
+- **A machine-readable release gate manifest.** The CI gate scripts
+  record the real exit code of every command a job runs; the manifest
+  turns those records into the answer a release decision needs. It
+  reports one state per gate group (G0 security, G1 architecture,
+  G2 provider contract, G3 package matrix, G4 backup/restore,
+  G5 release packaging) and keeps *did not run* apart from *passed*:
+  a group with no recorded command is `NOT_CHECKED`, never `PASS`. A
+  P0 security failure fails the whole release gate, and a failure in
+  a group nobody classified fails it too. The manifest is written by
+  `ci/gate.sh` next to the job's evidence and published by
+  `ci/release_gate.sh`.
+- **An install, uninstall and rollback drill.** The release gate now
+  installs the five distributions, removes them one at a time, checks
+  that the survivors still work, and rolls the removals back. It also
+  installs the SDK and the MCP server *without* the provider, which is
+  the state a customer lands in: the server starts, and the missing
+  provider is reported as a clear message instead of a traceback.
 
 ### Changed
 
@@ -170,6 +187,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the lock is created, the lock is opened with `O_NOFOLLOW`, and a
   lock that is not a private, self-owned regular file is refused
   rather than used.
+- **The MCP server let a missing provider escape as an unhandled
+  exception.** A provider that is not installed raised a raw
+  `ImportError` out of the tool call, so the MCP boundary could not
+  report it as what it is: a usage error. The server now converts it
+  into a tool error that names the distribution to install and
+  carries no traceback.
+- **The CI gate scripts wrote their evidence into the wrong
+  directory.** Each script set its evidence directory *after*
+  sourcing the gate helper, so the helper's default won and every
+  job's records landed in one flat directory, overwriting each
+  other's manifest. The evidence directory is now set first.
 
 ### Known limitations
 

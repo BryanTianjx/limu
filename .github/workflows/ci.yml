@@ -411,3 +411,27 @@ jobs:
       # job is the code-level capability gate and runs independently.
       - name: Host plugin capability guard
         run: uv run pytest tests/architecture/test_plugin_capability_status.py -q
+
+  release-gate:
+    name: release-gate-manifest
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+      # The release gate runs one real check per gate group (G0..G5)
+      # and writes the machine-readable manifest that says what the
+      # gate decided. A group whose check did not run is NOT_CHECKED
+      # in the manifest, never PASS.
+      - name: Run the release gate
+        run: bash ci/release_gate.sh
+      - name: Upload the release gate manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-manifest
+          path: ci-evidence/release-gate/gate-manifest.json

@@ -20,7 +20,7 @@ arbitrary-shell or arbitrary-file tool, by design.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.application import UseCaseResult
 
@@ -203,13 +203,24 @@ class MemAssureMCPServer:
     without a running MCP transport.
     """
 
-    def __init__(self, *, mode: str = "basic", requested_by: str = "mcp-client"):
+    def __init__(
+        self,
+        *,
+        mode: str = "basic",
+        requested_by: str = "mcp-client",
+        client: Optional[Any] = None,
+    ):
         """Create the server.
 
         Args:
             mode: the deployment profile.
             requested_by: the principal recorded on the operations this
                 server runs.
+            client: the SDK client to use. It is a composition seam: the
+                default is the SDK's own client, and a caller may
+                supply one whose provider is already built. The MCP
+                server itself stays an adapter either way -- it calls
+                the same use cases through the same executor.
         """
         from memassure.sdk import MemAssure
 
@@ -218,7 +229,7 @@ class MemAssureMCPServer:
         # The MCP channel is its own identity: an MCP client is the agent
         # side, identified but never trusted to approve
         # (MEMASSURE-AUD-002 F01).
-        self.client = MemAssure(
+        self.client = client or MemAssure(
             mode=mode,
             requested_by=requested_by,
             authorization_channel="mcp",
@@ -448,7 +459,15 @@ class MemAssureMCPServer:
                 f"tool {name!r} is missing required argument(s): " + ", ".join(missing)
             )
 
-        result = tool.handler(args)
+        try:
+            result = tool.handler(args)
+        except ImportError as exc:
+            # A missing dependency at the boundary is a *usage*
+            # error, not a failed operation: the caller is told what
+            # is missing, and the traceback stays inside the process.
+            # The message is the one the SDK curated -- it names the
+            # distribution to install and carries no provider payload.
+            raise ToolError(f"the tool could not run: {exc}") from None
         return _result_to_payload(result)
 
     def capabilities(self) -> Dict[str, Any]:

@@ -45,7 +45,7 @@ gate() {
 }
 
 summary() {
-  local total pass
+  local total pass manifest_rc
   mkdir -p "$EVIDENCE_DIR"
   total="$(wc -l < "$EVIDENCE_DIR/commands.tsv" | tr -d ' ')"
   pass="$(awk -F'\t' '$2==0' "$EVIDENCE_DIR/commands.tsv" | wc -l | tr -d ' ')"
@@ -55,5 +55,31 @@ summary() {
     echo "python=${PYTHON:-$(python3 --version 2>&1)}"
     echo "total=$total pass=$pass fail=$((total - pass))"
   } | tee "$EVIDENCE_DIR/summary.txt"
-  [ "$((total - pass))" -eq 0 ]
+
+  # The machine-readable release gate manifest (REV-011). The summary
+  # above says which commands ran; the manifest says what the gate
+  # groups decided, and it keeps "did not run" apart from "passed" --
+  # a group with no recorded command is NOT_CHECKED, never PASS.
+  #
+  # The manifest is a deliverable of the job, so a failure to produce
+  # it fails the job: an unwritten manifest is not a passing gate.
+  manifest_rc=0
+  if command -v python3 >/dev/null 2>&1; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/gate_manifest.py" \
+      --evidence-dir "$EVIDENCE_DIR" >/dev/null || manifest_rc=$?
+  else
+    echo "### FAIL gate-manifest (python3 is not available)" >&2
+    manifest_rc=1
+  fi
+  if [ "$manifest_rc" -ne 0 ]; then
+    echo "### FAIL gate-manifest (exit $manifest_rc)" >&2
+  fi
+
+  if [ "$((total - pass))" -ne 0 ]; then
+    return 1
+  fi
+  if [ "$manifest_rc" -ne 0 ]; then
+    return "$manifest_rc"
+  fi
+  return 0
 }
