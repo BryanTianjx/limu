@@ -352,7 +352,7 @@ def resolve_local_principal(
 #: assert human attendance explicitly. Without it the session is
 #: :attr:`TrustLevel.TRUSTED_LOCAL` -- identified and auditable, but
 #: **not** able to approve.
-HUMAN_PRESENCE_ENV = "MEMASSURE_HUMAN_PRESENT"
+HUMAN_PRESENCE_ENV = "LIMU_HUMAN_PRESENT"
 
 #: The value the presence marker must carry.
 #:
@@ -366,7 +366,7 @@ HUMAN_PRESENCE_VALUE = "interactive-operator-confirmed"
 #:
 #: REV-006-P0-002: a session-level marker is not a trust root. Any
 #: process in the session's environment can export
-#: ``MEMASSURE_HUMAN_PRESENT``, so the marker proves only that
+#: ``LIMU_HUMAN_PRESENT``, so the marker proves only that
 #: somebody set a variable -- not that the operator who is approving
 #: *this request* saw *this request*.
 #:
@@ -386,7 +386,7 @@ HUMAN_PRESENCE_VALUE = "interactive-operator-confirmed"
 #: The credential that carries the confirmation lives in
 #: :mod:`limu.core.authorization.approval`, which is where the
 #: trust root itself is defined.
-APPROVAL_CHALLENGE_ENV = "MEMASSURE_APPROVAL_CHALLENGE"
+APPROVAL_CHALLENGE_ENV = "LIMU_APPROVAL_CHALLENGE"
 
 
 def approval_challenge(
@@ -435,7 +435,7 @@ def _is_interactive() -> bool:
     if not os.isatty(0) or not os.isatty(2):
         return False
     # A pipeline sets these; an interactive shell does not.
-    if os.environ.get("MEMASSURE_NON_INTERACTIVE"):
+    if os.environ.get("LIMU_NON_INTERACTIVE"):
         return False
     return True
 

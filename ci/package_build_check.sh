@@ -17,10 +17,10 @@ done
 
 gate install-all-clean-venv bash -c '
   set -euo pipefail
-  rm -rf /tmp/memassure-full-venv
-  uv venv --python 3.12 /tmp/memassure-full-venv
-  uv pip install --no-cache --python /tmp/memassure-full-venv/bin/python "$DIST_DIR"/*.whl
-  /tmp/memassure-full-venv/bin/python ci/wheel_check.py
+  rm -rf /tmp/limu-full-venv
+  uv venv --python 3.12 /tmp/limu-full-venv
+  uv pip install --no-cache --python /tmp/limu-full-venv/bin/python "$DIST_DIR"/*.whl
+  /tmp/limu-full-venv/bin/python ci/wheel_check.py
 '
 
 summary

@@ -4,7 +4,7 @@ import json
 
 
 def main() -> int:
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     client = MemAssure()
     report = client.generate_report()

@@ -444,8 +444,8 @@ class HindsightProvider(ProviderPort):
                 resource_id=resource_id,
                 detail=(
                     "production mode requires a configured isolation proof key "
-                    "(MEMASSURE_ISOLATION_PROOF_KEY or "
-                    "MEMASSURE_ISOLATION_PROOF_KEY_FILE); no key is "
+                    "(LIMU_ISOLATION_PROOF_KEY or "
+                    "LIMU_ISOLATION_PROOF_KEY_FILE); no key is "
                     "configured, so this bank's isolation cannot be "
                     "cryptographically proven"
                 ),

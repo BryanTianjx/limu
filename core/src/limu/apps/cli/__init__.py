@@ -837,7 +837,7 @@ def auth_approve(
     The approver is the local operating-system user, but only as a
     ``TRUSTED_SESSION`` principal: an interactive TTY with the
     operator's human-presence marker
-    ``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``.
+    ``LIMU_HUMAN_PRESENT=interactive-operator-confirmed``.
     A non-interactive/agent session (no TTY or no marker) cannot
     approve (REV-003-P0-001, ADR-019). There is no ``--approved-by``
     option: a caller-supplied name is not a trust root
@@ -853,7 +853,7 @@ def auth_approve(
     try:
         # REV-006-P0-002: the approver resolver is request-aware, so
         # it needs to know which request is being approved.
-        os.environ["MEMASSURE_PENDING_REQUEST_ID"] = request_id
+        os.environ["LIMU_PENDING_REQUEST_ID"] = request_id
         grant = service.approve(
             request_id,
             approval_source="local-cli",

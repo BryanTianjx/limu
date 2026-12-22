@@ -106,7 +106,7 @@ class MemAssure:
         # provider the CLI uses, and the approver resolver is
         # request-aware: it checks the operator's confirmation against
         # *this* request's challenge. The approver must be TRUSTED_SESSION
-        # (interactive TTY + MEMASSURE_HUMAN_PRESENT marker); the
+        # (interactive TTY + LIMU_HUMAN_PRESENT marker); the
         # confirmation is the MAC produced by auth confirm.
         approval_provider = FileApprovalProvider()
 
@@ -165,7 +165,7 @@ class MemAssure:
         # deployment the trusted root declared production.
         #
         # M1-08: the environment could also name *where* the trust root
-        # lives (``MEMASSURE_DEPLOYMENT_CONFIG``), which replaced it
+        # lives (``LIMU_DEPLOYMENT_CONFIG``), which replaced it
         # rather than lowering the level -- the same effect by a
         # different route. That variable is now a fallback, consulted
         # only when the default trust root does not exist.

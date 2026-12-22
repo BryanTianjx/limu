@@ -70,7 +70,7 @@ from limu.core.contracts.keyring import (
 from limu.core.contracts.store import atomic_write_text
 
 #: Environment variable pointing at the active/retired anchor keyring.
-KEYRING_FILE_ENV = "MEMASSURE_ANCHOR_KEYRING_FILE"
+KEYRING_FILE_ENV = "LIMU_ANCHOR_KEYRING_FILE"
 
 #: The suffix of the checkpoint file.
 CHECKPOINT_SUFFIX = ".checkpoint"

@@ -7,7 +7,7 @@ key loading (and each getting the restrictive permission / base64-hex
 rules slightly wrong), this module owns it once.
 
 The pattern is the one already used for isolation proofs
-(``MEMASSURE_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
+(``LIMU_ISOLATION_PROOF_KEY(_FILE)``): a 32-byte key, read from a
 0600 file preferred over the environment, or root-owned 0640 for a
 dedicated service group; refused if group/world writable. Group read is
 allowed only for a dedicated service group. Keys are base64 or hex
@@ -41,9 +41,9 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 #: Environment variable holding the raw/base64/hex key.
-KEY_ENV = "MEMASSURE_ANCHOR_KEY"
+KEY_ENV = "LIMU_ANCHOR_KEY"
 #: Path to a 0600 or root-owned 0640 file holding the key.
-KEY_FILE_ENV = "MEMASSURE_ANCHOR_KEY_FILE"
+KEY_FILE_ENV = "LIMU_ANCHOR_KEY_FILE"
 
 #: Key length in bytes (HMAC-SHA256 with a 32-byte key).
 KEY_BYTES = 32

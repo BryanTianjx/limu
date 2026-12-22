@@ -520,7 +520,7 @@ def test_rev010_f019_evidence_verifies_records_signed_by_retired_key(
     evidence_dir = tmp_path / "evidence"
     keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
 
     old_store = EvidenceStore(evidence_dir)
     old_record_path = old_store.write(
@@ -564,7 +564,7 @@ def test_rev010_f019_checkpoint_verifies_retired_anchor_and_writes_active_key(
     log_path = tmp_path / "logs" / "events.jsonl"
     keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
-    monkeypatch.setenv("MEMASSURE_ANCHOR_KEYRING_FILE", str(keyring_path))
+    monkeypatch.setenv("LIMU_ANCHOR_KEYRING_FILE", str(keyring_path))
 
     original = EventCheckpoint(log_path)
     original.write(tail_digest="1" * 64, sequence=1)
@@ -595,7 +595,7 @@ def test_rev010_f019_removed_retired_key_fails_closed(tmp_path, monkeypatch):
     evidence_dir = tmp_path / "evidence"
     keyring_path.write_text(json.dumps(_keyring_document(old_key)), encoding="utf-8")
     os.chmod(keyring_path, 0o600)
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEYRING_FILE", str(keyring_path))
 
     original = EvidenceStore(evidence_dir)
     record_path = original.write(

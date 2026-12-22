@@ -9,22 +9,22 @@ import sys
 
 
 def check_cli() -> None:
-    from memassure.apps.cli import main
+    from limu.apps.cli import main
 
     assert callable(main), main
-    proc = subprocess.run(["memassure", "--help"], capture_output=True, text=True)
+    proc = subprocess.run(["limu", "--help"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert "Usage" in proc.stdout, proc.stdout[:400]
 
 
 def check_provider() -> None:
-    from memassure.providers.hindsight.adapter import HindsightProvider
+    from limu.providers.hindsight.adapter import HindsightProvider
 
     assert callable(HindsightProvider), HindsightProvider
 
 
 def check_sdk() -> None:
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     client = MemAssure()
     for name in (
@@ -38,8 +38,8 @@ def check_sdk() -> None:
 
 
 def check_mcp() -> None:
-    from memassure.mcp import MemAssureMCPServer
-    from memassure.mcp.server import StdioServer
+    from limu.mcp import MemAssureMCPServer
+    from limu.mcp.server import StdioServer
 
     server = MemAssureMCPServer()
     tools = server.list_tools()
@@ -56,11 +56,11 @@ def check_mcp() -> None:
 def main() -> int:
     dist = sys.argv[1]
     checks = {
-        "memassure-core": lambda: None,
-        "memassure-cli": check_cli,
-        "memassure-provider-hindsight": check_provider,
-        "memassure": check_sdk,
-        "memassure-mcp": check_mcp,
+        "limu-core": lambda: None,
+        "limu-cli": check_cli,
+        "limu-provider-hindsight": check_provider,
+        "limu": check_sdk,
+        "limu-mcp": check_mcp,
     }
     if dist not in checks:
         raise SystemExit(f"unknown distribution: {dist}")

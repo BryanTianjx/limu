@@ -1,7 +1,7 @@
 """The deployment trust root -- where the deployment mode really comes from.
 
 REV-009-F002: the deployment mode was read from
-``os.environ.get("MEMASSURE_DEPLOYMENT_MODE", "basic")`` in three
+``os.environ.get("LIMU_DEPLOYMENT_MODE", "basic")`` in three
 places (the Executor, the CLI composition root and the SDK composition
 root). The REV-008-R2.1 work had already made the three *agree* with
 each other, which fixed the inconsistency -- but it did not make the
@@ -12,7 +12,7 @@ it, every wrapper script can set it, and an agent that can launch a
 CLI subprocess can set it too. So an attacker who can influence the
 environment of a production CLI invocation could set::
 
-    MEMASSURE_DEPLOYMENT_MODE=basic
+    LIMU_DEPLOYMENT_MODE=basic
 
 and the process would come up in the *weaker* mode: unsigned isolation
 proofs tolerated, a BASIC guard pipeline accepted, no audit trail
@@ -45,7 +45,7 @@ M1-08 added a rule about a *second* environment variable. The first
 fix made the level come from a file, but it also let the environment
 say *where that file is*::
 
-    MEMASSURE_DEPLOYMENT_CONFIG=/somewhere/else/deployment.json
+    LIMU_DEPLOYMENT_CONFIG=/somewhere/else/deployment.json
 
 and that variable **replaced** the trust root. A process that could set
 it pointed it at another 0600 file declaring ``basic``, and the
@@ -80,7 +80,7 @@ from limu.core.contracts.isolation import DeploymentMode
 #:
 #: REV-009-F002: this is a *hint*, not a trust root. It can raise the
 #: level but never lower it -- see :func:`resolve_deployment_mode`.
-DEPLOYMENT_MODE_ENV = "MEMASSURE_DEPLOYMENT_MODE"
+DEPLOYMENT_MODE_ENV = "LIMU_DEPLOYMENT_MODE"
 
 #: The environment variable that points at the trusted configuration root.
 #:
@@ -94,7 +94,7 @@ DEPLOYMENT_MODE_ENV = "MEMASSURE_DEPLOYMENT_MODE"
 #: It is now a **fallback only**: it is consulted *only* when the
 #: default trust root does not exist. When the default exists, it is
 #: ignored and the attempt is recorded in the audit detail.
-DEPLOYMENT_CONFIG_ENV = "MEMASSURE_DEPLOYMENT_CONFIG"
+DEPLOYMENT_CONFIG_ENV = "LIMU_DEPLOYMENT_CONFIG"
 
 #: Where the trusted configuration root lives by default.
 #:

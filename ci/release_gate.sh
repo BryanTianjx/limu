@@ -54,16 +54,16 @@ gate package-build-cli uv build apps/cli --out-dir "$DIST_DIR"
 gate package-build-provider uv build providers/hindsight --out-dir "$DIST_DIR"
 gate package-build-sdk uv build interfaces/sdk-python --out-dir "$DIST_DIR"
 gate package-build-mcp uv build interfaces/mcp-server --out-dir "$DIST_DIR"
-gate package-install-core bash ci/install_one.sh memassure-core memassure_core
-gate package-install-cli bash ci/install_one.sh memassure-cli memassure_cli
-gate package-install-provider bash ci/install_one.sh memassure-provider-hindsight \
-  memassure_provider_hindsight
-gate package-install-sdk bash ci/install_one.sh memassure memassure
-gate package-install-mcp bash ci/install_one.sh memassure-mcp memassure_mcp
+gate package-install-core bash ci/install_one.sh limu-core limu_core
+gate package-install-cli bash ci/install_one.sh limu-cli limu_cli
+gate package-install-provider bash ci/install_one.sh limu-provider-hindsight \
+  limu_provider_hindsight
+gate package-install-sdk bash ci/install_one.sh limu limu
+gate package-install-mcp bash ci/install_one.sh limu-mcp limu_mcp
 gate package-pep420-order-core-cli-provider-sdk-mcp bash ci/pep420_check.sh \
-  "memassure_core memassure_cli memassure_provider_hindsight memassure memassure_mcp"
+  "limu_core limu_cli limu_provider_hindsight limu limu_mcp"
 gate package-pep420-order-mcp-sdk-provider-cli-core bash ci/pep420_check.sh \
-  "memassure_mcp memassure memassure_provider_hindsight memassure_cli memassure_core"
+  "limu_mcp limu limu_provider_hindsight limu_cli limu_core"
 
 # ── G4: backup / restore / upgrade ────────────────────────────────────
 # The install/uninstall and upgrade/rollback drill. It is a separate

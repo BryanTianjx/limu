@@ -15,7 +15,7 @@
 set -euo pipefail
 
 dist="${DIST_DIR:-dist}"
-base="/tmp/memassure-upgrade-rollback"
+base="/tmp/limu-upgrade-rollback"
 rm -rf "$base"
 mkdir -p "$base"
 
@@ -37,16 +37,16 @@ uv pip install --no-cache --python "$python_bin" --find-links "$dist" "$dist"/*.
 "$python_bin" ci/install_matrix.py all-present
 
 # Undo one distribution at a time.
-uv pip uninstall --python "$python_bin" memassure-mcp
+uv pip uninstall --python "$python_bin" limu-mcp
 "$python_bin" ci/install_matrix.py mcp-removed
 
-uv pip uninstall --python "$python_bin" memassure-provider-hindsight
+uv pip uninstall --python "$python_bin" limu-provider-hindsight
 "$python_bin" ci/install_matrix.py provider-removed
 
 # Roll back: everything that was removed comes back, and so does the
 # full surface.
 uv pip install --no-cache --python "$python_bin" --find-links "$dist" \
-  "$dist"/memassure_provider_hindsight-*.whl "$dist"/memassure_mcp-*.whl
+  "$dist"/limu_provider_hindsight-*.whl "$dist"/limu_mcp-*.whl
 "$python_bin" ci/install_matrix.py provider-restored
 
 # ── the set without the provider, from the start ──────────────────────
@@ -60,5 +60,5 @@ python2="$base/no-provider/bin/python"
 
 uv venv --python 3.12 "$base/no-provider"
 uv pip install --no-cache --python "$python2" --find-links "$dist" \
-  "$dist"/memassure_mcp-*.whl "$dist"/memassure_cli-*.whl
+  "$dist"/limu_mcp-*.whl "$dist"/limu_cli-*.whl
 "$python2" ci/install_matrix.py provider-absent
