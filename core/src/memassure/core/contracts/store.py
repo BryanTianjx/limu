@@ -132,23 +132,93 @@ class EvidenceStorePort(Protocol):
         ...
 
 
+class DurabilityError(OSError):
+    """A directory could not be made durable, and the failure matters.
+
+    Raised when the platform *can* fsync a directory but the attempt
+    failed for a reason that is not "this platform does not support
+    directory fsync". A permission error, an I/O error or anything
+    unexpected lands here.
+
+    The distinction is the point (REL-02). The previous implementation
+    returned silently on *any* failure to open the directory, so a
+    missing directory, a permission error and a real I/O error were all
+    reported as "the write is durable". They are not the same fact, and
+    only the first is a platform limitation.
+    """
+
+
+def _unsupported_fsync_errnos() -> frozenset:
+    """The errno values that mean "this platform cannot fsync a directory".
+
+    A directory fsync is not available everywhere: Windows has no
+    directory handle to fsync, some network filesystems reject it with
+    ``EINVAL``, and a filesystem without fsync support returns
+    ``ENOSYS``. Those are the only failures that may be ignored --
+    everything else is a persistence failure the caller has to hear
+    about.
+    """
+    values = {errno.EINVAL, errno.ENOSYS}
+    for name in ("ENOTSUP", "EOPNOTSUPP"):
+        value = getattr(errno, name, None)
+        if value is not None:
+            values.add(value)
+    return frozenset(values)
+
+
+#: Whether this platform has a directory fsync at all.
+#:
+#: Windows cannot open a directory as a file, so there is nothing to
+#: fsync there. On POSIX the call exists and must succeed.
+_DIRECTORY_FSYNC_SUPPORTED = os.name == "posix"
+
+
 def fsync_directory(path: Path) -> None:
     """Fsync a directory so a rename is durable.
 
-    Some platforms/filesystems cannot fsync a directory (Windows, some
-    network mounts); those errors are skipped, everything else
-    propagates.
+    The durability policy is explicit, because "the rename is on disk"
+    is a claim the product makes (REV-007-F07):
+
+    * On a platform with no directory fsync (Windows), the call is a
+      no-op: there is no guarantee to make.
+    * A failure to *open* the directory is never ignored. A missing
+      directory, a permission error or an I/O error means the rename
+      may not survive a crash, and the caller has to know that.
+    * A failure to *fsync* is ignored only when the platform says it
+      does not support it. Every other errno is a
+      :class:`DurabilityError`.
+
+    Args:
+        path: the directory to make durable.
+
+    Raises:
+        DurabilityError: when the durability of the write could not
+            be established and the failure is not a platform
+            limitation.
     """
+    if not _DIRECTORY_FSYNC_SUPPORTED:
+        # There is no directory fsync on this platform. Nothing can be
+        # promised and nothing can fail.
+        return
+
     try:
         fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return
+    except OSError as exc:
+        raise DurabilityError(
+            f"the directory {path} could not be opened for fsync: {exc}. "
+            "The durability of the write is not established."
+        ) from exc
     try:
         os.fsync(fd)
     except OSError as exc:
-        if exc.errno in (errno.EINVAL, errno.EPERM, errno.EACCES):
+        if exc.errno in _unsupported_fsync_errnos():
+            # The one ignorable failure: the platform does not support
+            # fsync on a directory handle.
             return
-        raise
+        raise DurabilityError(
+            f"the directory {path} could not be fsynced: {exc}. "
+            "The durability of the write is not established."
+        ) from exc
     finally:
         os.close(fd)
 
@@ -175,12 +245,29 @@ def atomic_write_text(path: Path, text: str, mode: int = 0o600) -> Path:
     renamed, so a reader never observes a half-written file.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+
+    # The temporary file is created with a unique name, in the *same
+    # directory* as the target, and with O_EXCL.
+    #
+    # * unique -- the previous name was derived from the pid alone
+    #   ("<name>.<pid>.tmp"), so two threads of the same process
+    #   resolved to the same temporary file and truncated each other:
+    #   one thread's os.replace could publish the other thread's
+    #   half-written content. The pid is not unique inside a process
+    #   (REL-01).
+    # * same directory -- os.replace is only atomic within a single
+    #   filesystem, and the target's own directory is where that
+    #   filesystem is.
+    # * O_EXCL -- the name is claimed atomically, so two processes
+    #   cannot end up writing into the same temporary file.
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    tmp = Path(tmp_name)
     try:
         # Write + flush + fsync the temp file before the rename so a
         # crash cannot leave a renamed-but-empty or partial record
         # (REV-007-F07).
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             handle = os.fdopen(fd, "w", encoding="utf-8")
         except BaseException:
@@ -197,11 +284,15 @@ def atomic_write_text(path: Path, text: str, mode: int = 0o600) -> Path:
         os.replace(tmp, path)
         fsync_directory(path.parent)
     finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+        # The temporary file is removed on every path, including the
+        # failing ones: a failed write must not leave debris that a
+        # later write could pick up.
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
     return path
 
 
@@ -220,4 +311,5 @@ __all__ = [
     "ensure_secure_dir",
     "atomic_write_text",
     "atomic_write_lines",
+    "DurabilityError",
 ]

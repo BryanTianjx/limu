@@ -145,6 +145,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   not carry; the version is now taken from the version check's evidence.
 - The backup listing raised `NameError` because `Path` was not
   imported.
+- **An atomic write could lose a concurrent write** (REV-011, REL-01).
+  The temporary file was named `<name>.<pid>.tmp`, and the pid is
+  unique across processes but *not* across threads of one process: two
+  threads writing the same target shared one temporary file, and one
+  thread's rename published the other's half-written content. The
+  temporary file is now created with `tempfile.mkstemp` -- a unique
+  name, claimed with `O_EXCL`, in the target's own directory -- so
+  `os.replace` stays atomic and the writers stop truncating each
+  other.
+- **A directory fsync failure was swallowed** (REV-011, REL-02).
+  `fsync_directory()` returned silently on *any* failure to open the
+  directory, so a missing directory, a permission error and a real
+  I/O error were all reported as "the write is durable". Only "this
+  platform cannot fsync a directory" is ignorable now; every other
+  failure raises `DurabilityError` and reaches the caller.
+- **The proof replay cache's lock file was not a real exclusion**
+  (REV-011, SEC-13). The lock's directory was created without
+  tightening its mode, and the lock file was opened without
+  `O_NOFOLLOW` and without any check of what it was: a symlink at
+  the lock path was followed, and a lock file that belonged to another
+  user or was writable by others was used as the mutual exclusion
+  between processes. The directory is now tightened to `0700` before
+  the lock is created, the lock is opened with `O_NOFOLLOW`, and a
+  lock that is not a private, self-owned regular file is refused
+  rather than used.
 
 ### Known limitations
 
