@@ -1,9 +1,9 @@
 # LIMU Learning Roadmap
 
-- **Document**: MEMASSURE-LEARNING-ROADMAP
+- **Document**: LIMU-LEARNING-ROADMAP
 - **Version**: R1.0
 - **Date**: 2026-12-15
-- **Scope**: Learning plan derived from the LIMU architecture, implementation direction, and `MEMASSURE-AUD-002` engineering audit.
+- **Scope**: Learning plan derived from the LIMU architecture, implementation direction, and `LIMU-AUD-002` engineering audit.
 - **Status**: Learning baseline; this document does not represent implementation or audit remediation evidence.
 
 ## 1. Purpose
@@ -102,7 +102,7 @@ Build the ability to understand the repository as a modular system, preserve dep
 ### Audit traceability
 
 - AUD-002 findings F09 and F15.
-- GitHub Issues: [#7 Architecture dependency rules](https://github.com/BryanTianjx/memassure/issues/7), [#10 Independent packaging and installation](https://github.com/BryanTianjx/memassure/issues/10).
+- GitHub Issues: [#7 Architecture dependency rules](https://github.com/BryanTianjx/limu/issues/7), [#10 Independent packaging and installation](https://github.com/BryanTianjx/limu/issues/10).
 
 ## 6. Stage 2 — Security engineering and authorization
 
@@ -152,7 +152,7 @@ Understand the trust boundaries that protect memory operations and ensure that u
 ### Audit traceability
 
 - AUD-002 findings F01–F05, F06, and F07.
-- GitHub Issues: [#1 Trusted principal identity](https://github.com/BryanTianjx/memassure/issues/1), [#2 Atomic Grant claim and replay protection](https://github.com/BryanTianjx/memassure/issues/2), [#3 Verifiable E2E isolation](https://github.com/BryanTianjx/memassure/issues/3), [#4 Mandatory credential redaction](https://github.com/BryanTianjx/memassure/issues/4), [#5 Unified execution guard pipeline](https://github.com/BryanTianjx/memassure/issues/5).
+- GitHub Issues: [#1 Trusted principal identity](https://github.com/BryanTianjx/limu/issues/1), [#2 Atomic Grant claim and replay protection](https://github.com/BryanTianjx/limu/issues/2), [#3 Verifiable E2E isolation](https://github.com/BryanTianjx/limu/issues/3), [#4 Mandatory credential redaction](https://github.com/BryanTianjx/limu/issues/4), [#5 Unified execution guard pipeline](https://github.com/BryanTianjx/limu/issues/5).
 
 ## 7. Stage 3 — Reliability engineering and durable execution
 
@@ -202,7 +202,7 @@ Design operations that remain correct under concurrency, retries, partial failur
 ### Audit traceability
 
 - AUD-002 findings F02, F11, F12, and F13.
-- GitHub Issues: [#2 Atomic Grant claim](https://github.com/BryanTianjx/memassure/issues/2), [#6 Evidence integrity and persistent EventStore](https://github.com/BryanTianjx/memassure/issues/6).
+- GitHub Issues: [#2 Atomic Grant claim](https://github.com/BryanTianjx/limu/issues/2), [#6 Evidence integrity and persistent EventStore](https://github.com/BryanTianjx/limu/issues/6).
 
 ## 8. Stage 4 — Agent Memory Engineering
 
@@ -252,7 +252,7 @@ Understand memory as a governed data lifecycle and evaluate memory behavior inde
 
 - Primarily supports the product and provider direction; it is not a substitute for AUD-002 security remediation.
 - Relevant audit findings: F03, F14, F17, and F20.
-- GitHub Issues: [#3 E2E isolation](https://github.com/BryanTianjx/memassure/issues/3), [#9 Hindsight Provider hardening](https://github.com/BryanTianjx/memassure/issues/9), [#12 CI/CD and capability accuracy](https://github.com/BryanTianjx/memassure/issues/12).
+- GitHub Issues: [#3 E2E isolation](https://github.com/BryanTianjx/limu/issues/3), [#9 Hindsight Provider hardening](https://github.com/BryanTianjx/limu/issues/9), [#12 CI/CD and capability accuracy](https://github.com/BryanTianjx/limu/issues/12).
 
 ## 9. Stage 5 — Agent interfaces and platform delivery
 
@@ -300,7 +300,7 @@ Expose consistent application capabilities through multiple interfaces without d
 ### Audit traceability
 
 - AUD-002 findings F08, F10, F14, F15, and F19.
-- GitHub Issues: [#8 CLI/SDK/MCP contracts](https://github.com/BryanTianjx/memassure/issues/8), [#9 Hindsight Provider hardening](https://github.com/BryanTianjx/memassure/issues/9), [#10 Independent packaging](https://github.com/BryanTianjx/memassure/issues/10), [#12 Capability accuracy](https://github.com/BryanTianjx/memassure/issues/12).
+- GitHub Issues: [#8 CLI/SDK/MCP contracts](https://github.com/BryanTianjx/limu/issues/8), [#9 Hindsight Provider hardening](https://github.com/BryanTianjx/limu/issues/9), [#10 Independent packaging](https://github.com/BryanTianjx/limu/issues/10), [#12 Capability accuracy](https://github.com/BryanTianjx/limu/issues/12).
 
 ## 10. Stage 6 — Assurance, operations, and productization
 
@@ -351,7 +351,7 @@ Turn engineering controls into repeatable verification, operational confidence, 
 ### Audit traceability
 
 - AUD-002 findings F17, F18, F19, and F20, plus the cross-cutting G0–G3 gates.
-- GitHub Issues: [#11 Repository hygiene](https://github.com/BryanTianjx/memassure/issues/11), [#12 CI/CD release gates and capability accuracy](https://github.com/BryanTianjx/memassure/issues/12).
+- GitHub Issues: [#11 Repository hygiene](https://github.com/BryanTianjx/limu/issues/11), [#12 CI/CD release gates and capability accuracy](https://github.com/BryanTianjx/limu/issues/12).
 
 ## 11. Recommended execution sequence
 
@@ -388,14 +388,14 @@ A task is not complete merely because the topic has been read. Completion requir
 
 Use repository materials as the primary learning source:
 
-- `MEMASSURE-AUD-002`: comprehensive engineering audit and remediation baseline; findings, negative tests, Issues, and G0–G3 gates.
+- `LIMU-AUD-002`: comprehensive engineering audit and remediation baseline; findings, negative tests, Issues, and G0–G3 gates.
 - `docs/adr/`: architecture decisions and the constraints they establish.
-- `core/src/memassure/core/domain/`: domain models, invariants, and lifecycle semantics.
-- `core/src/memassure/core/application/`: application use cases and orchestration.
-- `core/src/memassure/core/contracts/`: ports and interface contracts.
-- `core/src/memassure/core/execution/`: execution lifecycle and side-effect boundary.
-- `core/src/memassure/core/authorization/`: principal, approval, and Grant lifecycle.
-- `core/src/memassure/core/evidence/`: evidence records, redaction, and persistence.
+- `core/src/limu/core/domain/`: domain models, invariants, and lifecycle semantics.
+- `core/src/limu/core/application/`: application use cases and orchestration.
+- `core/src/limu/core/contracts/`: ports and interface contracts.
+- `core/src/limu/core/execution/`: execution lifecycle and side-effect boundary.
+- `core/src/limu/core/authorization/`: principal, approval, and Grant lifecycle.
+- `core/src/limu/core/evidence/`: evidence records, redaction, and persistence.
 - `providers/hindsight/`: provider adapter and provider-specific behavior.
 - `interfaces/sdk/` and `interfaces/mcp-server/`: public integration contracts.
 - `tests/architecture/` and other test suites: executable constraints and regression evidence.

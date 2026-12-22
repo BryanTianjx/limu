@@ -67,7 +67,7 @@ SKIP_PATHS = {
     "tests/negative/test_isolation_proof.py",
     "tests/negative/test_event_and_state.py",
     "tests/negative/test_provider_hardening.py",
-    "core/src/memassure/core/evidence/redaction.py",
+    "core/src/limu/core/evidence/redaction.py",
 }
 
 

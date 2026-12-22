@@ -77,7 +77,7 @@ from .render import (
 )
 
 app = typer.Typer(
-    help="MemAssure — Production Assurance for Agent Memory.",
+    help="LIMU — Production Assurance for Agent Memory.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -841,7 +841,7 @@ def auth_approve(
     A non-interactive/agent session (no TTY or no marker) cannot
     approve (REV-003-P0-001, ADR-019). There is no ``--approved-by``
     option: a caller-supplied name is not a trust root
-    (MEMASSURE-AUD-002 F01). A requester may not approve their own
+    (LIMU-AUD-002 F01). A requester may not approve their own
     request (ADR-019, NEG-005).
 
     The ``--confirmation`` binds the approval to this exact request:

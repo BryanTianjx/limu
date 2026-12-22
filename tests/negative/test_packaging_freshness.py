@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 CI = REPO / "ci"
 
 #: The commands that install one of the project's own artifacts.
-_ARTIFACT = re.compile(r"(memassure|DIST_DIR|\$dist\b|dist/)")
+_ARTIFACT = re.compile(r"(limu|DIST_DIR|\$dist\b|dist/)")
 
 
 def _commands(body: str) -> List[str]:
@@ -47,7 +47,7 @@ def _commands(body: str) -> List[str]:
 
 
 def _installs_of_our_artifacts(body: str) -> List[str]:
-    """The install commands in *body* that install a memassure artifact."""
+    """The install commands in *body* that install a limu artifact."""
     out: List[str] = []
     for command in _commands(body):
         if "pip install" not in command:

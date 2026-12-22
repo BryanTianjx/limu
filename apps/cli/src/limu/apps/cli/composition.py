@@ -70,7 +70,7 @@ def build_authorization_service(
 
     Neither is settable by a parameter at the call site: the channel is
     fixed by this composition root and the operator identity comes from
-    the environment (MEMASSURE-AUD-002 F01).
+    the environment (LIMU-AUD-002 F01).
 
     REV-006-P0-002: the operator's approval must additionally confirm
     the request's challenge, and the confirmation is verified against
@@ -145,7 +145,7 @@ def build_event_store(path: Optional[Any] = None) -> Any:
     """Build the persistent event store.
 
     The audit trail is not optional on the default path
-    (MEMASSURE-AUD-002 F11): every operation records its events to a
+    (LIMU-AUD-002 F11): every operation records its events to a
     JSONL log with a hash chain.
     """
     from limu.core.contracts.event_store import JsonlEventStore
