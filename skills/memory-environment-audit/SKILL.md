@@ -10,7 +10,7 @@ Audit the memory provider deployment and report whether it is fit for use.
 
 ## Preconditions
 
-- The MemAssure CLI is installed (`memassure --help`).
+- The LIMU CLI is installed (`memassure --help`).
 - The deployment's `.env` is present if an LLM inference probe is wanted.
 
 ## Steps

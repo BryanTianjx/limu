@@ -1,6 +1,6 @@
-# MemAssure / MemAssure — Design Baseline R1.1
+# LIMU / LIMU — Design Baseline R1.1
 
-- **产品品牌（候选）**：MemAssure（中文名：忆验，待商标/域名/包名核验）
+- **产品品牌（候选）**：LIMU（中文名：忆验，待商标/域名/包名核验）
 - **工程仓库名**：`memassure`
 - **文档版本**：R1.1
 - **文档状态**：Proposed / Awaiting Architecture Review
@@ -30,7 +30,7 @@
 - 所有 ADR 均为 `Proposed`；本包不代表已完成架构批准。
 - 审计发现是设计审查结论，不代表代码中已存在或已修复对应实现。
 - 兼容版本范围示例是声明格式示例，不是已验证兼容性承诺。
-- MemAssure 品牌、中文名、CLI 命令、包名和仓库名均需在正式发布前完成冲突核验。
+- LIMU 品牌、中文名、CLI 命令、包名和仓库名均需在正式发布前完成冲突核验。
 - 本包不执行仓库创建、代码迁移、Issue 创建、提交、推送、合并、发布或旧仓库归档。
 
 ## 建议评审顺序

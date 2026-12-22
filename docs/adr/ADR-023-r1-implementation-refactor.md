@@ -32,7 +32,7 @@ R1.1 审计的裁决是 **Conditional Accept**，P0 整改（R11-T01..T05）未�
 同时需要处理三个实现层面的未决项：
 
 1. **仓库根与包名**：ADR-021 给出候选命名层次，但未确定工程仓库名；R1.1 文档中 `memops-foundry`
-   与产品品牌 `MemAssure` 不一致，存在品牌漂移风险（NEG-040/041）。
+   与产品品牌 `LIMU` 不一致，存在品牌漂移风险（NEG-040/041）。
 2. **Rust/Python 边界**：ADR-007 提出 Rust + Python 混合，但未做 PoC。SAD §16 未决问题 1 明确
    「Rust/Python 具体边界及 IPC/FFI/子进程通信方式」未决，且「不应在代码审计前承诺全面重写」。
 3. **多分发物打包**：ADR-017 要求组件版本独立，ADR-021 要求各生态唯一 canonical package name。

@@ -153,7 +153,7 @@ def usage_error(message: str, *, error_stream: Optional[Any] = None) -> ExitCode
 def print_help_hint(error_stream: Optional[Any] = None) -> None:
     """Point the operator at the help output."""
     err = error_stream if error_stream is not None else sys.stderr
-    print("run 'memassure --help' for usage", file=err)
+    print("run 'limu --help' for usage", file=err)
 
 
 __all__ = [

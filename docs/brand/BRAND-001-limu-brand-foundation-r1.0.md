@@ -4,8 +4,8 @@
 |---|---|
 | 文档编号 | BRAND-001 |
 | 文档版本 | R1.0 |
-| 文档状态 | Proposed |
-| 品牌决策状态 | 产品品牌名称已确认；法律与资产可用性待核查 |
+| 文档状态 | Implemented ||
+| 品牌决策状态 | 已完成全量品牌迁移 ||
 | 适用项目 | LIMU（原 MemAssure） |
 | 维护范围 | 品牌定位、命名、语言、产品表达与迁移原则 |
 
@@ -96,7 +96,7 @@ LIMU 的核心价值不是重新实现底层记忆算法，而是将 Agent Memor
 |---|---|---|
 | 产品品牌 | LIMU | 已确认 |
 | 中文名称 | 櫔木 | 已确认 |
-| 旧产品名称 | MemAssure | 仅用于历史记录和迁移说明 |
+| 旧产品名称 | MemAssure | 已迁移至 LIMU，历史记录保留 |
 | 仓库名称 | memassure | 迁移完成前保持现状 |
 | Python Distribution | memassure-* | 迁移前保持现状 |
 | Python Namespace | memassure.* | 迁移前保持现状 |

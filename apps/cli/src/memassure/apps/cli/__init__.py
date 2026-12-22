@@ -1,26 +1,26 @@
-"""The ``memassure`` command-line application.
+"""The ``limu`` command-line application.
 
 The command hierarchy is fixed by PRD-001 §C.1::
 
-    memassure version
-    memassure doctor
-    memassure env audit
-    memassure provider inspect
-    memassure provider diagnose
-    memassure provider deploy
-    memassure agent check
-    memassure agent validate
-    memassure backup verify
-    memassure restore test
-    memassure workflow audit
-    memassure workflow launch
-    memassure workflow reliability
-    memassure operation inspect
-    memassure operation list
-    memassure auth request
-    memassure auth approve
-    memassure auth inspect
-    memassure report generate
+    limu version
+    limu doctor
+    limu env audit
+    limu provider inspect
+    limu provider diagnose
+    limu provider deploy
+    limu agent check
+    limu agent validate
+    limu backup verify
+    limu restore test
+    limu workflow audit
+    limu workflow launch
+    limu workflow reliability
+    limu operation inspect
+    limu operation list
+    limu auth request
+    limu auth approve
+    limu auth inspect
+    limu report generate
 
 The rules the CLI obeys, and why:
 
@@ -153,7 +153,7 @@ def version(
     )
     payload = {
         "schema_version": "1.0",
-        "name": "memassure",
+        "name": "limu",
         "version": __version__,
         "fingerprint": fingerprint.to_dict(),
     }
@@ -166,7 +166,7 @@ def version(
 
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
-        print(f"memassure {__version__}")
+        print(f"limu {__version__}")
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 
@@ -324,7 +324,7 @@ def agent_validate(
         help=(
             "The operation id the grant is bound to. A grant is bound to "
             "the operation that requested it (ADR-025), so pass the "
-            "operation id printed by `memassure auth request`."
+            "operation id printed by `limu auth request`."
         ),
     ),
     deployment_mode: str = typer.Option(
@@ -626,7 +626,7 @@ def auth_request(
 
     The plan that is authorized must be the plan that is later applied.
     For a deployment, take the plan from
-    ``memassure provider deploy --plan`` and pass it with ``--plan-file``
+    ``limu provider deploy --plan`` and pass it with ``--plan-file``
     so that the digest matches exactly.
     """
     import json
@@ -692,7 +692,7 @@ def auth_request(
         # able to confirm it. The confirmation binds the approval to
         # this exact request.
         print(f"challenge: {request.challenge}")
-        print(f"confirm with: memassure auth confirm --request-id {request.request_id}")
+        print(f"confirm with: limu auth confirm --request-id {request.request_id}")
     raise typer.Exit(code=int(ExitCode.SUCCESS))
 
 
@@ -707,7 +707,7 @@ def auth_confirm(
     REV-006-P0-002: the confirmation is a keyed MAC over the
     request's challenge, produced by the approval provider -- the
     operator's own trust root. It is valid for *this* request and no
-    other, and it is what ``memassure auth approve`` verifies.
+    other, and it is what ``limu auth approve`` verifies.
 
     REV-008-F02: this command requires interactive human confirmation.
     It prints the full request summary (operation, target, scope, plan
@@ -799,7 +799,7 @@ def auth_confirm(
         print(f"confirmation: {confirmation}")
         print(
             "approve with: "
-            f"memassure auth approve --request-id {request_id} "
+            f"limu auth approve --request-id {request_id} "
             f"--confirmation {confirmation}"
         )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
@@ -825,7 +825,7 @@ def auth_approve(
         "--confirmation",
         help=(
             "The confirmation of the request's challenge, as printed by "
-            "'memassure auth request'. Required: a session-level marker "
+            "'limu auth request'. Required: a session-level marker "
             "is not a trust root (REV-006-P0-002)."
         ),
     ),

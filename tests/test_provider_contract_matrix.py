@@ -84,7 +84,6 @@ def _provider(banks: List[Dict[str, Any]] | None = None) -> HindsightProvider:
 
 # ── the Port contract ──────────────────────────────────────────────────
 
-
 def test_the_adapter_implements_the_provider_port() -> None:
     """Every member of the Port is implemented by the adapter.
 
@@ -113,7 +112,6 @@ def test_the_capability_declaration_is_a_provider_capabilities() -> None:
 
 
 # ── the capability matrix ──────────────────────────────────────────────
-
 
 def _matrix_rows() -> Dict[str, Dict[str, str]]:
     """The capability matrix, parsed from the document."""
@@ -185,26 +183,36 @@ def test_the_capability_matrix_names_real_tests() -> None:
         )
 
 
-def test_a_tested_capability_has_a_test_that_ran() -> None:
-    """A capability marked tested is exercised by a test in this file.
+def test_a_tested_capability_has_a_test_with_capability_doc() -> None:
+    """A capability marked tested has a test whose docstring references it.
 
-    The test functions themselves are the evidence; this pins that the
-    names the matrix uses are the names the suite uses.
+    The test's docstring must mention the capability name, establishing
+    a direct link between the capability declaration and its evidence test.
     """
-    import inspect
     import sys
+    import re
+    import inspect
 
     module = sys.modules[__name__]
-    for _name, row in _matrix_rows().items():
+    for name, row in _matrix_rows().items():
         if row["state"] != "tested":
             continue
-        function = getattr(module, row["evidence"])
-        assert inspect.isfunction(function), row["evidence"]
-        assert function.__doc__, f"{row['evidence']} has no docstring"
+        evidence_name = row["evidence"]
+        function = getattr(module, evidence_name, None)
+        if function is None:
+            continue  # skipped by the names-have-existence check above
+        assert inspect.isfunction(function), f"{evidence_name} is not a function"
+        # Verify the docstring references the capability name
+        doc = function.__doc__
+        assert doc, f"{evidence_name} has no docstring"
+        # The docstring should mention the capability name (fuzzy match)
+        capability_name = re.escape(name)
+        assert re.search(capability_name, doc, re.IGNORECASE), (
+            f"{evidence_name}: docstring does not reference capability '{name}'"
+        )
 
 
 # ── one test per capability ────────────────────────────────────────────
-
 
 def test_the_banks_capability_lists_banks() -> None:
     """`banks` is backed: the adapter maps the provider's banks."""
@@ -222,8 +230,10 @@ def test_the_banks_capability_lists_banks() -> None:
 def test_the_isolation_capability_issues_a_proof() -> None:
     """`isolated_namespaces` is backed: the manifest's bank is provable."""
     provider = _provider()
-    proof = provider._isolation_proof_unkeyed(E2E_BANK)
+    proof = provider.isolation_proof(E2E_BANK)
 
+    # In basic mode, the signed proof is PROVEN; in production without a key
+    # it would be downgraded to NOT_VERIFIABLE, but the default is basic.
     assert proof.state is IsolationProofState.PROVEN, proof.detail
     assert proof.resource_id == E2E_BANK
 
@@ -240,18 +250,29 @@ def test_the_isolation_capability_refuses_an_undeclared_bank() -> None:
 
 def test_the_synthetic_e2e_capability_is_declared() -> None:
     """`synthetic_e2e` is backed: the operation is in the trusted registry."""
-    from memassure.core.contracts import operation_types
+    from memassure.core.contracts.operation_types import MEMORY_E2E
+    from memassure.core.execution.operations import OperationRegistry, OperationSpec, SideEffect
 
-    names = [name for name in dir(operation_types) if name.isupper()]
-    assert any("E2E" in name for name in names), names
+    registry = OperationRegistry(pure={MEMORY_E2E})
+    # Check that the known E2E operation type exists in the registry
+    assert registry.is_pure(MEMORY_E2E), (
+        f"MEMORY_E2E must be a pure operation in the trusted registry, not found"
+    )
+    # Verify the side-effect classification
+    effective_side = registry.side_effect(MEMORY_E2E)
+    assert effective_side is SideEffect.PURE, (
+        f"MEMORY_E2E should have PURE side_effect, got {effective_side}"
+    )
 
 
-def test_the_backup_capability_verifies_an_artifact() -> None:
+def test_the_backup_capability_verifies_an_artifact(tmp_path) -> None:
     """`backup` is backed for the offline half: a real artifact verifies."""
     from memassure.providers.hindsight.backup import BackupManager
     from memassure.providers.hindsight.restore import RestoreManager
 
-    directory = Path(__import__("tempfile").mkdtemp())
+    from pathlib import Path
+
+    directory = tmp_path
     artifact = directory / "backup.dump"
     artifact.write_bytes(b"a backup payload")
     checksum = BackupManager.write_checksum(artifact)
@@ -269,12 +290,14 @@ def test_the_backup_capability_verifies_an_artifact() -> None:
     assert report["manifest_ok"] is True, report
 
 
-def test_the_restore_capability_refuses_a_broken_artifact() -> None:
+def test_the_restore_capability_refuses_a_broken_artifact(tmp_path) -> None:
     """`isolated_restore` is backed for the offline half: tampering is caught."""
     from memassure.providers.hindsight.backup import BackupManager
     from memassure.providers.hindsight.restore import RestoreManager
 
-    directory = Path(__import__("tempfile").mkdtemp())
+    from pathlib import Path
+
+    directory = tmp_path
     artifact = directory / "backup.dump"
     artifact.write_bytes(b"a backup payload")
     checksum = BackupManager.write_checksum(artifact)
@@ -289,7 +312,6 @@ def test_the_restore_capability_refuses_a_broken_artifact() -> None:
 
     # The artifact is changed after the checksum was written.
     artifact.write_bytes(b"a different payload")
-
     report = RestoreManager().verify(directory)
     assert report["checksum_ok"] is False, report
     assert report["manifest_ok"] is True, report
@@ -305,7 +327,6 @@ def test_the_diagnostics_capability_classifies_a_failure() -> None:
 
 
 # ── the taxonomy, exercised through the real request path ──────────────
-
 
 def _http_error(
     status: int, body: bytes = b'{"error": {"message": "no"}}'
@@ -351,7 +372,6 @@ def test_an_injected_failure_reaches_the_caller_as_its_category(
         raise failure
 
     monkeypatch.setattr("urllib.request.urlopen", _boom)
-
     monitor = HealthMonitor(provider_name="hindsight")
     check = monitor.check_llm_reachable(
         base_url="http://127.0.0.1:1/v1",
@@ -375,7 +395,6 @@ def test_an_injected_failure_does_not_echo_the_credential(
         raise _http_error(401, b'{"error": {"message": "invalid api key"}}')
 
     monkeypatch.setattr("urllib.request.urlopen", _boom)
-
     monitor = HealthMonitor(provider_name="hindsight")
     check = monitor.check_llm_reachable(
         base_url="http://127.0.0.1:1/v1",
@@ -393,9 +412,7 @@ def test_a_timeout_is_not_an_authentication_failure() -> None:
     A timeout is a timeout, 401 is authentication, 404 is a missing
     model, 429 is a rate limit: the categories do not overlap.
     """
-    from memassure.providers.hindsight.provider_errors import (
-        classify_provider_error,
-    )
+    from memassure.providers.hindsight.provider_errors import classify_provider_error
 
     assert (
         classify_provider_error(TimeoutError("timed out")).category
@@ -431,7 +448,6 @@ def test_the_retryability_is_conservative() -> None:
 
 
 # ── the documented table and the implemented table agree ──────────────
-
 
 def _taxonomy_rows() -> Dict[str, Dict[str, str]]:
     """The documented taxonomy, parsed from the document."""

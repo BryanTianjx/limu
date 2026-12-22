@@ -4,9 +4,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "memassure-mcp"
+name = "LIMU-MCP"
 version = "0.1.0"
-description = "MemAssure MCP server"
+description = "LIMU MCP server"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -14,12 +14,12 @@ dependencies = [
     # Both are bounded: the MCP server depends on the core *and* on
     # the SDK, and an unbounded dependency is a dependency with no
     # compatibility statement at all (ADR-017 / ADR-022).
-    "memassure-core>=0.1,<0.2",
-    "memassure>=0.1,<0.2",
+    "limu-core>=0.1,<0.2",
+    "limu>=0.1,<0.2",
 ]
 
 [project.scripts]
-memassure-mcp = "memassure.mcp.server:main"
+limu-mcp = "limu.mcp.server:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
