@@ -33,7 +33,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Sequence, Set, Tuple
+from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -110,17 +110,62 @@ def _python_files(root: Path) -> List[Path]:
     return sorted(root.rglob("*.py"))
 
 
-def _imports(path: Path) -> Set[str]:
-    """Every absolute module name imported by *path*, dynamic forms included."""
+def _package_of(path: Path) -> str:
+    """The dotted package *path* belongs to.
+
+    A module's package is its parent; a package's own ``__init__.py``
+    belongs to the package itself.
+    """
+    module = _module_name(path)
+    if path.name == "__init__.py":
+        return module
+    return module.rsplit(".", 1)[0] if "." in module else module
+
+
+def _resolve_relative(package: str, level: int, module: Optional[str]) -> str:
+    """The absolute module a relative import names.
+
+    ``from .client import X`` inside ``memassure.providers.hindsight``
+    names ``memassure.providers.hindsight.client``; ``from .. import X``
+    names ``memassure.providers``. Resolving the relative form is what
+    makes the matrix cover the package boundaries: an unresolved
+    relative import is invisible to the matrix, so a violation could
+    hide behind one.
+    """
+    base = package.split(".")
+    if level > 1:
+        base = base[: -(level - 1)]
+    parts = base + ([module] if module else [])
+    return ".".join(parts)
+
+
+def _scan_imports(path: Path) -> Tuple[Set[str], List[str]]:
+    """Every import of *path*: (literal targets, computed dynamic imports).
+
+    The second list holds the dynamic imports whose target cannot be
+    known statically -- an f-string, a concatenation, a variable. They
+    are not reported as imports, because the checker must not invent a
+    target, but they are reported at all: a computed import is a hole
+    in the matrix, and a hole that is not reported is a hole that is
+    not closed.
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    package = _package_of(path)
     found: Set[str] = set()
+    computed: List[str] = []
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
         elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module:
-                found.add(node.module)
+            if node.level == 0:
+                if node.module:
+                    found.add(node.module)
+            else:
+                target = _resolve_relative(package, node.level, node.module)
+                if target:
+                    found.add(target)
         elif isinstance(node, ast.Call):
             # importlib.import_module("...") and __import__("...")
             func = node.func
@@ -133,7 +178,15 @@ def _imports(path: Path) -> Set[str]:
                 arg = node.args[0]
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     found.add(arg.value)
-    return found
+                else:
+                    computed.append(f"{name}(<computed>)")
+    return found, computed
+
+
+def _imports(path: Path) -> Set[str]:
+    """Every absolute module name imported by *path*, dynamic forms included."""
+    targets, _computed = _scan_imports(path)
+    return targets
 
 
 def find_violations(
@@ -172,10 +225,35 @@ def all_violations() -> List[Tuple[str, str, str]]:
     return out
 
 
+def unresolved_dynamic_imports(
+    rules: Tuple[PackageRule, ...] = PACKAGES,
+) -> List[Tuple[str, str, str]]:
+    """Every computed dynamic import in the tree.
+
+    A computed import (``importlib.import_module(f"...")``) names a
+    module the checker cannot know. It is not a violation -- the
+    checker refuses to invent a target -- but it is a hole in the
+    matrix, and a hole that is not reported is a hole that is not
+    closed. The gate therefore requires this list to be empty.
+    """
+    out: List[Tuple[str, str, str]] = []
+    for rule in rules:
+        for path in _python_files(rule.root):
+            _targets, computed = _scan_imports(path)
+            for expression in computed:
+                try:
+                    display = str(path.relative_to(rule.root))
+                except ValueError:
+                    display = path.name
+                out.append((rule.label, display, expression))
+    return out
+
+
 __all__ = [
     "PackageRule",
     "PACKAGES",
     "find_violations",
     "all_violations",
+    "unresolved_dynamic_imports",
     "REPO",
 ]

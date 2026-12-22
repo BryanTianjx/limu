@@ -114,6 +114,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   installs the SDK and the MCP server *without* the provider, which is
   the state a customer lands in: the server starts, and the missing
   provider is reported as a clear message instead of a traceback.
+- **The architecture matrix sees the package boundaries.** Only
+  absolute imports were resolved, so a relative import
+  (`from ..providers.hindsight.adapter import X`) named a module the
+  matrix could not see and a violation could hide behind one. The
+  matrix now resolves the relative form with Python's own semantics.
+  A computed dynamic import
+  (`import_module(f"memassure.providers.{name}")`) names a module no
+  static scan can know: it is not reported as a violation, because
+  the checker must not invent a target, but it is listed, and the
+  gate requires that list to be empty.
+- **One client, two entry points.** The MCP server accepts an
+  injected client, so the SDK and the MCP server can be given the
+  same client and the same use case compared -- same operation, same
+  status, same checks, same summary. The MCP server being an adapter
+  over the SDK is now a fact the tests check rather than a
+  convention.
 
 ### Changed
 
