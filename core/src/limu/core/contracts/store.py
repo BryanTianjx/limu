@@ -89,9 +89,7 @@ def default_layout(project_root: Optional[Path] = None) -> StorageLayout:
     loudly later, not be silently replaced at layout time.
     """
     project = Path(project_root or Path.cwd())
-    user = (
-        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "limu"
-    )
+    user = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "limu"
     system = Path("/var/lib/limu")
     temp = Path(tempfile.gettempdir()) / "limu"
     return StorageLayout(

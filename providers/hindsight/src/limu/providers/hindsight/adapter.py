@@ -390,9 +390,7 @@ class HindsightProvider(ProviderPort):
         """
         from importlib import import_module
 
-        return set(
-            import_module("limu.providers.hindsight.banks").routed_bank_ids()
-        )
+        return set(import_module("limu.providers.hindsight.banks").routed_bank_ids())
 
     def _isolation_declaration(self, resource_id: str) -> Optional[Dict[str, Any]]:
         """The manifest declaration for *resource_id*, or ``None``.

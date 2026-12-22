@@ -140,9 +140,7 @@ def test_neg_arch_003_the_layer_rule_rejects_a_dynamic_import(tmp_path) -> None:
         mod = importlib.import_module("limu.providers.hindsight.adapter")
         """,
     )
-    problems = CHECKER._violations(
-        tmp_path, ("limu.providers", "limu.integrations")
-    )
+    problems = CHECKER._violations(tmp_path, ("limu.providers", "limu.integrations"))
     assert problems, (
         "the layering rule did not flag a dynamic import of a forbidden module"
     )
@@ -243,9 +241,7 @@ def test_neg_arch_005_the_repository_has_no_dynamic_layer_violation() -> None:
     this would fail -- and that is the point: the rule now sees it.
     """
     core_src = REPO_ROOT / "core" / "src" / "limu" / "core"
-    problems = CHECKER._violations(
-        core_src, ("limu.providers", "limu.integrations")
-    )
+    problems = CHECKER._violations(core_src, ("limu.providers", "limu.integrations"))
     assert not problems, (
         "the core reaches an adapter through a dynamic import: "
         + "; ".join(f"{p[0]} -> {p[1]}" for p in problems)

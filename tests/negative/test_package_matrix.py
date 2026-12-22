@@ -248,25 +248,19 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # the package. There is no test-friendly way to uninstall a package
     # mid-process, so we assert the contract at the source level:
     # every runtime import of the provider adapter is guarded.
-    sdk_src = (
-        REPO_ROOT / "interfaces/sdk-python/src/limu/sdk/__init__.py"
-    ).read_text()
+    sdk_src = (REPO_ROOT / "interfaces/sdk-python/src/limu/sdk/__init__.py").read_text()
     assert "ImportError" in sdk_src or "importlib" in sdk_src, (
         "the SDK must guard its provider import so a missing provider "
         "fails clearly rather than leaking a raw ImportError"
     )
 
-    mcp_src = (
-        REPO_ROOT / "interfaces/mcp-server/src/limu/mcp/__init__.py"
-    ).read_text()
+    mcp_src = (REPO_ROOT / "interfaces/mcp-server/src/limu/mcp/__init__.py").read_text()
     # The MCP server does not import the provider directly; it delegates
     # to the SDK's MemAssure client, which guards the provider import.
     # The guard contract is therefore satisfied transitively through the
     # SDK. Assert that the MCP server constructs a MemAssure client.
     assert (
-        "MemAssure(" in mcp_src
-        or "limu.sdk" in mcp_src
-        or "from limu.sdk" in mcp_src
+        "MemAssure(" in mcp_src or "limu.sdk" in mcp_src or "from limu.sdk" in mcp_src
     ), (
         "the MCP server must delegate provider construction to the SDK, "
         "which guards missing-provider failures clearly"
@@ -303,8 +297,7 @@ def test_neg_pkg_003_pep420_namespace_is_shared_across_distributions() -> None:
     for dist, subdir in PACKAGES:
         init = REPO_ROOT / subdir / "src" / "limu" / "__init__.py"
         assert not init.exists(), (
-            f"{dist} ships limu/__init__.py, which breaks PEP 420 "
-            "namespace sharing"
+            f"{dist} ships limu/__init__.py, which breaks PEP 420 namespace sharing"
         )
 
 
