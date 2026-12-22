@@ -35,9 +35,17 @@ from memassure.core.authorization import (
     resolve_client_principal,
     resolve_local_principal,
 )
+from memassure.core.contracts.version import require_contract_compatibility
 from memassure.core.evidence import EvidenceStore
 from memassure.core.execution import Executor, OperationImplementationRegistry
 from memassure.core.application.runtime import ApplicationRuntime
+
+#: The contract version this distribution was built against (ADR-022).
+#:
+#: The CLI is installed next to the core, so it is the distribution
+#: most likely to be left behind by an upgrade of the core. The check
+#: in :func:`build_context` refuses that combination explicitly.
+REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 
 
 def build_authorization_service(
@@ -216,6 +224,10 @@ def build_context(
     requested_by: str = "local-operator",
 ) -> UseCaseContext:
     """Wire use-case collaborators and trusted operation implementations."""
+    # ADR-022: a major contract incompatibility must not be loaded
+    # silently. The CLI refuses before it builds anything.
+    require_contract_compatibility(REQUIRED_CORE_CONTRACT_VERSION)
+
     register_hosts()
 
     def provider_factory() -> Any:

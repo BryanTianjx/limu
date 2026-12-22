@@ -18,7 +18,7 @@ gate install-all-clean-venv bash -c '
   set -euo pipefail
   rm -rf /tmp/memassure-supply-venv
   uv venv --python 3.12 /tmp/memassure-supply-venv
-  uv pip install --python /tmp/memassure-supply-venv/bin/python "$DIST_DIR"/*.whl
+  uv pip install --no-cache --python /tmp/memassure-supply-venv/bin/python "$DIST_DIR"/*.whl
 '
 
 gate twine-check bash -c 'set -euo pipefail; uv run --with twine twine check "$DIST_DIR"/*'

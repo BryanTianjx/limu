@@ -23,6 +23,15 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 from memassure.core.application import UseCaseResult
+from memassure.core.contracts.version import require_contract_compatibility
+
+#: The contract version this distribution was built against (ADR-022).
+#:
+#: The MCP server is installed next to the SDK and the core, so it is
+#: the distribution most likely to be left behind by an upgrade of one
+#: of them. The check in :meth:`MemAssureMCPServer.__init__` refuses
+#: that combination explicitly.
+REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 
 #: The contract version of the tool surface.
 MCP_CONTRACT_VERSION = "1.0"
@@ -223,6 +232,10 @@ class MemAssureMCPServer:
                 the same use cases through the same executor.
         """
         from memassure.sdk import MemAssure
+
+        # ADR-022: the MCP server must not be loaded against a
+        # contract it was not built for.
+        require_contract_compatibility(REQUIRED_CORE_CONTRACT_VERSION)
 
         self.mode = mode
         self.requested_by = requested_by

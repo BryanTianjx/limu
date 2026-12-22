@@ -31,7 +31,7 @@ done
 python_bin="$base/full/bin/python"
 
 uv venv --python 3.12 "$base/full"
-uv pip install --python "$python_bin" --find-links "$dist" "$dist"/*.whl
+uv pip install --no-cache --python "$python_bin" --find-links "$dist" "$dist"/*.whl
 
 # The whole set is installed and usable.
 "$python_bin" ci/install_matrix.py all-present
@@ -45,7 +45,7 @@ uv pip uninstall --python "$python_bin" memassure-provider-hindsight
 
 # Roll back: everything that was removed comes back, and so does the
 # full surface.
-uv pip install --python "$python_bin" --find-links "$dist" \
+uv pip install --no-cache --python "$python_bin" --find-links "$dist" \
   "$dist"/memassure_provider_hindsight-*.whl "$dist"/memassure_mcp-*.whl
 "$python_bin" ci/install_matrix.py provider-restored
 
@@ -59,6 +59,6 @@ uv pip install --python "$python_bin" --find-links "$dist" \
 python2="$base/no-provider/bin/python"
 
 uv venv --python 3.12 "$base/no-provider"
-uv pip install --python "$python2" --find-links "$dist" \
+uv pip install --no-cache --python "$python2" --find-links "$dist" \
   "$dist"/memassure_mcp-*.whl "$dist"/memassure_cli-*.whl
 "$python2" ci/install_matrix.py provider-absent

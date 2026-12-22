@@ -10,7 +10,10 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "memassure-core",
+    # The core is bounded so a resolver refuses a core from another
+    # release line instead of installing it and leaving the breakage
+    # to runtime (ADR-017 / ADR-022).
+    "memassure-core>=0.1,<0.2",
     "typer>=0.12",
     "click>=8.1",
 ]

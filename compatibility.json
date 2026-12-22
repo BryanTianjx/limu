@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "contract_version": "1.0",
+  "note": "The declared compatibility of the five distributions. The states come from the closed vocabulary of ADR-022: declared, tested, unsupported, not_checked. This file is checked against the packaging metadata and the code by tests/test_compatibility_matrix.py -- a combination marked 'tested' has to pin the exact current version of every component, because a declared range is not a tested one.",
+  "components": {
+    "memassure-core": {
+      "version": "0.1.0",
+      "contract_version": "1.0",
+      "requires": {}
+    },
+    "memassure-cli": {
+      "version": "0.1.0",
+      "contract_version": "1.0",
+      "requires": {
+        "memassure-core": ">=0.1,<0.2"
+      }
+    },
+    "memassure-provider-hindsight": {
+      "version": "0.1.0",
+      "contract_version": "1.0",
+      "requires": {
+        "memassure-core": ">=0.1,<0.2"
+      }
+    },
+    "memassure": {
+      "version": "0.1.0",
+      "contract_version": "1.0",
+      "requires": {
+        "memassure-core": ">=0.1,<0.2"
+      }
+    },
+    "memassure-mcp": {
+      "version": "0.1.0",
+      "contract_version": "1.0",
+      "requires": {
+        "memassure-core": ">=0.1,<0.2",
+        "memassure": ">=0.1,<0.2"
+      }
+    }
+  },
+  "combinations": [
+    {
+      "id": "current",
+      "components": {
+        "memassure-core": "0.1.0",
+        "memassure-cli": "0.1.0",
+        "memassure-provider-hindsight": "0.1.0",
+        "memassure": "0.1.0",
+        "memassure-mcp": "0.1.0"
+      },
+      "state": "tested",
+      "evidence": "the release gate's G3 package matrix: every distribution is installed into a virtual environment of its own, both PEP 420 install orders are checked, and the G4 drill removes the distributions one at a time and rolls them back"
+    }
+  ]
+}
