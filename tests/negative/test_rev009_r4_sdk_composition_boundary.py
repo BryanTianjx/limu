@@ -95,7 +95,7 @@ def test_f011_the_sdk_executor_refuses_a_write_without_a_trail(tmp_path):
 
     M1-08: the production level is now requested explicitly, through
     ``require_audit_trail=True``, instead of through the
-    ``MEMASSURE_DEPLOYMENT_CONFIG`` environment variable. That variable
+    ``LIMU_DEPLOYMENT_CONFIG`` environment variable. That variable
     may no longer *replace* the trust root -- it is a fallback for a
     deployment that has no default trust root at all -- so relying on it
     here would make the test's meaning depend on whether the machine

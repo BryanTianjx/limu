@@ -258,7 +258,7 @@ def _declare_production_deployment(tmp_path: Path, monkeypatch) -> None:
     """Put the deployment into production through a trusted trust root.
 
     REV-010-F017: the environment is not a trust root, so
-    ``MEMASSURE_DEPLOYMENT_MODE=production`` no longer puts a deployment
+    ``LIMU_DEPLOYMENT_MODE=production`` no longer puts a deployment
     into production -- only a host-owned configuration file does. The
     F03 rules under test (a production Executor refuses a BASIC
     pipeline) need a production deployment, so the level is declared the
@@ -279,7 +279,7 @@ def _declare_production_deployment(tmp_path: Path, monkeypatch) -> None:
         "_validate_production_trust_root",
         lambda _path, _st: None,
     )
-    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_MODE", raising=False)
+    monkeypatch.delenv("LIMU_DEPLOYMENT_MODE", raising=False)
 
 
 def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
@@ -301,14 +301,14 @@ def _production_integrity_keys(tmp_path: Path, monkeypatch) -> None:
     anchor_key = tmp_path / "anchor.key"
     anchor_key.write_text("22" * 32, encoding="utf-8")
     anchor_key.chmod(0o600)
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
-    monkeypatch.setenv("MEMASSURE_ANCHOR_KEY_FILE", str(anchor_key))
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.setenv("LIMU_ANCHOR_KEY_FILE", str(anchor_key))
+    monkeypatch.delenv("LIMU_ANCHOR_KEY", raising=False)
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
     monkeypatch.setattr(checkpoint_module, "is_host_protected_file", lambda _path: True)
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
+    monkeypatch.delenv("LIMU_ANCHOR_KEYRING_FILE", raising=False)
 
 
 def _production_event_store(tmp_path: Path):
@@ -394,7 +394,7 @@ def test_basic_executor_still_accepts_a_basic_pipeline(
     from limu.core.evidence import EvidenceStore
     from limu.core.execution import Executor
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    monkeypatch.setenv("LIMU_DEPLOYMENT_MODE", "basic")
 
     service = AuthorizationService()
     pipeline = build_default_pipeline(authorization=service)

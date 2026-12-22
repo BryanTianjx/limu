@@ -34,12 +34,12 @@ from limu.core.contracts.keyring import (
 )
 
 #: Environment variable holding the evidence MAC key (raw/base64/hex).
-#: Distinct from the anchor key (MEMASSURE_ANCHOR_KEY(_FILE)): the
+#: Distinct from the anchor key (LIMU_ANCHOR_KEY(_FILE)): the
 #: evidence MAC and the checkpoint anchor are separate trust domains
 #: and must not share one key (REV-009-R5/R6).
-EVIDENCE_MAC_KEY_ENV = "MEMASSURE_EVIDENCE_MAC_KEY"
-EVIDENCE_MAC_KEY_FILE_ENV = "MEMASSURE_EVIDENCE_MAC_KEY_FILE"
-EVIDENCE_MAC_KEYRING_FILE_ENV = "MEMASSURE_EVIDENCE_MAC_KEYRING_FILE"
+EVIDENCE_MAC_KEY_ENV = "LIMU_EVIDENCE_MAC_KEY"
+EVIDENCE_MAC_KEY_FILE_ENV = "LIMU_EVIDENCE_MAC_KEY_FILE"
+EVIDENCE_MAC_KEYRING_FILE_ENV = "LIMU_EVIDENCE_MAC_KEYRING_FILE"
 
 #: Fields added by the MAC itself; never covered by the MAC.
 MAC_FIELDS = ("mac", "mac_key_id")

@@ -349,9 +349,9 @@ ISOLATION_DECISION_KEY = "isolation_decision"
 
 # ── F03: proof key, canonical binding, MAC and issuer ───────────────────
 #: Environment variable holding the raw/base64/hex proof key.
-PROOF_KEY_ENV = "MEMASSURE_ISOLATION_PROOF_KEY"
+PROOF_KEY_ENV = "LIMU_ISOLATION_PROOF_KEY"
 #: Path to a 0600 file holding the proof key (preferred over env).
-PROOF_KEY_FILE_ENV = "MEMASSURE_ISOLATION_PROOF_KEY_FILE"
+PROOF_KEY_FILE_ENV = "LIMU_ISOLATION_PROOF_KEY_FILE"
 #: Issuer name recorded on every signed proof.
 PROOF_ISSUER_DEFAULT = "limu-local"
 
@@ -755,8 +755,8 @@ def verify_isolation_proof(
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
                 "production deployment requires a configured isolation proof key "
-                "(MEMASSURE_ISOLATION_PROOF_KEY or "
-                "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
+                "(LIMU_ISOLATION_PROOF_KEY or "
+                "LIMU_ISOLATION_PROOF_KEY_FILE); refusing to verify "
                 "an unkeyed proof"
             ),
             provider_id=provider_id,
@@ -978,8 +978,8 @@ def decide_isolation(
             state=IsolationProofState.NOT_VERIFIABLE,
             reason=(
                 "production deployment requires a configured isolation proof key "
-                "(MEMASSURE_ISOLATION_PROOF_KEY or "
-                "MEMASSURE_ISOLATION_PROOF_KEY_FILE); refusing to verify "
+                "(LIMU_ISOLATION_PROOF_KEY or "
+                "LIMU_ISOLATION_PROOF_KEY_FILE); refusing to verify "
                 "an unkeyed proof"
             ),
         )

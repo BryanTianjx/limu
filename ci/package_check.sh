@@ -10,18 +10,18 @@ mkdir -p "$DIST_DIR"
 
 PACKAGES=(core apps/cli providers/hindsight interfaces/sdk-python interfaces/mcp-server)
 DIST_NAMES=(
-  memassure-core
-  memassure-cli
-  memassure-provider-hindsight
-  memassure
-  memassure-mcp
+  limu-core
+  limu-cli
+  limu-provider-hindsight
+  limu
+  limu-mcp
 )
 WHEEL_NAMES=(
-  memassure_core
-  memassure_cli
-  memassure_provider_hindsight
-  memassure
-  memassure_mcp
+  limu_core
+  limu_cli
+  limu_provider_hindsight
+  limu
+  limu_mcp
 )
 
 for i in "${!PACKAGES[@]}"; do
@@ -30,10 +30,10 @@ done
 
 gate install-all-clean-venv bash -c '
   set -euo pipefail
-  rm -rf /tmp/memassure-full-venv
-  uv venv --python 3.12 /tmp/memassure-full-venv
-  uv pip install --no-cache --python /tmp/memassure-full-venv/bin/python "$DIST_DIR"/*.whl
-  /tmp/memassure-full-venv/bin/python ci/wheel_check.py
+  rm -rf /tmp/limu-full-venv
+  uv venv --python 3.12 /tmp/limu-full-venv
+  uv pip install --no-cache --python /tmp/limu-full-venv/bin/python "$DIST_DIR"/*.whl
+  /tmp/limu-full-venv/bin/python ci/wheel_check.py
 '
 
 for i in "${!DIST_NAMES[@]}"; do
@@ -41,9 +41,9 @@ for i in "${!DIST_NAMES[@]}"; do
 done
 
 gate pep420-order-core-cli-provider-sdk-mcp bash ci/pep420_check.sh \
-  "memassure_core memassure_cli memassure_provider_hindsight memassure memassure_mcp"
+  "limu_core limu_cli limu_provider_hindsight limu limu_mcp"
 
 gate pep420-order-mcp-sdk-provider-cli-core bash ci/pep420_check.sh \
-  "memassure_mcp memassure memassure_provider_hindsight memassure_cli memassure_core"
+  "limu_mcp limu limu_provider_hindsight limu_cli limu_core"
 
 summary

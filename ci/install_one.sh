@@ -5,7 +5,7 @@ set -euo pipefail
 
 dist="$1"
 wheel="$2"
-venv="/tmp/memassure-one-${dist}"
+venv="/tmp/limu-one-${dist}"
 rm -rf "$venv"
 uv venv --python 3.12 "$venv"
 # --no-cache: the five wheels always carry the same file name

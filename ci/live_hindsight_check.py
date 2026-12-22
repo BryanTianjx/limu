@@ -3,7 +3,7 @@
 import os
 import uuid
 
-from memassure.providers.hindsight.client import HindsightClient
+from limu.providers.hindsight.client import HindsightClient
 
 
 def main() -> int:

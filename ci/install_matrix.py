@@ -36,15 +36,15 @@ from typing import List, Sequence, Tuple
 #: The modules each distribution contributes, with the symbol that has
 #: to be there for the distribution to count as usable.
 DISTRIBUTIONS: Tuple[Tuple[str, str, str], ...] = (
-    ("memassure-core", "memassure.core.domain.check", "CheckResult"),
-    ("memassure-cli", "memassure.apps.cli", "main"),
+    ("limu-core", "limu.core.domain.check", "CheckResult"),
+    ("limu-cli", "limu.apps.cli", "main"),
     (
-        "memassure-provider-hindsight",
-        "memassure.providers.hindsight.adapter",
+        "limu-provider-hindsight",
+        "limu.providers.hindsight.adapter",
         "HindsightProvider",
     ),
-    ("memassure", "memassure.sdk", "MemAssure"),
-    ("memassure-mcp", "memassure.mcp", "MemAssureMCPServer"),
+    ("limu", "limu.sdk", "MemAssure"),
+    ("limu-mcp", "limu.mcp", "MemAssureMCPServer"),
 )
 
 
@@ -76,18 +76,18 @@ def _cli_runs() -> None:
     not on ``PATH``. The check is about *this* environment's CLI, so
     the CLI has to be this environment's.
     """
-    executable = Path(sys.executable).parent / "memassure"
+    executable = Path(sys.executable).parent / "limu"
     if not executable.exists():
-        raise CheckFailed(f"the memassure console script is missing at {executable}")
+        raise CheckFailed(f"the limu console script is missing at {executable}")
     result = subprocess.run(
         [str(executable), "--help"], capture_output=True, text=True, timeout=120
     )
     if result.returncode != 0:
         raise CheckFailed(
-            f"the memassure console script failed: {result.stderr[-400:]}"
+            f"the limu console script failed: {result.stderr[-400:]}"
         )
     if "Usage" not in result.stdout:
-        raise CheckFailed("the memassure console script printed no usage")
+        raise CheckFailed("the limu console script printed no usage")
 
 
 def _all_distributions_import() -> None:
@@ -104,14 +104,14 @@ def _sdk_still_works_without_a_provider() -> None:
     when a use case needs it, and the failure names the distribution
     to install.
     """
-    from memassure.sdk import MemAssure
+    from limu.sdk import MemAssure
 
     client = MemAssure()
     try:
         client.inspect_provider()
     except ImportError as exc:
         message = str(exc)
-        if "memassure-provider-hindsight" not in message:
+        if "limu-provider-hindsight" not in message:
             raise CheckFailed(
                 "the missing-provider error does not name the distribution to "
                 f"install: {message}"
@@ -130,14 +130,14 @@ def _mcp_reports_the_missing_provider() -> None:
     the caller is told what is missing, through a tool error that
     carries no traceback and no provider payload.
     """
-    from memassure.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import MemAssureMCPServer, ToolError
 
     server = MemAssureMCPServer()
     try:
         server.call_tool("inspect_provider", {})
     except ToolError as exc:
         message = str(exc)
-        if "memassure-provider-hindsight" not in message:
+        if "limu-provider-hindsight" not in message:
             raise CheckFailed(
                 f"the MCP error does not name the distribution to install: {message}"
             ) from exc
@@ -157,26 +157,26 @@ def _states() -> dict:
     return {
         "all-present": _all_distributions_import,
         "mcp-removed": lambda: (
-            _must_not_import("memassure.mcp"),
-            _import("memassure.core.domain.check", "CheckResult"),
-            _import("memassure.apps.cli", "main"),
-            _import("memassure.providers.hindsight.adapter", "HindsightProvider"),
-            _import("memassure.sdk", "MemAssure"),
+            _must_not_import("limu.mcp"),
+            _import("limu.core.domain.check", "CheckResult"),
+            _import("limu.apps.cli", "main"),
+            _import("limu.providers.hindsight.adapter", "HindsightProvider"),
+            _import("limu.sdk", "MemAssure"),
             _cli_runs(),
         ),
         "provider-removed": lambda: (
-            _must_not_import("memassure.providers.hindsight.adapter"),
-            _import("memassure.core.domain.check", "CheckResult"),
-            _import("memassure.apps.cli", "main"),
-            _import("memassure.sdk", "MemAssure"),
+            _must_not_import("limu.providers.hindsight.adapter"),
+            _import("limu.core.domain.check", "CheckResult"),
+            _import("limu.apps.cli", "main"),
+            _import("limu.sdk", "MemAssure"),
             _sdk_still_works_without_a_provider(),
         ),
         "provider-absent": lambda: (
-            _must_not_import("memassure.providers.hindsight.adapter"),
-            _import("memassure.core.domain.check", "CheckResult"),
-            _import("memassure.apps.cli", "main"),
-            _import("memassure.sdk", "MemAssure"),
-            _import("memassure.mcp", "MemAssureMCPServer"),
+            _must_not_import("limu.providers.hindsight.adapter"),
+            _import("limu.core.domain.check", "CheckResult"),
+            _import("limu.apps.cli", "main"),
+            _import("limu.sdk", "MemAssure"),
+            _import("limu.mcp", "MemAssureMCPServer"),
             _sdk_still_works_without_a_provider(),
             _mcp_reports_the_missing_provider(),
         ),

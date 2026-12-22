@@ -2,7 +2,7 @@
 
 The finding this module answers: an operator's approval right used to
 come from a *session-level environment marker*. Any process in the
-session could export ``MEMASSURE_HUMAN_PRESENT``, so the marker proved
+session could export ``LIMU_HUMAN_PRESENT``, so the marker proved
 only that somebody set a variable -- not that the operator who was
 approving had seen the request being approved.
 
@@ -57,13 +57,13 @@ DEFAULT_SECRET_PATH = Path.home() / ".limu" / "approval.key"
 #: An operator may want the key somewhere else -- a secrets mount, a
 #: different home. It is *not* the key itself: the key stays in the
 #: file. Pointing this at a path does not let anyone else approve.
-SECRET_PATH_ENV = "MEMASSURE_APPROVAL_KEY"
+SECRET_PATH_ENV = "LIMU_APPROVAL_KEY"
 
 #: The environment variable that carries the operator's confirmation.
 #:
 #: The confirmation is a MAC over the request's challenge. It is *not*
 #: enough on its own: the service also requires a verified approver.
-APPROVAL_CONFIRMATION_ENV = "MEMASSURE_APPROVAL_CONFIRMATION"
+APPROVAL_CONFIRMATION_ENV = "LIMU_APPROVAL_CONFIRMATION"
 
 
 class ApprovalError(RuntimeError):
@@ -316,7 +316,7 @@ def resolve_approver_principal(
 
     The approver must be a ``TRUSTED_SESSION`` principal: an interactive
     TTY with the operator's human-presence marker
-    (``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``). A
+    (``LIMU_HUMAN_PRESENT=interactive-operator-confirmed``). A
     non-interactive/agent session is not allowed to approve
     (REV-003-P0-001, ADR-019). The environment marker on its own is
     never enough; the confirmation is the MAC produced by

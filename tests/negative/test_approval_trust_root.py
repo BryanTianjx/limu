@@ -2,7 +2,7 @@
 
 The finding: an operator's approval right came from a *session-level
 environment marker*. Any process in the session could export
-``MEMASSURE_HUMAN_PRESENT``, so the marker proved only that somebody
+``LIMU_HUMAN_PRESENT``, so the marker proved only that somebody
 set a variable -- not that the operator who was approving had seen the
 request being approved. The approval was therefore *ambient*: any
 process that inherited the environment could approve.
@@ -174,12 +174,12 @@ def test_an_environment_marker_alone_does_not_approve(provider) -> None:
     service = _service(provider)
     request = _request(service)
 
-    os.environ["MEMASSURE_HUMAN_PRESENT"] = "interactive-operator-confirmed"
+    os.environ["LIMU_HUMAN_PRESENT"] = "interactive-operator-confirmed"
     try:
         with pytest.raises(AuthorizationDenied):
             service.approve(request.request_id)
     finally:
-        os.environ.pop("MEMASSURE_HUMAN_PRESENT", None)
+        os.environ.pop("LIMU_HUMAN_PRESENT", None)
 
 
 def test_a_random_confirmation_is_refused(provider) -> None:

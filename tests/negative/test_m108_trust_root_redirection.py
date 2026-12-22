@@ -4,11 +4,11 @@ REV-009-F002 moved the deployment mode from the process environment to
 a protected configuration file, and the intent was that *the environment
 could only raise the level, never lower it*::
 
-    MEMASSURE_DEPLOYMENT_MODE=basic     # ignored: the root says production
-    MEMASSURE_DEPLOYMENT_MODE=production  # honoured: stricter
+    LIMU_DEPLOYMENT_MODE=basic     # ignored: the root says production
+    LIMU_DEPLOYMENT_MODE=production  # honoured: stricter
 
-``MEMASSURE_DEPLOYMENT_MODE`` does behave that way. But the sibling
-variable ``MEMASSURE_DEPLOYMENT_CONFIG``, which names *where* the trust
+``LIMU_DEPLOYMENT_MODE`` does behave that way. But the sibling
+variable ``LIMU_DEPLOYMENT_CONFIG``, which names *where* the trust
 root lives, did not: it **replaced** the trust root. A process that
 could set it pointed it at another 0600 file declaring ``basic``, and
 the resolved mode became ``basic`` even though the real trust root
@@ -100,7 +100,7 @@ def test_m108_the_environment_cannot_redirect_a_production_trust_root(
     fake_root = tmp_path / "fake" / "deployment.json"
     _write_config(fake_root, "basic")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
@@ -127,7 +127,7 @@ def test_m108_the_redirection_attempt_is_visible_in_the_audit(tmp_path, monkeypa
     fake_root = tmp_path / "fake" / "deployment.json"
     _write_config(fake_root, "basic")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
@@ -135,7 +135,7 @@ def test_m108_the_redirection_attempt_is_visible_in_the_audit(tmp_path, monkeypa
 
     resolved = resolve_deployment_mode()
 
-    assert "MEMASSURE_DEPLOYMENT_CONFIG" in resolved.detail
+    assert "LIMU_DEPLOYMENT_CONFIG" in resolved.detail
     assert "ignored" in resolved.detail
     assert str(fake_root) in resolved.detail
 
@@ -156,7 +156,7 @@ def test_m108_the_redirection_is_refused_even_when_the_fake_is_stricter(
     fake_root = tmp_path / "fake" / "deployment.json"
     _write_config(fake_root, "production")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
@@ -189,7 +189,7 @@ def test_m108_the_redirection_is_refused_for_the_json_form_too(tmp_path, monkeyp
     fake_root = tmp_path / "fake" / "deployment.json"
     _write_json_config(fake_root, "basic")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fake_root))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
@@ -211,7 +211,7 @@ def test_m108_an_explicit_config_path_wins_over_the_environment(tmp_path, monkey
 
     fake_root = tmp_path / "fake.json"
     _write_config(fake_root, "basic")
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fake_root))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fake_root))
 
     resolved = resolve_deployment_mode(config_path=explicit, environ={})
 
@@ -229,7 +229,7 @@ def test_m108_the_default_trust_root_still_decides(tmp_path, monkeypatch):
     real_root = tmp_path / "deployment.json"
     _write_config(real_root, "production")
 
-    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
+    monkeypatch.delenv("LIMU_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,
@@ -242,20 +242,20 @@ def test_m108_the_default_trust_root_still_decides(tmp_path, monkeypatch):
 
 
 def test_m108_the_environment_may_still_raise_the_level(tmp_path, monkeypatch):
-    """``MEMASSURE_DEPLOYMENT_MODE=production`` still works.
+    """``LIMU_DEPLOYMENT_MODE=production`` still works.
 
     M1-08 removes the *redirection* path; it must not remove the
     *raising* path, which is not an attack -- it makes the deployment
     stricter.
     """
-    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
+    monkeypatch.delenv("LIMU_DEPLOYMENT_CONFIG", raising=False)
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         tmp_path / "absent.json",
     )
 
     resolved = resolve_deployment_mode(
-        environ={"MEMASSURE_DEPLOYMENT_MODE": "production"}
+        environ={"LIMU_DEPLOYMENT_MODE": "production"}
     )
 
     assert resolved.mode.value == "production"
@@ -274,7 +274,7 @@ def test_m108_the_environment_fallback_is_still_honoured_without_a_root(
     fallback = tmp_path / "fallback.json"
     _write_config(fallback, "production")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(fallback))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(fallback))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         tmp_path / "absent.json",
@@ -313,7 +313,7 @@ def test_m108_an_unusable_trust_root_still_fails_loudly(tmp_path, monkeypatch):
     real_root = tmp_path / "deployment.json"
     _write_config(real_root, "not-a-mode")
 
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_CONFIG", str(tmp_path / "other.json"))
+    monkeypatch.setenv("LIMU_DEPLOYMENT_CONFIG", str(tmp_path / "other.json"))
     monkeypatch.setattr(
         "limu.core.execution.deployment_mode.DEFAULT_DEPLOYMENT_CONFIG",
         real_root,

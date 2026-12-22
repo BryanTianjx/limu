@@ -96,7 +96,7 @@ def build_authorization_service(
 
         The approver must be TRUSTED_SESSION: an interactive TTY with
         the operator's human-presence marker
-        (``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``).
+        (``LIMU_HUMAN_PRESENT=interactive-operator-confirmed``).
         A non-interactive/agent session is not allowed to approve
         (REV-003-P0-001, ADR-019).
         """
@@ -128,7 +128,7 @@ def _pending_request() -> Any:
     CLI sets just before approving.
     """
 
-    request_id = os.environ.get("MEMASSURE_PENDING_REQUEST_ID", "")
+    request_id = os.environ.get("LIMU_PENDING_REQUEST_ID", "")
     store = AuthorizationStore()
     for request in store.list_requests():
         if request.request_id == request_id:
@@ -185,7 +185,7 @@ def build_executor(
     # trusted root declared production.
     #
     # M1-08: the environment could also name *where* the trust root
-    # lives (``MEMASSURE_DEPLOYMENT_CONFIG``), which replaced it rather
+    # lives (``LIMU_DEPLOYMENT_CONFIG``), which replaced it rather
     # than lowering the level -- the same effect by a different route.
     # That variable is now a fallback, consulted only when the default
     # trust root does not exist.

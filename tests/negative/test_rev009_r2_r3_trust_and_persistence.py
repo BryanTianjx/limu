@@ -5,7 +5,7 @@ reproduced before it was fixed:
 
 * **F002** -- the deployment mode came from the process environment
   alone, so a child process could set
-  ``MEMASSURE_DEPLOYMENT_MODE=basic`` and weaken a production
+  ``LIMU_DEPLOYMENT_MODE=basic`` and weaken a production
   deployment.
 * **F003** -- a valid confirmation MAC elevated an ``UNTRUSTED``
   principal to ``TRUSTED_SESSION``, so a non-interactive agent session
@@ -88,7 +88,7 @@ def test_f002_the_environment_cannot_lower_a_trusted_production_mode(tmp_path):
     """F002: an environment hint cannot weaken a trusted configuration.
 
     This is the attack the review described: an agent that can launch
-    a CLI subprocess sets ``MEMASSURE_DEPLOYMENT_MODE=basic`` and the
+    a CLI subprocess sets ``LIMU_DEPLOYMENT_MODE=basic`` and the
     process comes up in the weaker mode.
     """
     config = tmp_path / "deployment.json"
@@ -96,7 +96,7 @@ def test_f002_the_environment_cannot_lower_a_trusted_production_mode(tmp_path):
 
     resolved = resolve_deployment_mode(
         config_path=config,
-        environ={"MEMASSURE_DEPLOYMENT_MODE": "basic"},
+        environ={"LIMU_DEPLOYMENT_MODE": "basic"},
     )
 
     assert resolved.mode.value == "production", (
@@ -124,7 +124,7 @@ def test_f002_the_environment_still_raises_the_level(tmp_path):
     """
     resolved = resolve_deployment_mode(
         config_path=tmp_path / "absent.json",
-        environ={"MEMASSURE_DEPLOYMENT_MODE": "production"},
+        environ={"LIMU_DEPLOYMENT_MODE": "production"},
     )
     assert resolved.mode.value == "production"
     assert resolved.source is DeploymentModeSource.ENVIRONMENT
@@ -166,7 +166,7 @@ def test_f002_a_downgrade_attempt_is_visible_in_the_detail(tmp_path):
 
     resolved = resolve_deployment_mode(
         config_path=config,
-        environ={"MEMASSURE_DEPLOYMENT_MODE": "basic"},
+        environ={"LIMU_DEPLOYMENT_MODE": "basic"},
     )
     assert "basic" in resolved.detail
     assert "production" in resolved.detail

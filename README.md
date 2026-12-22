@@ -34,10 +34,10 @@ LIMU（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验
 ## Install
 
 ```bash
-git clone <repository-url> memassure
-cd memassure
+git clone <repository-url> limu
+cd limu
 uv sync
-uv run memassure doctor
+uv run limu doctor
 ```
 
 The repository is a uv workspace with five independently versioned
@@ -45,13 +45,13 @@ distributions:
 
 | Distribution | Directory | Provides |
 |---|---|---|
-| `memassure-core` | `core/` | Domain, contracts, application, execution, authorization, policy, evidence |
-| `memassure-cli` | `apps/cli/` | The `memassure` command |
-| `memassure-provider-hindsight` | `providers/hindsight/` | The Hindsight provider adapter |
-| `memassure` | `interfaces/sdk-python/` | The Python SDK |
-| `memassure-mcp` | `interfaces/mcp-server/` | The MCP server |
+| `limu-core` | `core/` | Domain, contracts, application, execution, authorization, policy, evidence |
+| `limu-cli` | `apps/cli/` | The `limu` command |
+| `limu-provider-hindsight` | `providers/hindsight/` | The Hindsight provider adapter |
+| `limu` | `interfaces/sdk-python/` | The Python SDK |
+| `limu-mcp` | `interfaces/mcp-server/` | The MCP server |
 
-They share a PEP 420 implicit namespace (`memassure.*`), so they install
+They share a PEP 420 implicit namespace (`limu.*`), so they install
 side by side without colliding.
 
 Requirements: Python 3.12+, Docker Engine with Compose V2 (for the
@@ -62,14 +62,14 @@ deployment and backup operations).
 ## Use
 
 ```bash
-memassure version
-memassure doctor
-memassure env audit --output json
-memassure provider inspect
-memassure provider diagnose --status-code 401
-memassure provider banks
-memassure workflow audit --output json
-memassure report generate --out ./acceptance
+limu version
+limu doctor
+limu env audit --output json
+limu provider inspect
+limu provider diagnose --status-code 401
+limu provider banks
+limu workflow audit --output json
+limu report generate --out ./acceptance
 ```
 
 ### Output contract
@@ -104,12 +104,12 @@ not exit 0.
 ### 1. A side effect needs an explicit, bound authorization
 
 ```
-memassure provider deploy --plan --output json     # read the plan_digest
-memassure auth request ... --output json            # request
-export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
-memassure auth confirm --request-id <id>             # operator: MAC confirmation
-memassure auth approve --request-id <id> --confirmation <confirmation>
-memassure provider deploy --apply --grant <id>      # apply the approved plan
+limu provider deploy --plan --output json     # read the plan_digest
+limu auth request ... --output json            # request
+export LIMU_HUMAN_PRESENT=interactive-operator-confirmed
+limu auth confirm --request-id <id>             # operator: MAC confirmation
+limu auth approve --request-id <id> --confirmation <confirmation>
+limu provider deploy --apply --grant <id>      # apply the approved plan
 ```
 
 The grant is bound to the operation, the target, the plan digest and the
@@ -136,32 +136,32 @@ administrator session (replace the group with the dedicated service
 group used by the installation):
 
 ```bash
-sudo install -d -o root -g memassure -m 0750 /etc/memassure
-printf '{"deployment_mode":"production"}\n' | sudo tee /etc/memassure/deployment.json >/dev/null
-sudo chown root:memassure /etc/memassure/deployment.json
-sudo chmod 0640 /etc/memassure/deployment.json
+sudo install -d -o root -g limu -m 0750 /etc/limu
+printf '{"deployment_mode":"production"}\n' | sudo tee /etc/limu/deployment.json >/dev/null
+sudo chown root:limu /etc/limu/deployment.json
+sudo chmod 0640 /etc/limu/deployment.json
 ```
 
 ```bash
-sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/evidence-mac.key'
-sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/memassure/event-anchor.key'
-sudo chown root:memassure /etc/memassure/*.key
-sudo chmod 0640 /etc/memassure/*.key
+sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/limu/evidence-mac.key'
+sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/limu/event-anchor.key'
+sudo chown root:limu /etc/limu/*.key
+sudo chmod 0640 /etc/limu/*.key
 ```
 
 Set the following variables in the trusted service environment:
 
 ```bash
-MEMASSURE_EVIDENCE_MAC_KEY_FILE=/etc/memassure/evidence-mac.key
-MEMASSURE_ANCHOR_KEY_FILE=/etc/memassure/event-anchor.key
+LIMU_EVIDENCE_MAC_KEY_FILE=/etc/limu/evidence-mac.key
+LIMU_ANCHOR_KEY_FILE=/etc/limu/event-anchor.key
 ```
 
 The key files must be outside their respective evidence and event-log
 directories. In production, provision them under a host-owned directory
 that the service account can read but cannot modify (for example,
-root-owned `/etc/memassure`, mode `0750`, with a dedicated read-only
+root-owned `/etc/limu`, mode `0750`, with a dedicated read-only
 service group; key files root-owned `0640`). The production deployment
-trust root at `/etc/memassure/deployment.json` follows the same rule:
+trust root at `/etc/limu/deployment.json` follows the same rule:
 it must be owned by a different host principal, and neither it nor any
 parent directory may be writable by the service UID. A user-owned
 `0600` file is not a production trust root. Run the service as an
@@ -172,8 +172,8 @@ procedures.
 
 For rotation, use keyring files instead of the single-key variables:
 
-- `MEMASSURE_EVIDENCE_MAC_KEYRING_FILE`
-- `MEMASSURE_ANCHOR_KEYRING_FILE`
+- `LIMU_EVIDENCE_MAC_KEYRING_FILE`
+- `LIMU_ANCHOR_KEYRING_FILE`
 
 Each JSON file has an `active_key_id` and a `keys` object mapping
 key fingerprints (the first 16 hex characters of SHA-256) to 32-byte
@@ -210,11 +210,11 @@ Host Plugin ─┘                                   │
                         Provider Adapters                  Evidence Store
 ```
 
-> Host Plugin (`memassure-plugin-<host>`) is **Planned**, not a delivered
+> Host Plugin (`limu-plugin-<host>`) is **Planned**, not a delivered
 > distribution: there is no installable plugin package today. The delivered
 > entry points are the CLI, the Python SDK, the MCP Server and the Skills.
 > Host integration today goes through Skills and the MCP/CLI surfaces, not a
-> native plugin adapter. See `docs/audits/MEMASSURE-AUD-002-...md` (F19).
+> native plugin adapter. See `docs/audits/LIMU-AUD-002-...md` (F19).
 > The plugin *interface* is defined but still `Proposed`
 > (`docs/adr/ADR-014-R1.2-host-plugin-interface-design.md`); no plugin code
 > exists yet.
@@ -223,7 +223,7 @@ The layering is enforced by
 `tests/architecture/test_layer_dependencies.py` and the data-driven matrix
 `tests/architecture/dependency_matrix.py`, not by convention. The rules:
 
-* the domain imports nothing from `memassure.*`;
+* the domain imports nothing from `limu.*`;
 * the contracts depend only on the domain;
 * the application layer names no adapter;
 * the CLI names a concrete adapter in exactly one file — the composition
@@ -235,9 +235,9 @@ The layering is enforced by
 ### Layout
 
 ```
-memassure/
-├── core/                     memassure-core
-│   └── src/memassure/core/
+limu/
+├── core/                     limu-core
+│   └── src/limu/core/
 │       ├── domain/            operation, check result, exit code, compatibility
 │       ├── contracts/         provider, host, store, registry Ports
 │       ├── application/       the shared use cases
@@ -245,10 +245,10 @@ memassure/
 │       ├── authorization/     the grant lifecycle
 │       ├── policy/            the rules that hold regardless of entry point
 │       └── evidence/          redaction and the evidence store
-├── apps/cli/                  memassure-cli
-├── providers/hindsight/       memassure-provider-hindsight
-├── interfaces/sdk-python/     memassure
-├── interfaces/mcp-server/     memassure-mcp
+├── apps/cli/                  limu-cli
+├── providers/hindsight/       limu-provider-hindsight
+├── interfaces/sdk-python/     limu
+├── interfaces/mcp-server/     limu-mcp
 ├── skills/                    eight task skills in the host-native format
 ├── deploy/                    Compose profiles and deployment scripts
 ├── memory-bank/               declarative bank manifests

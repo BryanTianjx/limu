@@ -38,15 +38,15 @@ def _approval_key_in_a_temporary_directory(tmp_path_factory) -> None:
     with os.fdopen(fd, "wb") as handle:
         handle.write(b"limu-test-approval-key")
 
-    previous = os.environ.get("MEMASSURE_APPROVAL_KEY")
-    os.environ["MEMASSURE_APPROVAL_KEY"] = str(secret_path)
+    previous = os.environ.get("LIMU_APPROVAL_KEY")
+    os.environ["LIMU_APPROVAL_KEY"] = str(secret_path)
     try:
         yield
     finally:
         if previous is None:
-            os.environ.pop("MEMASSURE_APPROVAL_KEY", None)
+            os.environ.pop("LIMU_APPROVAL_KEY", None)
         else:
-            os.environ["MEMASSURE_APPROVAL_KEY"] = previous
+            os.environ["LIMU_APPROVAL_KEY"] = previous
 
 
 @pytest.fixture(autouse=True, scope="session")

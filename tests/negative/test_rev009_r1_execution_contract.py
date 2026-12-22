@@ -330,8 +330,8 @@ def test_rev010_f011_production_cannot_disable_audit_trail(tmp_path, monkeypatch
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
-    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", raising=False)
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.delenv("LIMU_EVIDENCE_MAC_KEYRING_FILE", raising=False)
     from limu.core.evidence import store as evidence_store_module
 
     monkeypatch.setattr(
@@ -356,7 +356,7 @@ def test_rev010_f011_basic_can_opt_in_to_audit_trail(tmp_path, monkeypatch):
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "basic")
+    monkeypatch.setenv("LIMU_DEPLOYMENT_MODE", "basic")
     executor = Executor(
         authorization=_service(),
         evidence=EvidenceStore(tmp_path / "evidence"),
@@ -378,9 +378,9 @@ def test_rev010_f016_production_requires_evidence_mac_key(tmp_path, monkeypatch)
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
-    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY", raising=False)
-    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEY_FILE", raising=False)
-    monkeypatch.delenv("MEMASSURE_EVIDENCE_MAC_KEYRING_FILE", raising=False)
+    monkeypatch.delenv("LIMU_EVIDENCE_MAC_KEY", raising=False)
+    monkeypatch.delenv("LIMU_EVIDENCE_MAC_KEY_FILE", raising=False)
+    monkeypatch.delenv("LIMU_EVIDENCE_MAC_KEYRING_FILE", raising=False)
 
     with pytest.raises(ValueError, match="evidence MAC key"):
         Executor(
@@ -403,15 +403,15 @@ def test_rev010_f016_production_requires_checkpoint_anchor_key(tmp_path, monkeyp
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEY", "11" * 32)
     from limu.core.evidence import store as evidence_store_module
 
     monkeypatch.setattr(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY", raising=False)
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEY_FILE", raising=False)
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
+    monkeypatch.delenv("LIMU_ANCHOR_KEY", raising=False)
+    monkeypatch.delenv("LIMU_ANCHOR_KEY_FILE", raising=False)
+    monkeypatch.delenv("LIMU_ANCHOR_KEYRING_FILE", raising=False)
 
     with pytest.raises(ValueError, match="checkpoint anchor MAC key"):
         Executor(
@@ -435,8 +435,8 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
     monkeypatch.setattr(
         deployment_module, "_validate_production_trust_root", lambda _path, _st: None
     )
-    monkeypatch.setenv("MEMASSURE_EVIDENCE_MAC_KEY", "11" * 32)
-    monkeypatch.setenv("MEMASSURE_ANCHOR_KEY", "22" * 32)
+    monkeypatch.setenv("LIMU_EVIDENCE_MAC_KEY", "11" * 32)
+    monkeypatch.setenv("LIMU_ANCHOR_KEY", "22" * 32)
     from limu.core.evidence import store as evidence_store_module
     from limu.core.contracts import event_checkpoint as checkpoint_module
 
@@ -444,7 +444,7 @@ def test_rev010_f016_production_accepts_separately_authenticated_stores(
         evidence_store_module, "is_host_protected_file", lambda _path: True
     )
     monkeypatch.setattr(checkpoint_module, "is_host_protected_file", lambda _path: True)
-    monkeypatch.delenv("MEMASSURE_ANCHOR_KEYRING_FILE", raising=False)
+    monkeypatch.delenv("LIMU_ANCHOR_KEYRING_FILE", raising=False)
 
     executor = Executor(
         authorization=_service(),
@@ -542,8 +542,8 @@ def test_rev010_f017_environment_cannot_establish_production_trust_root(
 
     missing_config = tmp_path / "missing" / "deployment.json"
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", missing_config)
-    monkeypatch.delenv("MEMASSURE_DEPLOYMENT_CONFIG", raising=False)
-    monkeypatch.setenv("MEMASSURE_DEPLOYMENT_MODE", "production")
+    monkeypatch.delenv("LIMU_DEPLOYMENT_CONFIG", raising=False)
+    monkeypatch.setenv("LIMU_DEPLOYMENT_MODE", "production")
 
     with pytest.raises(
         ValueError, match="environment-only production mode is not a trust root"

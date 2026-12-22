@@ -371,7 +371,7 @@ def test_a_pseudo_terminal_automation_cannot_approve(
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     # No human-presence assertion: this is the automation case.
     monkeypatch.delenv(identity_module.HUMAN_PRESENCE_ENV, raising=False)
-    monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
+    monkeypatch.delenv("LIMU_NON_INTERACTIVE", raising=False)
 
     principal = identity_module.resolve_local_principal()
 
@@ -408,7 +408,7 @@ def test_a_wrong_presence_value_does_not_grant_approval(
 ) -> None:
     """A bare ``1`` is not the presence marker.
 
-    Any process can export ``MEMASSURE_HUMAN_PRESENT=1``; the marker
+    Any process can export ``LIMU_HUMAN_PRESENT=1``; the marker
     must carry the specific value, so setting it is deliberate.
     """
     import limu.core.authorization.identity as identity_module
@@ -435,7 +435,7 @@ def test_the_default_service_refuses_approval_without_human_presence(
 
     monkeypatch.setattr(identity_module.os, "isatty", lambda fd: True)
     monkeypatch.delenv(identity_module.HUMAN_PRESENCE_ENV, raising=False)
-    monkeypatch.delenv("MEMASSURE_NON_INTERACTIVE", raising=False)
+    monkeypatch.delenv("LIMU_NON_INTERACTIVE", raising=False)
 
     service = AuthorizationService()
     request = _request(service)
