@@ -95,7 +95,7 @@ class VerificationContext:
     """
 
     mechanism: str
-    """How the identity was established, e.g. ``os-user``."""
+    """How the identity was established, e.g. ``posix-uid`` or ``windows-sid``."""
 
     verified_at: str = ""
     """When the verification happened (UTC, ISO-8601)."""
