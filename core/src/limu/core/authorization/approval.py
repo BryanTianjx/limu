@@ -441,7 +441,7 @@ def resolve_approver_principal(
         roles=principal.roles,
         trust_level=level,
         verification=VerificationContext(
-            mechanism="os-user+approval-challenge",
+            mechanism=f"{principal.verification.mechanism}+approval-challenge",
             verified_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             # The digest of the authentication context: the confirmation
             # is bound to the request, so the context digest is too.
