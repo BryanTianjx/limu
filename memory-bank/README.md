@@ -4,37 +4,28 @@ The memory-bank directory is the desired-state source for project Memory Banks. 
 
 ## Commands
 
-Install the toolkit from the repository root:
+The provisioning toolkit is maintained in the private deployment
+repository and is **not** part of this product repository. This directory
+only holds the desired-state manifests and seed templates.
+
+Validate every manifest against the schema (run in the private deploy
+environment, which provides `jsonschema`):
 
 ```bash
-python -m pip install -e .
-hindsight-memory --help
+python - <<'PY'
+import json, jsonschema
+from pathlib import Path
+
+schema = json.loads(Path("memory-bank/manifest.schema.json").read_text())
+for path in Path("memory-bank").rglob("manifest.json"):
+    jsonschema.validate(json.loads(path.read_text()), schema)
+print("manifests ok")
+PY
 ```
 
-Validate manifests without contacting Hindsight:
-
-```bash
-hindsight-memory validate --manifest-dir memory-bank
-```
-
-Provision banks and seed each content revision once:
-
-```bash
-hindsight-memory --api-url http://127.0.0.1:8889 provision
-```
-
-Inspect server drift and create a deployment report:
-
-```bash
-hindsight-memory --api-url http://127.0.0.1:8889 drift
-hindsight-memory --api-url http://127.0.0.1:8889 report --output ./deployment-report.json
-```
-
-Poll asynchronous seed operations:
-
-```bash
-hindsight-memory --api-url http://127.0.0.1:8889 seed-status
-```
+Provisioning, drift reports, seed-status polling and reports are run by
+the private toolkit against a deployed Hindsight API; their commands are
+documented there, not in this repository.
 
 Use --state-file to select a durable state file. Back it up with the deployment configuration. Do not delete it between runs.
 

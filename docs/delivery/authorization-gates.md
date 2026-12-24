@@ -2,7 +2,7 @@
 
 > 文档编号：HD-DELIVERY-003
 > 状态：Implemented
-> 实现位置：`toolkit/src/hindsight_deploy/hindsight_deploy/ops/authorization.py`
+> 实现位置：私有部署仓库（本产品仓库不包含部署工具包）。
 
 ## 1. 原则
 

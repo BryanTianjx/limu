@@ -212,3 +212,53 @@ def test_neg_repo_002_no_auth_json_or_credentials_committed() -> None:
         assert not matches, (
             f"credential file committed: {matches[0].relative_to(REPO_ROOT)}"
         )
+
+
+# ── NEG-REPO-003 (AUD-002-011 / F18) ────────────────────────────────────
+
+#: Product-repo templates that must stay sanitized: no personal runtime
+#: data, no private bank/profile mapping, no removed toolkit references.
+PERSONAL_RUNTIME_PATHS = (
+    "memory-bank/personal-bryan/seed.md",
+    "memory-bank/personal-bryan/manifest.json",
+    "memory-bank/hermes-ops/seed.md",
+    "memory-bank/hermes-ops/manifest.json",
+    "memory-bank/ROUTING.md",
+)
+
+PERSONAL_DATA_PATTERNS = (
+    r"Bryan",
+    r"/home/",
+    r"api\.groq\.com",
+    r"openrouter",
+    r"8000 TPM",
+    r"nas24501-codec",
+    r"wifi-codec",
+    r"protocol-knowledge",
+    r"personal-bryan",
+    r"hermes-ops",
+    r"toolkit/",
+    r"hindsight-memory",
+)
+
+
+def test_neg_repo_003_personal_runtime_data_is_not_in_product_repo() -> None:
+    """NEG-REPO-003: the product repo keeps sanitized templates only.
+
+    The private deployment repo owns personal runtime data, bank routing
+    and the provisioning toolkit. If a personal value or a removed
+    toolkit reference returns, this test fails.
+    """
+    for rel in PERSONAL_RUNTIME_PATHS:
+        path = REPO_ROOT / rel
+        assert path.exists(), f"missing sanitized template: {rel}"
+        text = path.read_text(encoding="utf-8")
+        hits = [p for p in PERSONAL_DATA_PATTERNS if re.search(p, text, re.I)]
+        assert not hits, f"{rel} contains personal/runtime references: {hits}"
+
+
+def test_neg_repo_003_deploy_scripts_do_not_reference_removed_toolkit() -> None:
+    """NEG-REPO-003: deploy scripts must not reference the removed toolkit."""
+    for name in ("deploy.sh", "systemd-install.sh"):
+        path = REPO_ROOT / "deploy" / "scripts" / name
+        assert "toolkit/scripts/hindsight_backup_cron.sh" not in path.read_text()

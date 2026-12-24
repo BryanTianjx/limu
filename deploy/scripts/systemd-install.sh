@@ -118,8 +118,8 @@ echo "Logs:  journalctl --user -u $SERVICE_NAME.service"
 # Only when the backup script it runs actually exists: installing a unit whose
 # ExecStart is missing makes every boot log a failure and gives false confidence
 # that a catch-up backup ran. The unit is optional, so skip with a notice.
-BACKUP_SCRIPT="$REPO_ROOT/toolkit/scripts/hindsight_backup_cron.sh"
-if [[ -x "$BACKUP_SCRIPT" ]]; then
+BACKUP_SCRIPT="${HINDSIGHT_BACKUP_SCRIPT:-}"
+if [[ -n "$BACKUP_SCRIPT" && -x "$BACKUP_SCRIPT" ]]; then
   CATCHUP_UNIT_FILE="$UNIT_DIR/hindsight-backup-catchup.service"
   cat > "$CATCHUP_UNIT_FILE" <<EOF
 [Unit]
@@ -145,7 +145,7 @@ EOF
   systemctl --user enable "$CATCHUP_UNIT_FILE"
   echo "Installed $CATCHUP_UNIT_FILE"
 else
-  echo "Skipping catch-up backup unit: $BACKUP_SCRIPT not found (optional)." >&2
+  echo "Skipping catch-up backup unit: set HINDSIGHT_BACKUP_SCRIPT to enable (optional)." >&2
 fi
 echo "For boot without an active login, enable user lingering if appropriate."
 

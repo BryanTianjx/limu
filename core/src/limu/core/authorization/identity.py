@@ -230,6 +230,96 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _windows_sid() -> str:
+    """Return the current Windows user's security identifier (SID).
+
+    The SID is the OS-backed account identity: it stays stable across
+    renames and cannot be set through an environment variable. On any
+    non-Windows platform this fails closed instead of synthesising an
+    identity.
+    """
+    if os.name != "nt":
+        raise IdentityError(
+            "the Windows SID adapter requires native Windows; this platform "
+            "cannot establish a Windows identity"
+        )
+
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+
+    token_handle = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(),
+        0x0008,
+        ctypes.byref(token_handle),  # TOKEN_QUERY
+    ):
+        raise IdentityError("could not open the access token (TOKEN_QUERY failed)")
+
+    try:
+        size = wintypes.DWORD(0)
+        # TokenUser = 1
+        advapi32.GetTokenInformation(token_handle, 1, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(
+            token_handle, 1, buffer, size, ctypes.byref(size)
+        ):
+            raise IdentityError("could not read the token user SID")
+        sid_ptr = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
+        sid_buffer = ctypes.create_unicode_buffer(256)
+        if not advapi32.ConvertSidToStringSidW(sid_ptr, sid_buffer):
+            raise IdentityError("could not convert the account SID to a string")
+        return sid_buffer.value
+    finally:
+        if token_handle:
+            kernel32.CloseHandle(token_handle)
+
+
+def _principal_from_sid(sid: str) -> tuple[str, str, str, Dict[str, Any]]:
+    """Build the Windows principal tuple from a SID.
+
+    Factored out so the mapping can be tested without Windows: the SID,
+    not an account name, is the identity.
+    """
+    return f"local:{sid}", sid, "windows-sid", {"sid": sid}
+
+
+def _resolve_os_principal(
+    platform: Optional[str] = None,
+) -> tuple[str, str, str, Dict[str, Any]]:
+    """Resolve the OS-backed local principal.
+
+    Returns:
+        ``(principal_id, display_name, mechanism, details)``.
+
+    The principal id is derived from the OS account identifier (POSIX uid
+    or Windows SID), never from a username environment variable, so a
+    changed ``USER``/``LOGNAME`` cannot change identity.
+    """
+    selected = (platform or os.name).lower()
+
+    if selected in {"nt", "win32", "windows"}:
+        return _principal_from_sid(_windows_sid())
+
+    if selected in {"posix", "linux", "darwin"}:
+        try:
+            uid = os.getuid()
+        except AttributeError as exc:
+            raise IdentityError("this platform has no POSIX uid") from exc
+        try:
+            import pwd
+
+            username = pwd.getpwuid(uid).pw_name
+        except (KeyError, OSError):
+            # pwd lookup is a display convenience only; identity is the uid.
+            username = getpass.getuser()
+        return f"local:{uid}", username, "posix-uid", {"uid": uid}
+
+    raise IdentityError(f"unsupported platform for local identity: {platform!r}")
+
+
 def resolve_local_principal(
     *,
     roles: Optional[List[PrincipalRole]] = None,
@@ -257,15 +347,13 @@ def resolve_local_principal(
         IdentityError: when the local user cannot be established.
     """
     try:
-        uid = os.getuid()
-        username = getpass.getuser()
+        principal_id, display_name, mechanism, details = _resolve_os_principal()
+    except IdentityError:
+        raise
     except (AttributeError, OSError, KeyError) as exc:
         raise IdentityError(
             "the local operating-system identity could not be established"
         ) from exc
-
-    principal_id = f"local:{username}"
-    display_name = username
 
     interactive = _is_interactive()
 
@@ -280,10 +368,10 @@ def resolve_local_principal(
             else (PrincipalRole.REQUESTER, PrincipalRole.EXECUTOR),
             trust_level=TrustLevel.UNTRUSTED,
             verification=VerificationContext(
-                mechanism="os-user",
+                mechanism=mechanism,
                 verified_at=_utc_now(),
                 details={
-                    "uid": uid,
+                    **details,
                     "interactive": False,
                     "reason": "the session is not interactive",
                 },
@@ -319,10 +407,10 @@ def resolve_local_principal(
         ),
         trust_level=level,
         verification=VerificationContext(
-            mechanism="os-user",
+            mechanism=mechanism,
             verified_at=_utc_now(),
             details={
-                "uid": uid,
+                **details,
                 "interactive": interactive,
                 "human_present": human_present,
                 "reason": (

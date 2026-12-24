@@ -28,6 +28,7 @@ import importlib
 import os
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -306,3 +307,55 @@ def test_no_distribution_ships_limu_init() -> None:
     for _, subdir in PACKAGES:
         init = REPO_ROOT / subdir / "src" / "limu" / "__init__.py"
         assert not init.exists(), f"{subdir} must not ship limu/__init__.py"
+
+
+# ── NEG-PKG-004 / 005 (AUD-003-002) ─────────────────────────────────────
+
+#: Which top-level limu sub-packages each distribution owns.
+FORBIDDEN_SUBPACKAGES = {
+    "limu-core": {"apps", "mcp", "providers", "sdk"},
+    "limu-cli": {"core", "mcp", "providers", "sdk"},
+    "limu-provider-hindsight": {"core", "apps", "mcp", "sdk"},
+    "limu": {"core", "apps", "mcp", "providers"},
+    "limu-mcp": {"core", "apps", "providers", "sdk"},
+}
+
+
+def _build_wheel(dist: str, subdir: str, out: Path) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    result = _run(
+        ["uv", "build", str(REPO_ROOT / subdir), "--out-dir", str(out)], timeout=300
+    )
+    assert result.returncode == 0, f"wheel build failed for {dist}:\n{result.stderr}"
+    wheels = list(out.glob(f"{dist.replace('-', '_')}-*.whl"))
+    assert wheels, f"no wheel produced for {dist}"
+    return wheels[0]
+
+
+def _limu_submodules(wheel: Path) -> set[str]:
+    """Top-level limu sub-packages shipped in a wheel."""
+    submodules: set[str] = set()
+    with zipfile.ZipFile(wheel) as zf:
+        for name in zf.namelist():
+            parts = name.split("/")
+            if len(parts) > 2 and parts[0] == "limu":
+                submodules.add(parts[1])
+    return submodules
+
+
+def test_neg_pkg_004_core_wheel_contains_only_core() -> None:
+    """NEG-PKG-004: the limu-core wheel must not ship limu.apps/mcp/providers/sdk."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wheel = _build_wheel("limu-core", "core", Path(tmp))
+        leaked = FORBIDDEN_SUBPACKAGES["limu-core"] & _limu_submodules(wheel)
+        assert not leaked, f"limu-core wheel leaks sub-packages: {sorted(leaked)}"
+
+
+def test_neg_pkg_005_each_distribution_ships_only_its_own_subpackages() -> None:
+    """NEG-PKG-005: no distribution may carry another's private modules."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        for dist, subdir in PACKAGES:
+            wheel = _build_wheel(dist, subdir, tmp_path / dist)
+            leaked = FORBIDDEN_SUBPACKAGES[dist] & _limu_submodules(wheel)
+            assert not leaked, f"{dist} wheel leaks sub-packages: {sorted(leaked)}"

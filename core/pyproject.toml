@@ -17,3 +17,8 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+# AUD-003-002 / NEG-PKG-004: the core distribution ships only the core
+# package. The other distributions own limu.apps, limu.mcp, limu.providers
+# and limu.sdk; leaking them into the core wheel created duplicate installs
+# and made package ownership ambiguous.
+include = ["limu.core*"]

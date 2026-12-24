@@ -96,17 +96,33 @@ def test_the_e2e_bank_is_not_in_the_routing_table() -> None:
         )
 
 
-def test_the_routing_table_is_parsed_into_the_routed_banks() -> None:
-    """The runtime rule reads the routing table, so it cannot drift."""
+def test_the_routing_table_is_parsed_into_the_routed_banks(tmp_path) -> None:
+    """The runtime rule parses a routing table, so it cannot drift.
+
+    The real routing table is private (AUD-002-011): the product repo keeps
+    a sanitized template. This test pins the parser with a synthetic table
+    carrying the same bank set, so a change to the parsing rule cannot
+    hide a routing drift.
+    """
     from limu.providers.hindsight.banks import routed_bank_ids
 
-    routed = routed_bank_ids()
+    table = tmp_path / "ROUTING.md"
+    table.write_text(
+        "# Routing\n\n"
+        "## 路由表\n\n"
+        "| Agent / Profile | 主 Bank（写入） | 只读副 Bank（recall） | 说明 |\n"
+        "|---|---|---|---|\n"
+        "| `a` | `bank-a` | `bank-b`, `bank-c`, `bank-d`, `bank-e` | x |\n",
+        encoding="utf-8",
+    )
+
+    routed = routed_bank_ids(table)
     assert routed == {
-        "personal-bryan",
-        "hermes-ops",
-        "nas24501-codec",
-        "wifi-codec",
-        "protocol-knowledge",
+        "bank-a",
+        "bank-b",
+        "bank-c",
+        "bank-d",
+        "bank-e",
     }, f"the parsed routing table changed: {sorted(routed)}"
     assert "limu-e2e-test" not in routed, (
         "the disposable validation bank must not be a routed bank"

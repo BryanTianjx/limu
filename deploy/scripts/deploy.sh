@@ -155,7 +155,11 @@ export HINDSIGHT_IMAGE="$RESOLVED_IMAGE"
 # ── 5. Backup gate ──────────────────────────────────────────────────────
 echo "==> [5/10] Backup gate"
 if [[ "$UPGRADE" == 1 && "$SKIP_BACKUP_GATE" == 0 ]]; then
-  BACKUP_SCRIPT="$REPO_ROOT/toolkit/scripts/hindsight_backup_cron.sh"
+  BACKUP_SCRIPT="${HINDSIGHT_BACKUP_SCRIPT:-}"
+  if [[ -z "$BACKUP_SCRIPT" ]]; then
+    echo "    backup script not configured: set HINDSIGHT_BACKUP_SCRIPT to the private deployment repo's hindsight_backup_cron.sh" >&2
+    exit 1
+  fi
   if [[ ! -x "$BACKUP_SCRIPT" ]]; then
     echo "    backup script missing or not executable: $BACKUP_SCRIPT" >&2
     exit 1
