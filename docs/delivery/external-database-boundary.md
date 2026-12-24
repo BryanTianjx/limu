@@ -2,7 +2,7 @@
 
 > 文档编号：HD-DELIVERY-005
 > 状态：Implemented（结论：外部路径**未验证**）
-> 实现位置：`toolkit/src/hindsight_deploy/hindsight_deploy/ops/database.py`
+> 实现位置：私有部署仓库（本产品仓库不包含部署工具包）。
 
 ## 1. 结论
 

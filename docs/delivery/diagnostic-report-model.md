@@ -2,8 +2,8 @@
 
 > 文档编号：HD-DELIVERY-001
 > 状态：Implemented
-> 适用仓库：`BryanTianjx/HindsightDeploy`
-> 实现位置：`toolkit/src/hindsight_deploy/hindsight_deploy/ops/report.py`、`ops/redaction.py`
+> 适用仓库：私有部署仓库
+> 实现位置：私有部署仓库（本产品仓库不包含部署工具包）。
 
 本文档定义客户可读的**脱敏诊断报告**的数据模型、状态语义、脱敏规则与确定性保证。
 
@@ -130,14 +130,10 @@ hindsight-deploy report --workflow audit \
 
 ### 6.1 合成样例
 
-`docs/samples/sample-diagnostic-report.{json,md}` 是**纯合成数据**的样例，由
-`toolkit/scripts/generate_sample_report.py` 生成，不来自任何真实部署。
+`docs/samples/sample-diagnostic-report.{json,md}` 是**纯合成数据**的样例，
+由私有部署仓库的报告生成工具生成，不来自任何真实部署。
 
-重新生成：
-
-```bash
-python toolkit/scripts/generate_sample_report.py
-```
+重新生成请见私有部署仓库的工具文档。
 
 ## 7. 负向测试
 

@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
   "version": 1,
-  "bank_id": "personal-bryan",
-  "name": "Personal Bryan",
+  "bank_id": "personal",
+  "name": "Personal",
   "purpose": "personal_long_term_context",
   "description": "",
-  "mission": "记录用户 Bryan 的长期上下文：工作范围、偏好、协作方式与跨项目延续性事实。",
+  "mission": "记录用户的长期上下文：工作范围、偏好、协作方式与跨项目延续性事实。",
   "ownership": {
     "type": "personal",
-    "project_id": "bryan"
+    "project_id": "private"
   },
   "scope": [
     "User identity, working scope and collaboration preferences",

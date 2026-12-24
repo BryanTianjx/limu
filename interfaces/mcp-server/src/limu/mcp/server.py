@@ -40,13 +40,72 @@ class StdioServer:
         self.server = server or MemAssureMCPServer()
 
     # ── the JSON-RPC methods ─────────────────────────────────────────────
-    def handle(self, request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def handle(self, request: Any) -> Optional[Dict[str, Any]]:
         """Handle one JSON-RPC request.
+
+        The envelope is validated before any field is read. A value that is
+        not an object, or that violates the JSON-RPC 2.0 envelope, yields a
+        protocol error instead of an exception that would terminate the
+        process (AUD-003-001).
 
         Returns:
             The response, or ``None`` for a notification.
         """
-        method = request.get("method", "")
+        if not isinstance(request, dict):
+            return _error(
+                None,
+                -32600,
+                "invalid request: JSON-RPC request must be an object",
+            )
+
+        request_id = request.get("id")
+        is_notification = "id" not in request
+
+        if not is_notification and (
+            isinstance(request_id, bool) or not isinstance(request_id, (str, int))
+        ):
+            return _error(
+                None,
+                -32600,
+                "invalid request: id must be a string or number",
+            )
+
+        if request.get("jsonrpc") != "2.0":
+            return _error(
+                request_id if not is_notification else None,
+                -32600,
+                'invalid request: jsonrpc must be "2.0"',
+            )
+
+        method = request.get("method")
+        if not isinstance(method, str) or not method:
+            return _error(
+                request_id if not is_notification else None,
+                -32600,
+                "invalid request: method must be a non-empty string",
+            )
+
+        if (
+            "params" in request
+            and request["params"] is not None
+            and not isinstance(request["params"], (dict, list))
+        ):
+            return _error(
+                request_id if not is_notification else None,
+                -32602,
+                "invalid params: params must be an object or an array",
+            )
+
+        outcome = self._dispatch(request)
+        if is_notification:
+            return None
+        if isinstance(outcome, dict) and "error" in outcome:
+            return outcome
+        return {"jsonrpc": "2.0", "id": request_id, "result": outcome}
+
+    def _dispatch(self, request: Dict[str, Any]) -> Any:
+        """Dispatch an already-validated request."""
+        method = request["method"]
         request_id = request.get("id")
 
         if method == "initialize":
@@ -60,9 +119,21 @@ class StdioServer:
         elif method == "tools/list":
             result = {"tools": self.server.list_tools()}
         elif method == "tools/call":
-            params = request.get("params", {}) or {}
+            params = request.get("params") or {}
+            if not isinstance(params, dict):
+                return _error(
+                    request_id,
+                    -32602,
+                    "invalid params: tools/call requires an object",
+                )
             name = params.get("name", "")
             arguments = params.get("arguments", {}) or {}
+            if not isinstance(arguments, dict):
+                return _error(
+                    request_id,
+                    -32602,
+                    "invalid params: tools/call arguments must be an object",
+                )
             try:
                 result = self.server.call_tool(name, arguments)
             except ToolError as exc:
@@ -76,7 +147,7 @@ class StdioServer:
         else:
             return _error(request_id, -32601, f"unknown method: {method}")
 
-        return {"jsonrpc": "2.0", "id": request_id, "result": result}
+        return result
 
     def serve(self, stdin=None, stdout=None) -> None:
         """Serve requests until stdin closes."""

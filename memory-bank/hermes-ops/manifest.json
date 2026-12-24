@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
   "version": 1,
-  "bank_id": "hermes-ops",
-  "name": "Hermes Ops",
+  "bank_id": "ops",
+  "name": "Ops",
   "purpose": "hermes_infrastructure_operations",
   "description": "",
   "mission": "记录 Hermes Agent 与本机基础设施的运维事实：部署、记忆服务、配置与回滚路径。",
   "ownership": {
     "type": "shared",
-    "project_id": "hermes"
+    "project_id": "ops"
   },
   "scope": [
     "Deployment topology, compose project and volume names",
@@ -20,7 +20,7 @@
     "Personal identifiers or unrelated personal history",
     "Unverified assumptions presented as facts",
     "Transient logs with no expected reuse value",
-    "Personal context (belongs to personal-bryan)"
+    "Personal context (belongs to the personal bank)"
   ],
   "template": "seed.md",
   "tags": [
