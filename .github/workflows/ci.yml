@@ -96,12 +96,21 @@ jobs:
           printf '%s\n' \
             'import limu.core.domain.check, limu.apps.cli, limu.providers.hindsight.adapter, limu.sdk, limu.mcp' \
             'from limu.core.authorization import AuthorizationService' \
+            'from limu.core.contracts.operation_types import PROVIDER_INSPECT' \
             'from limu.core.execution import Executor, ExecutionMode' \
+            'from limu.core.execution.implementations import OperationImplementationRegistry' \
             'from limu.core.evidence import EvidenceStore' \
             'import tempfile, pathlib' \
             'svc = AuthorizationService()' \
-            'ex = Executor(authorization=svc, evidence=EvidenceStore(pathlib.Path(tempfile.mkdtemp())))' \
-            'out = ex.run(operation_type="memory.e2e", mode=ExecutionMode.READ_ONLY, target="bank", body=lambda _o: {"ok": True})' \
+            'ex = Executor(' \
+            '    authorization=svc,' \
+            '    evidence=EvidenceStore(pathlib.Path(tempfile.mkdtemp())),' \
+            '    implementation_registry=OperationImplementationRegistry(' \
+            '        {"provider.inspect.v1": lambda _c, _a, _r: {"checks": [], "summary": {"ok": True}}}' \
+            '    ),' \
+            '    implementation_runtime=object(),' \
+            ')' \
+            'out = ex.run(operation_type=PROVIDER_INSPECT, mode=ExecutionMode.READ_ONLY, target="target")' \
             'assert out.refused is False, out.error' \
             'print("full wheel install + import + functional OK")' \
             > /tmp/wheel_check.py
@@ -309,8 +318,6 @@ jobs:
         uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.12
-      - name: Install bandit
-        run: uv pip install bandit
       - name: Run bandit security scan
         # Two runs, two responsibilities:
         #
@@ -359,12 +366,15 @@ jobs:
         uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.12
-      - name: Install mypy
-        run: uv pip install mypy
       - name: Run mypy
         # A type error must fail the build. The tree is currently clean
         # (65 source files, 0 errors), so this is a real gate and not a
         # permanent failure (REV-003-P1-003).
+        #
+        # The tool is installed by `uv run --with mypy` itself. A
+        # separate `uv pip install mypy` step fails here with "No
+        # virtual environment found": this job creates no project
+        # environment, and `uv pip install` refuses to guess one.
         run: uv run --with mypy mypy core apps providers interfaces --ignore-missing-imports
 
   coverage:
