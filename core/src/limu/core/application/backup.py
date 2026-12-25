@@ -6,9 +6,11 @@ implemented by trusted handlers registered at the application composition root.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from limu.core.application import UseCaseContext, UseCaseResult, check
+from limu.core.contracts.isolation import ISOLATION_PROOF_KEY, ISOLATION_RESOURCE_KEY
 from limu.core.contracts.operation_types import (
     BACKUP_CREATE,
     BACKUP_VERIFY,
@@ -19,6 +21,28 @@ from limu.core.domain.operation import ExecutionMode
 
 BACKUP_SCOPE = ("backup.read", "backup.write")
 RESTORE_SCOPE = ("backup.read", "restore.write")
+
+
+def _grant_operation_id(
+    context: UseCaseContext, grant_id: Optional[str]
+) -> Optional[str]:
+    """Return the operation id a grant is bound to, if it can be resolved.
+
+    A grant may be bound to the operation id of the authorization
+    request it approved (ADR-025). The executor generates a new id when
+    none is passed, which would fail the grant binding. Resolve the
+    grant's bound id here so the side effect runs under the same
+    operation the grant was issued for; when the grant or its binding
+    cannot be resolved, return None and let the grant guard refuse.
+    """
+    if not grant_id:
+        return None
+    authorization = getattr(context.executor, "authorization", None)
+    get_grant = getattr(authorization, "get_grant", None)
+    if get_grant is None:
+        return None
+    grant = get_grant(grant_id)
+    return getattr(grant, "operation_id", None) if grant is not None else None
 
 
 def _handle_verify_backup(
@@ -98,7 +122,12 @@ def _handle_test_restore(
 ) -> Dict[str, Any]:
     target = str(args["target"])
     container_name = str(args.get("container_name", "hindsight-restore-drill"))
-    result = runtime.operations.test_restore(target, container_name=container_name)
+    backup_dir = str(args.get("backup_dir") or "")
+    result = runtime.operations.test_restore(
+        target,
+        container_name=container_name,
+        backup_dir=backup_dir or None,
+    )
     return {
         "checks": [
             check(
@@ -142,7 +171,12 @@ def create_backup(
     grant_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Create a backup under an authorization grant."""
-    plan = {"operation": "backup.create", "label": label or "", "mode": mode}
+    plan = {
+        "operation": "backup.create",
+        "target": mode,
+        "label": label or "",
+        "mode": mode,
+    }
     outcome = context.executor.run(
         operation_type=BACKUP_CREATE,
         mode=ExecutionMode.APPLY,
@@ -153,6 +187,7 @@ def create_backup(
         plan=plan,
         scope=list(BACKUP_SCOPE),
         grant_id=grant_id,
+        operation_id=_grant_operation_id(context, grant_id),
         evidence_type="backup_restore",
         subject="backup creation",
     )
@@ -168,6 +203,7 @@ def test_restore(
     grant_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Prove a backup can be restored into a disposable target."""
+    container_resource = f"container:{container_name}"
     plan = {
         "operation": "restore.drill",
         "target": target,
@@ -178,18 +214,27 @@ def test_restore(
         operation_type=RESTORE_DRILL,
         mode=ExecutionMode.ISOLATED_TEST,
         target=target,
-        implementation_args={"target": target, "container_name": container_name},
+        implementation_args={
+            "target": target,
+            "backup_dir": str(Path.home() / ".hindsight" / "backups" / target),
+            "container_name": container_name,
+        },
         requested_by=context.requested_by,
         principal=context.trusted_principal(),
         plan=plan,
         scope=list(RESTORE_SCOPE),
         grant_id=grant_id,
+        operation_id=_grant_operation_id(context, grant_id),
         preconditions=[
             "the restore target is a disposable container",
             "the source deployment is not modified",
         ],
         evidence_type="backup_restore",
         subject="restore drill",
+        metadata={
+            ISOLATION_PROOF_KEY: context.provider.isolation_proof(container_resource),
+            ISOLATION_RESOURCE_KEY: container_resource,
+        },
     )
     return _to_result(outcome)
 

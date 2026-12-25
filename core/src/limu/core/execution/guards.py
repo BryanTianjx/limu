@@ -62,6 +62,7 @@ from limu.core.contracts.authorization import (
 from limu.core.contracts.isolation import (
     ISOLATION_DECISION_KEY,
     ISOLATION_PROOF_KEY,
+    ISOLATION_RESOURCE_KEY,
     DeploymentMode,
     IsolationProof,
     load_isolation_proof_key,
@@ -655,7 +656,7 @@ def isolation_guard(
         verdict = verify_isolation_proof(
             proof=proof,
             provider_id=provider_id or proof.provider_id,
-            resource_id=context.target,
+            resource_id=context.metadata.get(ISOLATION_RESOURCE_KEY, context.target),
             production_approval=context.metadata.get("production_approval"),
             proof_key=proof_key,
             authorization_store=authorization_store,

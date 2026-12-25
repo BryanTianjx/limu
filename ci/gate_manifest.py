@@ -34,13 +34,23 @@ manifest exists:
    passed it.
 3. Partially passing distributions do not aggregate into a whole
    pass: every recorded command in a group counts.
+4. A group that already failed must stay failed: a later passing
+   command in the same group must not overwrite that failure.
+5. Malformed, truncated, or non-integer exit-code records are parse
+   errors, not silently skipped evidence. They fail the manifest.
+6. When completeness is requested (``--expect-complete`` or
+   ``GATE_EXPECT_COMPLETE=1``), every command in ``ci/release_gate.sh``
+   must be present for its group; a missing required command makes
+   that group ``NOT_CHECKED`` and the gate ``INCOMPLETE``.
 
 Usage::
 
     python3 ci/gate_manifest.py --evidence-dir ci-evidence/test
+    python3 ci/gate_manifest.py --evidence-dir ci-evidence/release-gate --expect-complete
 
 The manifest is written to ``<evidence-dir>/gate-manifest.json`` and
-printed on stdout.
+printed on stdout. The exit status is nonzero for parse errors, a
+``FAIL`` gate, or (in complete mode) any non-``PASS`` gate.
 """
 
 from __future__ import annotations
@@ -48,6 +58,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -79,7 +90,7 @@ P0_GROUP = "security"
 #: be *placed* in a group, and a command that matches nothing is
 #: reported as ``unclassified`` rather than quietly ignored. An
 #: unclassified command still fails the release gate when it failed --
-#: an unknown check that broke is not a check that passed.
+#: an unknown check that broke must not be reported as a pass.
 GROUP_PATTERNS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     (
         "security",
@@ -175,39 +186,86 @@ def classify(name: str) -> str:
     return "unclassified"
 
 
-def read_commands(commands_file: Path) -> List[Dict[str, object]]:
-    """The recorded commands, in the order they ran.
+def _parse_error(line: int, reason: str, raw: str) -> Dict[str, object]:
+    """A parser error record; kept as a dict so the manifest is plain JSON."""
+    return {"line": line, "reason": reason, "raw": raw}
 
-    ``commands.tsv`` is written by ``ci/gate.sh`` as
-    ``name\\trc\\tstarted\\tended\\tcommand``. A malformed line is
-    skipped rather than guessed at: a line that cannot be read is a
-    command whose result is unknown, and an unknown result is not a
-    pass.
+
+def read_commands_with_errors(
+    commands_file: Path,
+) -> Tuple[List[Dict[str, object]], List[Dict[str, object]]]:
+    """Read ``commands.tsv`` and return ``(records, parse_errors)``.
+
+    A line is valid only when it has the five tab-separated fields
+    ``name rc started ended command`` and an integer exit code. Blank
+    lines are ignored. Anything else is a parse error and is returned,
+    not silently dropped: a malformed or truncated record is evidence
+    the reader cannot interpret, and an unreadable record must not
+    disappear from the gate decision.
     """
     if not commands_file.exists():
-        return []
+        return [], [_parse_error(0, "commands.tsv not found", "")]
+
     records: List[Dict[str, object]] = []
-    for line in commands_file.read_text(encoding="utf-8").splitlines():
+    errors: List[Dict[str, object]] = []
+    for lineno, line in enumerate(
+        commands_file.read_text(encoding="utf-8").splitlines(), 1
+    ):
         if not line.strip():
             continue
         parts = line.split("\t")
-        if len(parts) < 2:
+        if len(parts) < 5:
+            errors.append(
+                _parse_error(
+                    lineno,
+                    "missing columns (expected 5 tab-separated fields)",
+                    line,
+                )
+            )
             continue
-        name = parts[0]
         try:
             rc = int(parts[1])
         except ValueError:
+            errors.append(
+                _parse_error(lineno, "exit code is not an integer", line)
+            )
             continue
         records.append(
             {
-                "name": name,
+                "name": parts[0],
                 "rc": rc,
-                "started_at": parts[2] if len(parts) > 2 else "",
-                "ended_at": parts[3] if len(parts) > 3 else "",
-                "command": parts[4] if len(parts) > 4 else "",
+                "started_at": parts[2],
+                "ended_at": parts[3],
+                "command": parts[4],
             }
         )
-    return records
+    return records, errors
+
+
+def read_commands(commands_file: Path) -> List[Dict[str, object]]:
+    """Backwards-compatible helper: valid records only.
+
+    New code should use :func:`read_commands_with_errors` so parse
+    errors remain visible. This wrapper exists for existing callers and
+    deliberately does not hide errors from the CLI.
+    """
+    return read_commands_with_errors(commands_file)[0]
+
+
+def expected_command_names(release_gate: Path) -> List[str]:
+    """The command names the full release gate is required to record.
+
+    Parses the ``gate <name> ...`` lines of ``ci/release_gate.sh``. The
+    full-gate completeness check uses this list; individual job
+    manifests do not, because a job intentionally records only its own
+    subset.
+    """
+    names: List[str] = []
+    for line in release_gate.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\s*gate\s+(\S+)", line)
+        if match:
+            names.append(match.group(1))
+    return names
 
 
 def build_manifest(
@@ -215,55 +273,87 @@ def build_manifest(
     *,
     commit: str = "",
     runner: str = "",
+    parse_errors: Optional[Sequence[Dict[str, object]]] = None,
+    expected_commands: Optional[Sequence[str]] = None,
 ) -> Dict[str, object]:
-    """The manifest for *commands*.
+    """Build the manifest for *commands*.
 
-    Args:
-        commands: the recorded commands.
-        commit: the commit the run was made on.
-        runner: the runner the run was made on.
-
-    Returns:
-        The manifest, ready to be written as JSON.
+    Group states are monotonic: once a group is ``FAIL`` it stays
+    ``FAIL`` even if later commands in that group pass. Parse errors
+    and (when requested) missing expected commands are reported and
+    block a ``PASS``.
     """
+    parse_errors = list(parse_errors or [])
+    expected = list(expected_commands or [])
+
     states: Dict[str, str] = {group: NOT_CHECKED for group in GATE_GROUPS}
     failures: Dict[str, List[str]] = {group: [] for group in GATE_GROUPS}
     unclassified: List[str] = []
+    unclassified_failures: List[str] = []
     classified: List[Dict[str, object]] = []
+    seen_by_group: Dict[str, set] = {group: set() for group in GATE_GROUPS}
+    duplicate_counts: Dict[Tuple[str, int], int] = {}
 
     for record in commands:
         name = str(record["name"])
         rc = int(record["rc"])
+        key = (name, rc)
+        duplicate_counts[key] = duplicate_counts.get(key, 0) + 1
+
         group = classify(name)
         if group == "unclassified":
             unclassified.append(name)
-        else:
-            classified.append({**record, "group": group})
-            # A group with at least one recorded command has been
-            # checked; it is PASS only when every command in it passed.
-            states[group] = PASS
             if rc != 0:
-                states[group] = FAIL
-                failures[group].append(name)
+                unclassified_failures.append(name)
+            continue
+
+        classified.append({**record, "group": group})
+        seen_by_group[group].add(name)
+        if rc != 0:
+            # A failure is sticky: a later PASS in this group must not
+            # overwrite it (REV-012 / #17 candidate 1).
+            states[group] = FAIL
+            failures[group].append(name)
+        elif states[group] != FAIL:
+            states[group] = PASS
+
+    missing: List[Dict[str, object]] = []
+    if expected:
+        expected_by_group: Dict[str, List[str]] = {
+            group: [] for group in GATE_GROUPS
+        }
+        for name in expected:
+            group = classify(name)
+            if group in expected_by_group:
+                expected_by_group[group].append(name)
+        for group, names in expected_by_group.items():
+            missing_in_group = [
+                name for name in names if name not in seen_by_group[group]
+            ]
+            if missing_in_group:
+                missing.append({"group": group, "commands": missing_in_group})
+                if states[group] != FAIL:
+                    # The group has evidence, but not the full required
+                    # set; it cannot be reported as a complete PASS.
+                    states[group] = NOT_CHECKED
+
+    duplicates = [
+        {"name": name, "rc": rc, "count": count}
+        for (name, rc), count in sorted(duplicate_counts.items())
+        if count > 1
+    ]
 
     checks = {group: states[group] for group in GATE_GROUPS}
-
-    # Rule 1: a P0 failure fails the release gate outright.
-    # Rule 2: a check that never ran is not a pass.
-    if any(state == FAIL for state in checks.values()):
+    if (
+        parse_errors
+        or any(state == FAIL for state in checks.values())
+        or unclassified_failures
+    ):
         release_gate = FAIL
     elif any(state == NOT_CHECKED for state in checks.values()):
         release_gate = "INCOMPLETE"
     else:
         release_gate = PASS
-
-    # An unclassified command that failed is still a failure: an
-    # unknown check that broke must not be reported as a pass.
-    unclassified_failures = [
-        str(record["name"]) for record in commands if int(record["rc"]) != 0
-    ]
-    if unclassified_failures and release_gate != FAIL:
-        release_gate = FAIL
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -274,11 +364,17 @@ def build_manifest(
         "checks": checks,
         "failures": {group: names for group, names in failures.items() if names},
         "unclassified_commands": sorted(unclassified),
+        "unclassified_failures": sorted(unclassified_failures),
+        "parse_errors": parse_errors,
+        "missing_commands": missing,
+        "duplicate_records": duplicates,
         "commands": classified,
         "rules": {
             "p0_group": P0_GROUP,
             "not_run_is_not_a_pass": True,
             "unclassified_failure_fails_the_gate": True,
+            "parser_errors_fail_closed": True,
+            "expected_commands_enforced": bool(expected),
         },
     }
 
@@ -303,7 +399,7 @@ def _runner_name() -> str:
     return os.environ.get("RUNNER_NAME") or os.environ.get("GITHUB_RUNNER") or "local"
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     """Build the manifest for one evidence directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -316,15 +412,33 @@ def main(argv: Optional[List[str]] = None) -> int:
         default="",
         help="where to write the manifest (default: <evidence-dir>/gate-manifest.json)",
     )
+    parser.add_argument(
+        "--expect-complete",
+        action="store_true",
+        help="require every command in ci/release_gate.sh to be recorded",
+    )
     args = parser.parse_args(argv)
 
     evidence_dir = Path(args.evidence_dir)
-    commands = read_commands(evidence_dir / "commands.tsv")
-    repo = Path(__file__).resolve().parent.parent
+    records, parse_errors = read_commands_with_errors(
+        evidence_dir / "commands.tsv"
+    )
+
+    expect_complete = args.expect_complete or os.environ.get(
+        "GATE_EXPECT_COMPLETE"
+    ) == "1"
+    expected = (
+        expected_command_names(Path(__file__).resolve().parent.parent / "ci" / "release_gate.sh")
+        if expect_complete
+        else None
+    )
+
     manifest = build_manifest(
-        commands,
-        commit=_git_commit(repo),
+        records,
+        commit=_git_commit(Path(__file__).resolve().parent.parent),
         runner=_runner_name(),
+        parse_errors=parse_errors,
+        expected_commands=expected,
     )
 
     output = Path(args.output) if args.output else evidence_dir / "gate-manifest.json"
@@ -334,8 +448,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     print(json.dumps(manifest, indent=2))
     print(f"gate manifest written to {output}")
+
+    if parse_errors:
+        return 1
+    if manifest["release_gate"] == FAIL:
+        return 1
+    if expect_complete and manifest["release_gate"] != PASS:
+        return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    sys.exit(main())

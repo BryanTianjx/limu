@@ -28,8 +28,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import subprocess
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -47,6 +50,7 @@ from .compose import (
 
 DRILL_IMAGE_DEFAULT = "ghcr.io/vectorize-io/hindsight:1.3.0"
 CHECKSUM_SUFFIX = ".sha256"
+EMBEDDING_COLUMN_TYPES = ("kb_passages", "kb_passage_vectors")
 
 
 class RestoreError(RuntimeError):
@@ -384,7 +388,11 @@ class RestoreManager:
                 f"restore {artifact} into container "
                 f"{container or 'the resolved ' + API_SERVICE + ' service'} "
                 f"(mode={self.mode})",
-                "run hindsight-admin run-db-migration on the target (schema write)",
+                "run hindsight-admin run-db-migration --embedding-dimension "
+                f"<from backup {self._embedding_dimension_from_zip(artifact)}> "
+                "on the target (schema write)",
+                "sync each table's embedding dimension from the backup "
+                "(384/768 mixed schemas)",
                 "copy the artifact and run hindsight-admin restore (destroys target data)",
             ]
             raise RestoreError(
@@ -397,7 +405,10 @@ class RestoreManager:
         container = container or self._resolve_container()
         # The upstream restore path truncates and re-inserts rows but does not
         # create the schema; the target must already be migrated.
-        self._run_migration(container)
+        self._run_migration(
+            container, self._embedding_dimension_from_zip(artifact)
+        )
+        self._sync_embedding_dimensions(artifact, container)
         command = [
             "docker",
             "cp",
@@ -436,9 +447,138 @@ class RestoreManager:
             "preflight": {"ok": True, "failed": []},
         }
 
-    def _run_migration(self, container: str) -> None:
+    @staticmethod
+    def _embedding_dimension_from_zip(artifact: Path) -> Optional[int]:
+        """Read the embedding dimension from the backup's manifest.
+
+        ``hindsight-admin run-db-migration`` creates the target schema with a
+        default dimension unless told otherwise; restoring a ``vector(768)``
+        backup into a ``vector`` target then fails with a column-type error.
+        """
+        try:
+            with zipfile.ZipFile(artifact) as zf:
+                manifest = json.loads(zf.read("manifest.json"))
+        except (KeyError, zipfile.BadZipFile, json.JSONDecodeError, OSError):
+            return None
+        tables = manifest.get("tables") or {}
+        for table in EMBEDDING_COLUMN_TYPES:
+            columns = (tables.get(table) or {}).get("columns") or []
+            for column in columns:
+                type_name = column.get("type_name") or ""
+                match = re.match(r"vector\((\d+)\)", type_name.strip())
+                if match:
+                    return int(match.group(1))
+        return None
+
+    @staticmethod
+    def _embedding_dimensions_by_table(artifact: Path) -> Dict[str, int]:
+        """Map table name -> embedding dimension from the backup manifest."""
+        try:
+            with zipfile.ZipFile(artifact) as zf:
+                manifest = json.loads(zf.read("manifest.json"))
+        except (KeyError, zipfile.BadZipFile, json.JSONDecodeError, OSError):
+            return {}
+        dimensions: Dict[str, int] = {}
+        for table, info in (manifest.get("tables") or {}).items():
+            if not isinstance(info, dict):
+                continue
+            for column in info.get("columns") or []:
+                type_name = column.get("type_name") or ""
+                match = re.match(r"vector\((\d+)\)", type_name.strip())
+                if match:
+                    dimensions[str(table)] = int(match.group(1))
+                    break
+        return dimensions
+
+    def _psql_exec(self, container: str, sql: str) -> subprocess.CompletedProcess:
+        """Run SQL through the image's embedded pg0 psql (no PATH entry)."""
+        command = (
+            "PGPASSWORD=${PGPASSWORD:-hindsight} "
+            "\"$(ls /home/hindsight/.pg0/installation/*/bin/psql | sort -V | tail -1)\" "
+            "-v ON_ERROR_STOP=1 -h 127.0.0.1 -U hindsight -d hindsight -Atc "
+            + shlex.quote(sql)
+        )
+        return subprocess.run(
+            ["docker", "exec", container, "bash", "-lc", command],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+
+    def _sync_embedding_dimensions(
+        self, artifact: Path, container: str
+    ) -> None:
+        """Match every table's embedding column to its backup dimension.
+
+        ``run-db-migration --embedding-dimension N`` only enforces N on the
+        two core memory tables; the knowledge-base tables are created as
+        unconstrained ``vector``. A backup that mixes 384/768 dimensions
+        (memory_units/mental_models vs kb_passages) needs a per-table sync
+        before ``hindsight-admin restore``.
+        """
+        dimensions = self._embedding_dimensions_by_table(artifact)
+        if not dimensions:
+            return
+        current_sql = (
+            "SELECT c.relname, format_type(a.atttypid, a.atttypmod) "
+            "FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND a.attname = 'embedding' "
+            "AND a.attnum > 0 AND NOT a.attisdropped;"
+        )
+        current_result = self._psql_exec(container, current_sql)
+        if current_result.returncode != 0:
+            raise RestoreError(
+                "could not read embedding dimensions: "
+                + (current_result.stderr or current_result.stdout)[-400:]
+            )
+        current: Dict[str, str] = {}
+        for line in current_result.stdout.splitlines():
+            parts = line.split("|")
+            if len(parts) == 2:
+                current[parts[0]] = parts[1]
+        for table, dimension in dimensions.items():
+            wanted = f"vector({dimension})"
+            if current.get(table) == wanted:
+                continue
+            statements = []
+            if table == "mental_models":
+                statements.append(
+                    "DROP INDEX IF EXISTS idx_mental_models_embedding_hnsw;"
+                )
+            statements.append(
+                f'ALTER TABLE "{table}" ALTER COLUMN embedding TYPE {wanted};'
+            )
+            if table == "mental_models":
+                statements.append(
+                    "CREATE INDEX idx_mental_models_embedding_hnsw "
+                    "ON public.mental_models USING hnsw "
+                    "(embedding vector_cosine_ops);"
+                )
+            result = self._psql_exec(container, "\n".join(statements))
+            if result.returncode != 0:
+                raise RestoreError(
+                    f"could not sync {table} embedding to {wanted}: "
+                    + (result.stderr or result.stdout)[-400:]
+                )
+
+    def _run_migration(
+        self,
+        container: str,
+        embedding_dimension: Optional[int] = None,
+    ) -> None:
+        command = [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "hindsight-admin",
+            "run-db-migration",
+        ]
+        if embedding_dimension:
+            command.extend(["--embedding-dimension", str(embedding_dimension)])
         result = subprocess.run(
-            ["docker", "exec", "-i", container, "hindsight-admin", "run-db-migration"],
+            command,
             capture_output=True,
             text=True,
             timeout=1800,
@@ -514,15 +654,23 @@ class RestoreManager:
             )
             # Migrations first: the upstream restore path truncates tables and
             # fails with "relation ... does not exist" on an unmigrated schema.
+            # The embedding dimension must match the backup or the restore
+            # fails with a column-type error.
+            embedding_dimension = self._embedding_dimension_from_zip(artifact)
+            migration_command = [
+                "docker",
+                "exec",
+                "-i",
+                container_name,
+                "hindsight-admin",
+                "run-db-migration",
+            ]
+            if embedding_dimension:
+                migration_command.extend(
+                    ["--embedding-dimension", str(embedding_dimension)]
+                )
             migration = subprocess.run(
-                [
-                    "docker",
-                    "exec",
-                    "-i",
-                    container_name,
-                    "hindsight-admin",
-                    "run-db-migration",
-                ],
+                migration_command,
                 capture_output=True,
                 text=True,
                 timeout=1800,
@@ -531,6 +679,7 @@ class RestoreManager:
             if migration.returncode != 0:
                 report_out["error"] = (migration.stderr or migration.stdout)[-400:]
                 return report_out
+            self._sync_embedding_dimensions(artifact, container_name)
             restore = subprocess.run(
                 [
                     "docker",

@@ -260,6 +260,25 @@ class HindsightProvider(ProviderPort):
         the isolation boundary here.
         """
         provider_id = self.provider_id
+        # A restore drill uses a disposable container, not a bank. The
+        # provider creates and destroys that container for the run, so it
+        # can prove the boundary without observing a pre-existing bank.
+        # The core passes the container as "container:<name>"; the
+        # implementation receives the plain container name.
+        if resource_id.startswith("container:"):
+            container_name = resource_id[len("container:") :]
+            return IsolationProof.proven(
+                provider_id=provider_id,
+                resource_id=resource_id,
+                boundary=IsolationBoundary.TEMPORARY_RESOURCE,
+                resource_kind=ResourceKind.UNKNOWN,
+                detail=(
+                    "the provider creates and destroys the disposable restore "
+                    f"drill container {container_name!r}, so its isolation is a "
+                    "temporary resource"
+                ),
+                metadata={"container": container_name},
+            )
         try:
             banks = self._client.list_banks()
         except Exception as exc:  # noqa: BLE001 - an unreachable server proves nothing

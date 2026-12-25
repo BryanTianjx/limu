@@ -200,6 +200,33 @@ class DatabaseAdapter:
         return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _llm_key_env() -> Dict[str, str]:
+    """Forward the LLM/decision keys the upstream admin needs.
+
+    The upstream ``hindsight-admin backup`` builds its config from the
+    environment and refuses to start when the multi-LLM chain or the
+    decision model lacks a key. The host process inherits the keys from
+    the deployment environment, so forward them explicitly instead of
+    letting the container fall back to ``pg_dump``.
+    """
+    keys = (
+        "HINDSIGHT_API_LLM_1_API_KEY",
+        "HINDSIGHT_API_LLM_2_API_KEY",
+        "HINDSIGHT_API_DECISION_MODEL_API_KEY",
+    )
+    return {key: os.environ[key] for key in keys if os.environ.get(key)}
+
+
+def _upstream_backup_command(container: str) -> List[str]:
+    command = ["docker", "exec", "-i"]
+    # `docker exec` does not forward the host environment; pass the keys
+    # explicitly with -e or the container's config has no key and falls back.
+    for key, value in _llm_key_env().items():
+        command.extend(["-e", f"{key}={value}"])
+    command.extend([container, "hindsight-admin", "backup", "/tmp/hs-backup.zip"])
+    return command
+
+
 class BackupManager:
     """Creates backups and manages the resulting artifacts."""
 
@@ -255,15 +282,8 @@ class BackupManager:
         try:
             upstream_ok = (
                 subprocess.run(
-                    [
-                        "docker",
-                        "exec",
-                        "-i",
-                        container,
-                        "hindsight-admin",
-                        "backup",
-                        "/tmp/hs-backup.zip",
-                    ],
+                    _upstream_backup_command(container),
+                    env={**os.environ, **_llm_key_env()},
                     capture_output=True,
                     text=True,
                     timeout=1800,

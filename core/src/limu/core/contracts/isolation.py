@@ -343,6 +343,7 @@ class IsolationDecision:
 #: :data:`ISOLATION_DECISION_KEY`, and is only ever an audit record of
 #: the verification the guard performed.
 ISOLATION_PROOF_KEY = "isolation_proof"
+ISOLATION_RESOURCE_KEY = "isolation_resource"
 
 #: The key under which the verified decision travels, for the audit.
 ISOLATION_DECISION_KEY = "isolation_decision"

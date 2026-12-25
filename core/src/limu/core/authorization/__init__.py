@@ -901,7 +901,13 @@ class AuthorizationService:
                 "the plan changed after the authorization was approved",
                 grant_id=grant.grant_id,
             )
-        missing = [s for s in scope if s not in grant.allowed_scope]
+        allowed_scopes = {
+            part.strip()
+            for item in grant.allowed_scope
+            for part in str(item).split(",")
+            if part.strip()
+        }
+        missing = [s for s in scope if s not in allowed_scopes]
         if missing:
             return self._deny(
                 operation_id,

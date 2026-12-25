@@ -26,6 +26,10 @@ set -u
 
 unset PYTHONPATH VIRTUAL_ENV
 export EVIDENCE_DIR="${EVIDENCE_DIR:-ci-evidence/release-gate}"
+# A full-gate run is a fresh evidence set: stale commands from an
+# earlier run must not satisfy completeness or mask a missing command.
+mkdir -p "$EVIDENCE_DIR"
+rm -f "$EVIDENCE_DIR/commands.tsv" "$EVIDENCE_DIR/gate-manifest.json" "$EVIDENCE_DIR/summary.txt"
 source ci/gate.sh
 export DIST_DIR="${DIST_DIR:-dist}"
 mkdir -p "$DIST_DIR"
@@ -75,4 +79,7 @@ gate release-twine-check bash -c 'set -euo pipefail; uv run --with twine twine c
 gate release-licenses uv run --with pip-licenses python ci/check_licenses.py
 gate release-artifact-contents bash ci/check_artifact_contents.sh "$DIST_DIR"
 
+# The full release gate must be complete, not just have its recorded
+# commands pass: a skipped command is NOT_CHECKED and blocks the gate.
+export GATE_EXPECT_COMPLETE=1
 summary

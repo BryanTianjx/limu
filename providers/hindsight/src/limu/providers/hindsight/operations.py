@@ -118,7 +118,11 @@ class HindsightOperations:
         return report
 
     def test_restore(
-        self, target: str, *, container_name: str = "hindsight-restore-drill"
+        self,
+        target: str,
+        *,
+        container_name: str = "hindsight-restore-drill",
+        backup_dir: Optional[str] = None,
     ) -> RestoreResult:
         """Restore into an isolated container and report whether it worked."""
         from pathlib import Path
@@ -126,7 +130,8 @@ class HindsightOperations:
         from .restore import RestoreManager
 
         restorer = RestoreManager(mode=self.mode)
-        report = restorer.drill(Path(target), container_name=container_name)
+        target_path = Path(backup_dir) if backup_dir else Path(target)
+        report = restorer.drill(target_path, container_name=container_name)
         # The drill report states the outcome as ``restore_verified``; it
         # has no ``ok`` key. Reading ``ok`` would always yield False and
         # a successful drill would be reported as a failure.
