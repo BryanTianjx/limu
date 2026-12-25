@@ -31,12 +31,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 #: fine; secret *values* are not.
 SECRET_PATTERNS = [
     re.compile(
-        r"(?i)(api[_-]?key|secret|password|passwd|token|access[_-]?key)\s*[:=]\s*"
-        r'["\']?(?!None|""|\'\'|null|\$\{|replace)[A-Za-z0-9+/=]{8,}["\']?'
+        r"(?i)(api[_-]?key|secret|password|passwd|token|access[_-]?key)\\s*[:=]\\s*"
+        r'["\\']?(?!None|""|\\'\\'|null|\\$\\{|replace)[A-Za-z0-9+/=]{8,}["\\']?'
     ),
     re.compile(r"(?i)(sk-[A-Za-z0-9]{20,})"),
     re.compile(r"(?i)(ghp_[A-Za-z0-9]{20,})"),
-    re.compile(r"(?i)(eyJ[A-Za-z0-9+/=]{20,}\.[A-Za-z0-9+/=]{20,})"),  # JWT-like
+    re.compile(r"(?i)(eyJ[A-Za-z0-9+/=]{20,}\\.[A-Za-z0-9+/=]{20,})"),  # JWT-like
 ]
 
 #: Patterns that indicate a hardcoded personal host path.
@@ -130,14 +130,14 @@ def test_neg_repo_001_no_secret_patterns_in_committed_files() -> None:
                     break
 
     assert not violations, (
-        "secret or credential values found in committed files:\n"
-        + "\n".join(f"  {p.relative_to(REPO_ROOT)}:{n}: {l}" for p, n, l in violations)
+        "secret or credential values found in committed files:\\n"
+        + "\\n".join(f"  {p.relative_to(REPO_ROOT)}:{n}: {l}" for p, n, l in violations)
     )
 
 
 def test_neg_repo_001_no_jwt_or_bearer_tokens_in_docs() -> None:
     """NEG-REPO-001: no JWTs or bearer tokens in documentation."""
-    token_pattern = re.compile(r"(?i)(bearer\s+|jwt\s+)?[A-Za-z0-9+/=]{40,}")
+    token_pattern = re.compile(r"(?i)(bearer\\s+|jwt\\s+)?[A-Za-z0-9+/=]{40,}")
     for path in REPO_ROOT.rglob("*.md"):
         if _should_skip(path):
             continue
@@ -152,7 +152,7 @@ def test_neg_repo_001_no_jwt_or_bearer_tokens_in_docs() -> None:
             if "/" in line or ".py" in line:
                 continue
             # Skip git commit SHAs (40 hex chars) — references, not tokens.
-            if re.search(r"\b[0-9a-f]{40}\b", line):
+            if re.search(r"\\b[0-9a-f]{40}\\b", line):
                 continue
             if token_pattern.search(line):
                 # Allow long base64 strings that are clearly hashes/digests,
@@ -191,8 +191,8 @@ def test_neg_repo_002_no_hardcoded_personal_host_paths_in_compose() -> None:
                     break
 
     assert not violations, (
-        "hardcoded personal host paths found in compose files:\n"
-        + "\n".join(f"  {p.relative_to(REPO_ROOT)}:{n}: {l}" for p, n, l in violations)
+        "hardcoded personal host paths found in compose files:\\n"
+        + "\\n".join(f"  {p.relative_to(REPO_ROOT)}:{n}: {l}" for p, n, l in violations)
     )
 
 
@@ -229,7 +229,7 @@ PERSONAL_RUNTIME_PATHS = (
 PERSONAL_DATA_PATTERNS = (
     r"Bryan",
     r"/home/",
-    r"api\.groq\.com",
+    r"api\\.groq\\.com",
     r"openrouter",
     r"8000 TPM",
     r"nas24501-codec",
@@ -255,6 +255,15 @@ def test_neg_repo_003_personal_runtime_data_is_not_in_product_repo() -> None:
         text = path.read_text(encoding="utf-8")
         hits = [p for p in PERSONAL_DATA_PATTERNS if re.search(p, text, re.I)]
         assert not hits, f"{rel} contains personal/runtime references: {hits}"
+
+
+def test_neg_repo_003_private_operational_report_is_not_in_product_repo() -> None:
+    """Private host-specific evaluation reports stay in the private deployment repo."""
+    private_only_paths = ("memory-bank/quality-eval.md",)
+    for rel in private_only_paths:
+        assert not (REPO_ROOT / rel).exists(), (
+            f"private operational artifact must not be committed: {rel}"
+        )
 
 
 def test_neg_repo_003_deploy_scripts_do_not_reference_removed_toolkit() -> None:
