@@ -7,9 +7,12 @@
 #   summary
 #
 # `gate` never aborts the job: it writes the exit code to
-# ci-evidence/commands.tsv and prints the log on failure. `summary` exits
-# non-zero if any recorded command failed, so a green job means every gate
-# command really returned 0.
+# ci-evidence/commands.tsv and prints the log on failure. `summary`
+# exits non-zero if any recorded command failed, and when the manifest
+# is a FAIL -- so a green job means every gate command really returned
+# 0. A subset job is allowed to leave groups unrecorded; the full
+# release gate passes completeness explicitly and must then have every
+# command recorded, or it is INCOMPLETE and the job fails.
 
 set -u
 

@@ -8,7 +8,21 @@
 #   * a check that did not run is not a pass -- a group with no
 #     recorded command is NOT_CHECKED;
 #   * partially passing distributions do not aggregate into a whole
-#     pass.
+#     pass;
+#   * a group that already failed stays failed -- a later passing
+#     command in the same group does not overwrite that failure;
+#   * malformed, truncated or non-integer exit-code records are parse
+#     errors, and a parse error fails the manifest instead of being
+#     silently skipped;
+#   * in complete mode (the full release gate) every command in this
+#     file must be recorded, or the gate is INCOMPLETE and the job
+#     fails -- a skipped command must not look like a passed one.
+#
+# The manifest is the authority for the job's exit status: `summary`
+# returns non-zero when the manifest is a FAIL, and -- in complete
+# mode, which this script requests -- when it is INCOMPLETE. A subset
+# job that sources `ci/gate.sh` directly does not request completeness,
+# so it may leave groups unrecorded and still exit 0.
 #
 # Every command below runs through ci/gate.sh, so its real exit code
 # is recorded in commands.tsv and the manifest is built from those

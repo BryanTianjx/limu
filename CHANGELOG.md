@@ -103,11 +103,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   reports one state per gate group (G0 security, G1 architecture,
   G2 provider contract, G3 package matrix, G4 backup/restore,
   G5 release packaging) and keeps *did not run* apart from *passed*:
-  a group with no recorded command is `NOT_CHECKED`, never `PASS`. A
-  P0 security failure fails the whole release gate, and a failure in
-  a group nobody classified fails it too. The manifest is written by
-  `ci/gate.sh` next to the job's evidence and published by
-  `ci/release_gate.sh`.
+  a group with no recorded command is `NOT_CHECKED`, never `PASS`.
+  A P0 security failure fails the whole release gate, and a failure
+  in a group nobody classified fails it too. A group's state is
+  monotone: a later passing command cannot clear an earlier failure,
+  and a malformed record is a parse error that fails the manifest
+  rather than a skipped line. With `--expect-complete` (which the
+  full release gate passes) a command that never ran blocks the
+  gate instead of being covered by the other commands of its group.
+  The manifest is written by `ci/gate.sh` next to the job's evidence
+  and published by `ci/release_gate.sh`.
+
 - **An install, uninstall and rollback drill.** The release gate now
   installs the five distributions, removes them one at a time, checks
   that the survivors still work, and rolls the removals back. It also
@@ -238,6 +244,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and the matrix would have reported the failure of an artifact that
   was never installed. Every install of the project's own artifacts
   now passes `--no-cache`.
+- **The release gate manifest could report a pass it had not earned**
+  (REV-012, #17/#23). Three ways a group could look better than it
+  was: a later passing command in the same group overwrote the
+  failure of an earlier one; a truncated or non-integer exit-code
+  record was dropped silently, so evidence the reader could not
+  interpret left the decision; and a required command that never
+  ran was covered by the other commands of its group. The manifest
+  now keeps each group's worst state, reports what it could not
+  read in `parse_errors` instead of skipping it, and -- with
+  `--expect-complete`, which the full release gate passes -- refuses
+  to answer `PASS` when a command from `ci/release_gate.sh` is
+  missing: the gate becomes `INCOMPLETE` and the job exits non-zero.
+  A subset job that records only its own groups is still allowed to
+  be `INCOMPLETE`; only the complete gate demands every command.
 
 ### Known limitations
 
