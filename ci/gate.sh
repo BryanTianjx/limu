@@ -68,8 +68,18 @@ summary() {
   # it fails the job: an unwritten manifest is not a passing gate.
   manifest_rc=0
   if command -v python3 >/dev/null 2>&1; then
+    manifest_args=(--evidence-dir "$EVIDENCE_DIR")
+    if [ "${GATE_EXPECT_COMPLETE:-0}" = "1" ]; then
+      if [ -n "${GATE_EXPECT_COMMANDS:-}" ]; then
+        # Scoped completeness: a job that runs a subset is held to its
+        # own command list, not to the full six-group release gate.
+        manifest_args+=(--expect-complete-from "$GATE_EXPECT_COMMANDS")
+      else
+        manifest_args+=(--expect-complete)
+      fi
+    fi
     python3 "$(dirname "${BASH_SOURCE[0]}")/gate_manifest.py" \
-      --evidence-dir "$EVIDENCE_DIR" >/dev/null || manifest_rc=$?
+      "${manifest_args[@]}" >/dev/null || manifest_rc=$?
   else
     echo "### FAIL gate-manifest (python3 is not available)" >&2
     manifest_rc=1

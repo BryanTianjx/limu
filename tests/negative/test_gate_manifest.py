@@ -126,10 +126,16 @@ def test_the_manifest_schema_is_stable() -> None:
     """The manifest has the fields a consumer reads."""
     manifest = MANIFEST.build_manifest(_commands(("security-bandit", 0)))
 
-    assert manifest["schema_version"] == "1.0"
+    assert manifest["schema_version"] == "1.1"
     assert set(manifest["checks"]) == set(MANIFEST.GATE_GROUPS)
     for state in manifest["checks"].values():
         assert state in {"PASS", "FAIL", "NOT_CHECKED"}, state
+    # A manifest must say what scope its PASS covers, so a scoped pass
+    # cannot be read as a full six-group release.
+    assert set(manifest["scope"]) == {"mode", "required_groups", "uncovered_groups"}
+    # No completeness requested -> unscoped; a full expected list ->
+    # full; a partial one -> subset.
+    assert manifest["scope"]["mode"] in {"full", "subset", "unscoped"}
 
 
 # ── the manifest is really produced ────────────────────────────────────

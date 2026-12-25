@@ -155,6 +155,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The `ci-release-check` Forgejo job is now a hard gate for its own
+  scope instead of a subset check that could pass while one of its
+  commands never ran. `ci/release_check.sh` holds the job's five
+  commands and scopes manifest completeness to them, and the workflow
+  calls that script rather than re-declaring the gates inline. The
+  manifest gains a `scope` block (`required_groups` /
+  `uncovered_groups`, schema 1.1) so a scoped PASS cannot be read as
+  a full six-group release. Expected commands that match no gate group
+  are still enforced, reported under `unclassified`; previously they
+  were dropped from the completeness check. The full six-group gate
+  remains `ci/release_gate.sh` and is unchanged.
 - The repository root is `memassure/`. The `memops-foundry` name is
   retired; ADR-023 records why.
 - The deployment assets, the backup and restore machinery, the provider

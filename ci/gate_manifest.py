@@ -10,7 +10,7 @@ machine can read.
 This script turns the recorded commands into that answer::
 
     {
-      "schema_version": "1.0",
+      "schema_version": "1.1",
       "release_gate": "FAIL",
       "checks": {
         "security": "PASS",
@@ -19,6 +19,12 @@ This script turns the recorded commands into that answer::
         "package_matrix": "NOT_CHECKED",
         "backup_restore": "NOT_CHECKED",
         "release_packaging": "NOT_CHECKED"
+      },
+      "scope": {
+        "mode": "unscoped",
+        "required_groups": ["security", "architecture", "provider_contract",
+                            "package_matrix", "backup_restore", "release_packaging"],
+        "uncovered_groups": []
       }
     }
 
@@ -38,10 +44,25 @@ manifest exists:
    command in the same group must not overwrite that failure.
 5. Malformed, truncated, or non-integer exit-code records are parse
    errors, not silently skipped evidence. They fail the manifest.
-6. When completeness is requested (``--expect-complete`` or
-   ``GATE_EXPECT_COMPLETE=1``), every command in ``ci/release_gate.sh``
-   must be present for its group; a missing required command makes
-   that group ``NOT_CHECKED`` and the gate ``INCOMPLETE``.
+6. When completeness is requested (``--expect-complete``,
+   ``--expect-complete-from PATH``, or ``GATE_EXPECT_COMPLETE=1``),
+   every command in the expected list must be recorded for its group;
+   a missing required command makes that group ``NOT_CHECKED`` and the
+   gate ``INCOMPLETE``. The expected list defaults to
+   ``ci/release_gate.sh``; ``--expect-complete-from`` scopes it to a
+   job's own commands. An expected command that matches no group is
+   still enforced -- it is reported under ``unclassified`` and blocks
+   a ``PASS`` when missing, so a required check cannot be dropped
+   from completeness just because it is unclassified. Groups with no
+   expected command are out of scope for a scoped gate: they are
+   reported ``NOT_CHECKED`` and listed in ``uncovered_groups``, and a
+   scoped ``PASS`` says so in ``scope`` rather than reading as a full
+   release. A scoped ``PASS`` covers only ``scope.required_groups``;
+   the full six-group release is ``ci/release_gate.sh`` and is a
+   separate, stricter decision. When completeness is not requested at
+   all the manifest is ``scope.mode == "unscoped"``: it still refuses
+   a ``PASS`` when any group did not run, but it claims no full or
+   subset completeness.
 
 Usage::
 
@@ -66,7 +87,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 #: The version of the manifest schema itself.
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 #: The gate groups, in the order the audit defined them.
 #:
@@ -253,18 +274,27 @@ def read_commands(commands_file: Path) -> List[Dict[str, object]]:
 
 
 def expected_command_names(release_gate: Path) -> List[str]:
-    """The command names the full release gate is required to record.
+    """The command names a completeness expectation is required to record.
 
-    Parses the ``gate <name> ...`` lines of ``ci/release_gate.sh``. The
-    full-gate completeness check uses this list; individual job
-    manifests do not, because a job intentionally records only its own
-    subset.
+    Parses the ``gate <name> ...`` lines of the script named by
+    ``release_gate``. For the full gate that is ``ci/release_gate.sh``;
+    a scoped job passes its own script, so the same list mechanics
+    enforce "this job ran every command it runs" without demanding the
+    full six-group suite. Loop-formed commands are unrolled in the
+    scripts for this reason: a loop variable is not a literal name.
     """
     names: List[str] = []
     for line in release_gate.read_text(encoding="utf-8").splitlines():
         match = re.match(r"^\s*gate\s+(\S+)", line)
-        if match:
-            names.append(match.group(1))
+        if not match:
+            continue
+        name = match.group(1)
+        # `gate "name" ...` records `name`, not the quotes; the loop
+        # form in ci/security_supply_check.sh is unrolled for the same
+        # reason so the expected list is static and matchable.
+        if len(name) > 1 and name[0] == name[-1] and name[0] in "\"'":
+            name = name[1:-1]
+        names.append(name)
     return names
 
 
@@ -292,6 +322,7 @@ def build_manifest(
     unclassified_failures: List[str] = []
     classified: List[Dict[str, object]] = []
     seen_by_group: Dict[str, set] = {group: set() for group in GATE_GROUPS}
+    seen_unclassified: set = set()
     duplicate_counts: Dict[Tuple[str, int], int] = {}
 
     for record in commands:
@@ -303,6 +334,7 @@ def build_manifest(
         group = classify(name)
         if group == "unclassified":
             unclassified.append(name)
+            seen_unclassified.add(name)
             if rc != 0:
                 unclassified_failures.append(name)
             continue
@@ -319,13 +351,18 @@ def build_manifest(
 
     missing: List[Dict[str, object]] = []
     if expected:
-        expected_by_group: Dict[str, List[str]] = {
-            group: [] for group in GATE_GROUPS
-        }
+        expected_by_group: Dict[str, List[str]] = {group: [] for group in GATE_GROUPS}
+        unclassified_expected: List[str] = []
         for name in expected:
             group = classify(name)
             if group in expected_by_group:
                 expected_by_group[group].append(name)
+            else:
+                # An expected command that matches no group still has to
+                # run. Dropping it here would let completeness pass while
+                # a required check never executed -- the exact failure
+                # this manifest exists to prevent.
+                unclassified_expected.append(name)
         for group, names in expected_by_group.items():
             missing_in_group = [
                 name for name in names if name not in seen_by_group[group]
@@ -336,6 +373,11 @@ def build_manifest(
                     # The group has evidence, but not the full required
                     # set; it cannot be reported as a complete PASS.
                     states[group] = NOT_CHECKED
+        missing_unclassified = [
+            name for name in unclassified_expected if name not in seen_unclassified
+        ]
+        if missing_unclassified:
+            missing.append({"group": "unclassified", "commands": missing_unclassified})
 
     duplicates = [
         {"name": name, "rc": rc, "count": count}
@@ -344,13 +386,30 @@ def build_manifest(
     ]
 
     checks = {group: states[group] for group in GATE_GROUPS}
+    # Scope is reported honestly. When completeness was not requested
+    # (expected is None) the manifest is "unscoped": every group is
+    # still required for a PASS -- a run that did not check a group
+    # must not pass -- but the job chose not to gate on it, so it is
+    # not a full or subset completeness declaration. When it was
+    # requested, the manifest covers exactly the expected commands'
+    # groups, and uncovered groups are named rather than absorbed.
+    if expected:
+        required_groups = sorted(
+            {classify(name) for name in expected} & set(GATE_GROUPS)
+        )
+        scope_mode = "full" if set(required_groups) == set(GATE_GROUPS) else "subset"
+    else:
+        required_groups = list(GATE_GROUPS)
+        scope_mode = "unscoped"
+    uncovered_groups = [group for group in GATE_GROUPS if group not in required_groups]
+
     if (
         parse_errors
         or any(state == FAIL for state in checks.values())
         or unclassified_failures
     ):
         release_gate = FAIL
-    elif any(state == NOT_CHECKED for state in checks.values()):
+    elif missing or any(checks[group] == NOT_CHECKED for group in required_groups):
         release_gate = "INCOMPLETE"
     else:
         release_gate = PASS
@@ -368,6 +427,11 @@ def build_manifest(
         "parse_errors": parse_errors,
         "missing_commands": missing,
         "duplicate_records": duplicates,
+        "scope": {
+            "mode": scope_mode,
+            "required_groups": required_groups,
+            "uncovered_groups": uncovered_groups,
+        },
         "commands": classified,
         "rules": {
             "p0_group": P0_GROUP,
@@ -417,6 +481,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         help="require every command in ci/release_gate.sh to be recorded",
     )
+    parser.add_argument(
+        "--expect-complete-from",
+        default=None,
+        metavar="PATH",
+        help="scope completeness to the 'gate <name>' commands recorded in PATH "
+        "(a job's own script) instead of ci/release_gate.sh",
+    )
     args = parser.parse_args(argv)
 
     evidence_dir = Path(args.evidence_dir)
@@ -424,14 +495,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         evidence_dir / "commands.tsv"
     )
 
-    expect_complete = args.expect_complete or os.environ.get(
-        "GATE_EXPECT_COMPLETE"
-    ) == "1"
-    expected = (
-        expected_command_names(Path(__file__).resolve().parent.parent / "ci" / "release_gate.sh")
-        if expect_complete
-        else None
+    expect_complete = (
+        args.expect_complete
+        or args.expect_complete_from is not None
+        or os.environ.get("GATE_EXPECT_COMPLETE") == "1"
     )
+    expected_source = (
+        Path(args.expect_complete_from)
+        if args.expect_complete_from
+        else Path(__file__).resolve().parent.parent / "ci" / "release_gate.sh"
+    )
+    try:
+        expected = expected_command_names(expected_source) if expect_complete else None
+    except FileNotFoundError:
+        print(
+            f"error: expected-command list not found: {expected_source}",
+            file=sys.stderr,
+        )
+        return 2
+    if expect_complete and not expected:
+        print(
+            f"error: completeness requested but {expected_source} defines no "
+            "'gate <name>' commands; refusing to treat that as no requirement",
+            file=sys.stderr,
+        )
+        return 2
 
     manifest = build_manifest(
         records,
