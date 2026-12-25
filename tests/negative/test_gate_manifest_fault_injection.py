@@ -214,6 +214,18 @@ def test_cli_fails_for_missing_required_command(tmp_path):
     assert manifest["release_gate"] == "INCOMPLETE"
 
 
+def test_cli_exits_non_zero_for_a_failing_gate(tmp_path):
+    evidence = _write_evidence(tmp_path, _expected_lines({"security-bandit": 1}))
+    result = _cli(evidence, "--expect-complete")
+
+    assert result.returncode != 0, (
+        "the CLI reported a FAIL gate with exit code 0, so CI would "
+        "publish a failing gate as a successful job"
+    )
+    manifest = json.loads((evidence / "gate-manifest.json").read_text())
+    assert manifest["release_gate"] == "FAIL"
+
+
 def test_cli_fails_for_a_malformed_record(tmp_path):
     lines = _expected_lines()
     lines.append("security-bandit\tnot-a-number\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture")
