@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from limu.mcp import MemAssureMCPServer, ToolError, _validate_input
+from limu.mcp import LIMUMCPServer, ToolError, _validate_input
 
 
 def test_non_dict_input_is_tool_error() -> None:
@@ -62,7 +62,7 @@ def test_nested_array_items_validated() -> None:
 
 
 def test_call_tool_rejects_non_dict_arguments() -> None:
-    server = MemAssureMCPServer(mode="basic")
+    server = LIMUMCPServer(mode="basic")
     with pytest.raises(ToolError):
         server.call_tool("inspect_environment", ["not", "an", "object"])
 
@@ -71,7 +71,7 @@ def test_call_tool_rejects_falsy_non_dict_arguments() -> None:
     # `arguments or {}` used to turn an empty list/tuple/string/0/False
     # into an empty object and bypass the non-dict check (REV-007-F12
     # consistency).
-    server = MemAssureMCPServer(mode="basic")
+    server = LIMUMCPServer(mode="basic")
     for arguments in ([], (), "", 0, False):
         with pytest.raises(ToolError):
             server.call_tool("inspect_environment", arguments)

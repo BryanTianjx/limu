@@ -43,8 +43,8 @@ DISTRIBUTIONS: Tuple[Tuple[str, str, str], ...] = (
         "limu.providers.hindsight.adapter",
         "HindsightProvider",
     ),
-    ("limu", "limu.sdk", "MemAssure"),
-    ("limu-mcp", "limu.mcp", "MemAssureMCPServer"),
+    ("limu", "limu.sdk", "LIMU"),
+    ("limu-mcp", "limu.mcp", "LIMUMCPServer"),
 )
 
 
@@ -104,9 +104,9 @@ def _sdk_still_works_without_a_provider() -> None:
     when a use case needs it, and the failure names the distribution
     to install.
     """
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
-    client = MemAssure()
+    client = LIMU()
     try:
         client.inspect_provider()
     except ImportError as exc:
@@ -130,9 +130,9 @@ def _mcp_reports_the_missing_provider() -> None:
     the caller is told what is missing, through a tool error that
     carries no traceback and no provider payload.
     """
-    from limu.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import LIMUMCPServer, ToolError
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     try:
         server.call_tool("inspect_provider", {})
     except ToolError as exc:
@@ -161,22 +161,22 @@ def _states() -> dict:
             _import("limu.core.domain.check", "CheckResult"),
             _import("limu.apps.cli", "main"),
             _import("limu.providers.hindsight.adapter", "HindsightProvider"),
-            _import("limu.sdk", "MemAssure"),
+            _import("limu.sdk", "LIMU"),
             _cli_runs(),
         ),
         "provider-removed": lambda: (
             _must_not_import("limu.providers.hindsight.adapter"),
             _import("limu.core.domain.check", "CheckResult"),
             _import("limu.apps.cli", "main"),
-            _import("limu.sdk", "MemAssure"),
+            _import("limu.sdk", "LIMU"),
             _sdk_still_works_without_a_provider(),
         ),
         "provider-absent": lambda: (
             _must_not_import("limu.providers.hindsight.adapter"),
             _import("limu.core.domain.check", "CheckResult"),
             _import("limu.apps.cli", "main"),
-            _import("limu.sdk", "MemAssure"),
-            _import("limu.mcp", "MemAssureMCPServer"),
+            _import("limu.sdk", "LIMU"),
+            _import("limu.mcp", "LIMUMCPServer"),
             _sdk_still_works_without_a_provider(),
             _mcp_reports_the_missing_provider(),
         ),

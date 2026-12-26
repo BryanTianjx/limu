@@ -18,7 +18,7 @@ which versions, with what residual risks.
 1. Run the audit:
 
    ```bash
-   memassure workflow audit --output json
+   limu workflow audit --output json
    ```
 
 2. Run the reliability workflow.
@@ -26,7 +26,7 @@ which versions, with what residual risks.
 3. Generate the report:
 
    ```bash
-   memassure report generate --out ./acceptance
+   limu report generate --out ./acceptance
    ```
 
    The report contains:

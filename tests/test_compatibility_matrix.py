@@ -229,8 +229,8 @@ def test_a_compatible_contract_is_accepted() -> None:
 @pytest.mark.parametrize(
     "target",
     [
-        "limu.sdk:MemAssure",
-        "limu.mcp:MemAssureMCPServer",
+        "limu.sdk:LIMU",
+        "limu.mcp:LIMUMCPServer",
         "limu.apps.cli.composition:build_context",
         "limu.providers.hindsight.adapter:HindsightProvider",
     ],

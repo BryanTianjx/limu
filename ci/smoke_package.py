@@ -24,9 +24,9 @@ def check_provider() -> None:
 
 
 def check_sdk() -> None:
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
-    client = MemAssure()
+    client = LIMU()
     for name in (
         "inspect_provider",
         "generate_report",
@@ -38,10 +38,10 @@ def check_sdk() -> None:
 
 
 def check_mcp() -> None:
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
     from limu.mcp.server import StdioServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     tools = server.list_tools()
     assert tools, "no tools registered"
     names = [tool.get("name") for tool in tools]

@@ -18,13 +18,13 @@ and state plainly what was not checked.
 1. Run the reliability workflow:
 
    ```bash
-   memassure workflow reliability --output json
+   limu workflow reliability --output json
    ```
 
 2. Generate the report from the evidence that already exists:
 
    ```bash
-   memassure report generate --output json
+   limu report generate --output json
    ```
 
    The report never runs a check of its own. It reads the evidence the
@@ -37,7 +37,7 @@ and state plainly what was not checked.
 4. If the report is needed as a file:
 
    ```bash
-   memassure report generate --out ./report
+   limu report generate --out ./report
    ```
 
    This writes `report.json` and `report.md`.

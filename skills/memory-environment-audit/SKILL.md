@@ -10,7 +10,7 @@ Audit the memory provider deployment and report whether it is fit for use.
 
 ## Preconditions
 
-- The LIMU CLI is installed (`memassure --help`).
+- The LIMU CLI is installed (`limu --help`).
 - The deployment's `.env` is present if an LLM inference probe is wanted.
 
 ## Steps
@@ -18,7 +18,7 @@ Audit the memory provider deployment and report whether it is fit for use.
 1. Run the environment audit, read-only:
 
    ```bash
-   memassure env audit --output json
+   limu env audit --output json
    ```
 
    Add `--check-llm` to also run a real inference probe. The container
@@ -34,7 +34,7 @@ Audit the memory provider deployment and report whether it is fit for use.
 3. If a check failed, run the diagnosis:
 
    ```bash
-   memassure provider diagnose --output json
+   limu provider diagnose --output json
    ```
 
    Supply `--status-code` when the HTTP status was observed, so the

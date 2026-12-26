@@ -11,7 +11,7 @@ from limu.core.authorization.identity import (
     VerificationContext,
 )
 from limu.core.contracts.event_store import JsonlEventStore
-from limu.sdk import MemAssure
+from limu.sdk import LIMU
 
 
 def _client() -> PrincipalIdentity:
@@ -59,6 +59,6 @@ def test_default_cli_composition_writes_authorization_events(
 
 
 def test_sdk_shares_the_event_store_with_authorization() -> None:
-    client = MemAssure()
+    client = LIMU()
 
     assert client.authorization._events is client.events

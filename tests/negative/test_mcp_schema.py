@@ -22,11 +22,11 @@ from typing import Any, Dict
 
 import pytest
 
-from limu.mcp import MemAssureMCPServer, ToolError
+from limu.mcp import LIMUMCPServer, ToolError
 
 
-def _server() -> MemAssureMCPServer:
-    return MemAssureMCPServer()
+def _server() -> LIMUMCPServer:
+    return LIMUMCPServer()
 
 
 def _schema(name: str) -> Dict[str, Any]:
@@ -131,7 +131,7 @@ def test_neg_mcp_003_schema_failure_reaches_no_handler() -> None:
 
     calls = 0
 
-    class _CountingServer(MemAssureMCPServer):
+    class _CountingServer(LIMUMCPServer):
         def call_tool(self, name: str, arguments: Any = None) -> Dict[str, Any]:
             nonlocal calls
             # The handler runs only inside super(); if the schema fails,

@@ -54,7 +54,7 @@ def test_f011_the_sdk_builds_the_executor_from_injected_ports(tmp_path):
     from limu.core.evidence.store import EvidenceStore
     from limu.core.contracts.event_store import JsonlEventStore
 
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
     events = JsonlEventStore(tmp_path / "events.jsonl")
     evidence = EvidenceStore(tmp_path / "evidence")

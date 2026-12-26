@@ -429,11 +429,11 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     production, the Executor would refuse it -- so the SDK must read
     the same trusted source the Executor does.
     """
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
     _declare_production_deployment(tmp_path, monkeypatch)
     _production_integrity_keys(tmp_path, monkeypatch)
-    client = MemAssure()
+    client = LIMU()
     assert client.executor.guards.deployment_mode is DeploymentMode.PRODUCTION
     assert client._deployment_mode is DeploymentMode.PRODUCTION
 
@@ -444,7 +444,7 @@ def test_sdk_composition_root_uses_the_trusted_deployment_mode(
     from limu.core.execution import deployment_mode as deployment_module
 
     monkeypatch.setattr(deployment_module, "DEFAULT_DEPLOYMENT_CONFIG", basic_config)
-    client = MemAssure()
+    client = LIMU()
     assert client.executor.guards.deployment_mode is DeploymentMode.BASIC
     assert client._deployment_mode is DeploymentMode.BASIC
 

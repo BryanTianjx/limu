@@ -1,8 +1,8 @@
-"""The ``memassure-mcp`` process entry point.
+"""The ``limu-mcp`` process entry point.
 
 The MCP server over stdio speaks JSON-RPC. This module implements the
 handshake and the tool methods on top of the transport-agnostic
-:class:`~memassure.mcp.MemAssureMCPServer`, so the tool surface can be
+:class:`~limu.mcp.LIMUMCPServer`, so the tool surface can be
 tested without a transport.
 
 The wire protocol is deliberately minimal and versioned:
@@ -22,7 +22,7 @@ import json
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import MCP_CONTRACT_VERSION, MemAssureMCPServer, ToolError
+from . import MCP_CONTRACT_VERSION, LIMUMCPServer, ToolError
 
 #: The MCP protocol version this server implements.
 PROTOCOL_VERSION = "2024-11-05"
@@ -31,13 +31,13 @@ PROTOCOL_VERSION = "2024-11-05"
 class StdioServer:
     """A JSON-RPC server over stdio."""
 
-    def __init__(self, server: Optional[MemAssureMCPServer] = None) -> None:
+    def __init__(self, server: Optional[LIMUMCPServer] = None) -> None:
         """Create the server.
 
         Args:
             server: the tool surface. Built by default.
         """
-        self.server = server or MemAssureMCPServer()
+        self.server = server or LIMUMCPServer()
 
     # ── the JSON-RPC methods ─────────────────────────────────────────────
     def handle(self, request: Any) -> Optional[Dict[str, Any]]:

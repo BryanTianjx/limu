@@ -19,7 +19,7 @@ approved plan.
 1. Compute the plan. This changes nothing:
 
    ```bash
-   memassure provider deploy --plan --output json
+   limu provider deploy --plan --output json
    ```
 
    Read `summary.plan_digest` from the result. It identifies the exact
@@ -28,7 +28,7 @@ approved plan.
 2. Request the authorization. The plan digest must be the one from step 1:
 
    ```bash
-   memassure auth request \
+   limu auth request \
      --operation-type provider.deploy \
      --target basic \
      --scope deployment.apply \
@@ -40,13 +40,13 @@ approved plan.
 3. Have a **trusted approver** approve it. An agent may not approve its
    own request. The approver must be a ``TRUSTED_SESSION`` principal
    (interactive TTY with
-   ``MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed``) and must
+   ``LIMU_HUMAN_PRESENT=interactive-operator-confirmed``) and must
    use the confirmation produced by ``auth confirm`` (not the challenge):
 
    ```bash
-   export MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed
-   memassure auth confirm --request-id <request_id>
-   memassure auth approve --request-id <request_id> --confirmation <confirmation>
+   export LIMU_HUMAN_PRESENT=interactive-operator-confirmed
+   limu auth confirm --request-id <request_id>
+   limu auth approve --request-id <request_id> --confirmation <confirmation>
    ```
 
    Note the `grant_id`.
@@ -54,7 +54,7 @@ approved plan.
 4. Apply the approved plan:
 
    ```bash
-   memassure provider deploy --apply --grant <grant_id> --output json
+   limu provider deploy --apply --grant <grant_id> --output json
    ```
 
    If the plan changed between steps 1 and 4, the grant no longer

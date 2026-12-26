@@ -17,7 +17,7 @@ what turns the signature from "authentic" into "non-replayable".
 
 Design:
 
-* The cache is a file in the user scope, next to the other MemAssure
+* The cache is a file in the user scope, next to the other LIMU
   state. It survives a restart, so a proof captured before a restart
   cannot be replayed after it.
 * Consumption is atomic and cross-process: two processes that race on

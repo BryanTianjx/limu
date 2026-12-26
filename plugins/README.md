@@ -16,4 +16,4 @@ A plugin is a host-native package that exposes LIMU's use cases to
 a host that has no MCP client. The plugin is an **adapter**: it calls
 the Application API and never a provider directly (NEG-019).
 
-The naming convention is `memassure-plugin-<host>` (ADR-021).
+The naming convention is `limu-plugin-<host>` (ADR-021).

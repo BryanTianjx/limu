@@ -25,23 +25,23 @@ synthetic data in an isolated target, and clean up afterwards.
    that requested it (ADR-025), and the run must use that same id.
 
    ```bash
-   memassure auth request \
+   limu auth request \
      --operation-type memory.e2e \
-     --target memassure-e2e-test \
+     --target limu-e2e-test \
      --scope memory.write --scope memory.read --scope memory.cleanup
    ```
 
 2. Have a trusted approver approve it. The approver must be TRUSTED_SESSION
-   (interactive TTY with MEMASSURE_HUMAN_PRESENT=interactive-operator-confirmed)
-   and use the confirmation from `memassure auth confirm` (not the challenge):
+   ``LIMU_HUMAN_PRESENT=interactive-operator-confirmed``)
+   and use the confirmation from `limu auth confirm` (not the challenge):
    export the marker, run `auth confirm`, then `auth approve --confirmation <confirmation>`.
    Note the `grant_id`.
 
 3. Run the validation, passing the grant **and** the operation id from step 1:
 
    ```bash
-   memassure agent validate \
-     --bank memassure-e2e-test \
+   limu agent validate \
+     --bank limu-e2e-test \
      --host hermes \
      --grant <grant_id> \
      --operation-id <operation_id> \

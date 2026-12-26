@@ -1,4 +1,4 @@
-# Brand: LIMU (formerly LIMU) — 迁移进行中
+# Brand: LIMU — Production Assurance for Agent Memory
 
 # LIMU
 

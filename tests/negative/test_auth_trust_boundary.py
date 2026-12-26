@@ -308,9 +308,9 @@ def test_the_client_channel_cannot_be_chosen_by_the_agent() -> None:
     """The channel is fixed by the composition root, not by the caller."""
     # The MCP server builds its client with the "mcp" channel; an agent
     # calling it cannot ask for a different identity.
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     assert server.client.authorization._identity_resolver().principal_id == (
         "client:mcp"
     )

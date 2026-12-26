@@ -110,9 +110,9 @@ def test_the_cli_json_has_the_same_contract_as_the_sdk() -> None:
 
 def test_the_mcp_tool_payload_has_the_same_contract() -> None:
     """The MCP tool payload must carry the same contract keys."""
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     payload = server.call_tool("inspect_provider", {})
     missing = REQUIRED_KEYS - payload.keys()
     assert not missing, f"the MCP payload is missing {sorted(missing)}"
@@ -120,9 +120,9 @@ def test_the_mcp_tool_payload_has_the_same_contract() -> None:
 
 def test_every_entry_point_uses_the_same_check_vocabulary() -> None:
     """No entry point may invent its own verdict names."""
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     payload = server.call_tool("inspect_provider", {})
     for check in payload["checks"]:
         CheckResult.coerce(check["result"])  # raises for an unknown verdict
@@ -130,9 +130,9 @@ def test_every_entry_point_uses_the_same_check_vocabulary() -> None:
 
 def test_an_unauthorized_mcp_apply_is_refused() -> None:
     """NEG-018: the MCP path must refuse an unauthorized Apply."""
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     payload = server.call_tool("run_memory_e2e_test", {"bank_id": "limu-e2e-test"})
     assert payload["refused"] is True
     assert payload["exit_code"] == 3
@@ -140,9 +140,9 @@ def test_an_unauthorized_mcp_apply_is_refused() -> None:
 
 def test_the_mcp_tool_surface_declares_its_side_effects() -> None:
     """A tool that can change something must say so."""
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     capabilities = server.capabilities()
     assert "run_memory_e2e_test" in capabilities["side_effecting_tools"]
     assert "apply_deployment" in capabilities["side_effecting_tools"]
@@ -152,9 +152,9 @@ def test_the_mcp_tool_surface_declares_its_side_effects() -> None:
 
 def test_the_mcp_server_rejects_an_unknown_tool() -> None:
     """An unknown tool is a usage error, not a failed operation."""
-    from limu.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import LIMUMCPServer, ToolError
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     with pytest.raises(ToolError):
         server.call_tool("no_such_tool", {})
 
@@ -238,15 +238,15 @@ def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp()
     the two entry points must be able to serve *one* client, and the
     result must not depend on which entry point asked.
     """
-    from limu.mcp import MemAssureMCPServer
-    from limu.sdk import MemAssure
+    from limu.mcp import LIMUMCPServer
+    from limu.sdk import LIMU
 
-    client = MemAssure(
+    client = LIMU(
         provider_factory=_StubProvider,
         operations_factory=_StubOperations,
     )
     sdk_result = client.inspect_provider()
-    payload = MemAssureMCPServer(client=client).call_tool("inspect_provider", {})
+    payload = LIMUMCPServer(client=client).call_tool("inspect_provider", {})
 
     assert payload["operation_type"] == sdk_result.operation_type
     assert payload["status"] == sdk_result.status
@@ -259,9 +259,9 @@ def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp()
 
 def test_the_sdk_and_the_cli_agree_on_the_doctor_checks() -> None:
     """The same use case, two entry points, the same check names."""
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
-    sdk_result = MemAssure().doctor()
+    sdk_result = LIMU().doctor()
     sdk_names = [c["name"] for c in sdk_result.checks]
 
     result = subprocess.run(

@@ -18,7 +18,7 @@ the memory provider.
 1. Check the wiring:
 
    ```bash
-   memassure agent check --host hermes --output json
+   limu agent check --host hermes --output json
    ```
 
 2. Read the result. A host that is not installed reports `NOT_CHECKED`,

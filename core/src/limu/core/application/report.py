@@ -39,7 +39,7 @@ def build_report(
     evidence_store: Any,
     operation_id: Optional[str] = None,
     fingerprint: Optional[VersionFingerprint] = None,
-    title: str = "MemAssure diagnostic report",
+    title: str = "LIMU diagnostic report",
     subject: str = "",
 ) -> Dict[str, Any]:
     """Build a report from the evidence that already exists.
@@ -154,7 +154,7 @@ def render_markdown(report: Dict[str, Any]) -> str:
     presentation of the same facts (ADR-006).
     """
     lines: List[str] = []
-    lines.append(f"# {report.get('title', 'MemAssure report')}")
+    lines.append(f"# {report.get('title', 'LIMU report')}")
     lines.append("")
     lines.append(f"- Overall result: **{report.get('overall_result', 'NOT_CHECKED')}**")
     lines.append(f"- Schema version: `{report.get('schema_version', '?')}`")

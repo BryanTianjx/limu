@@ -4,9 +4,9 @@ import json
 
 
 def main() -> int:
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
-    client = MemAssure()
+    client = LIMU()
     report = client.generate_report()
     assert isinstance(report, dict), type(report)
     assert report.get("schema_version"), report

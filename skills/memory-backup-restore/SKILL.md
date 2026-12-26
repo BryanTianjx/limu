@@ -19,7 +19,7 @@ asked -- that one of them can actually be restored.
 1. Verify the integrity:
 
    ```bash
-   memassure backup verify --output json
+   limu backup verify --output json
    ```
 
    This proves the artifacts and their checksums agree. It does **not**
@@ -29,7 +29,7 @@ asked -- that one of them can actually be restored.
 2. To prove restorability, run a drill into a disposable container:
 
    ```bash
-   memassure restore test --target <backup-path> --grant <grant_id>
+   limu restore test --target <backup-path> --grant <grant_id>
    ```
 
    The drill restores into a throwaway container. It does not overwrite

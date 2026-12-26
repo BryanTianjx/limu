@@ -1,4 +1,4 @@
-"""The MemAssure MCP server.
+"""The LIMU MCP server.
 
 ADR-013: *the MCP server exposes stable use cases as tools.* It is an
 **adapter**, not a business kernel. Every tool here is a thin call into
@@ -29,7 +29,7 @@ from limu.core.contracts.version import require_contract_compatibility
 #:
 #: The MCP server is installed next to the SDK and the core, so it is
 #: the distribution most likely to be left behind by an upgrade of one
-#: of them. The check in :meth:`MemAssureMCPServer.__init__` refuses
+#: of them. The check in :meth:`LIMUMCPServer.__init__` refuses
 #: that combination explicitly.
 REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 
@@ -204,7 +204,7 @@ class ToolDefinition:
         }
 
 
-class MemAssureMCPServer:
+class LIMUMCPServer:
     """The MCP tool surface.
 
     The server is transport-agnostic on purpose: the tool definitions
@@ -231,7 +231,7 @@ class MemAssureMCPServer:
                 server itself stays an adapter either way -- it calls
                 the same use cases through the same executor.
         """
-        from limu.sdk import MemAssure
+        from limu.sdk import LIMU
 
         # ADR-022: the MCP server must not be loaded against a
         # contract it was not built for.
@@ -242,7 +242,7 @@ class MemAssureMCPServer:
         # The MCP channel is its own identity: an MCP client is the agent
         # side, identified but never trusted to approve
         # (MEMASSURE-AUD-002 F01).
-        self.client = client or MemAssure(
+        self.client = client or LIMU(
             mode=mode,
             requested_by=requested_by,
             authorization_channel="mcp",
@@ -537,7 +537,7 @@ def _render_text(result: UseCaseResult) -> str:
 
 
 __all__ = [
-    "MemAssureMCPServer",
+    "LIMUMCPServer",
     "ToolDefinition",
     "ToolError",
     "MCP_CONTRACT_VERSION",

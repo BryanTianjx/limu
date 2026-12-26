@@ -244,9 +244,9 @@ def test_the_sdk_exposes_the_operation_id_too() -> None:
     """The SDK and the CLI must agree on the binding (REV-007 F16)."""
     import inspect
 
-    from limu.sdk import MemAssure
+    from limu.sdk import LIMU
 
-    signature = inspect.signature(MemAssure.run_memory_e2e_test)
+    signature = inspect.signature(LIMU.run_memory_e2e_test)
     assert "operation_id" in signature.parameters
 
 
@@ -257,10 +257,10 @@ def test_the_mcp_tool_accepts_the_operation_id() -> None:
     ``operation_id`` in the tool schema, a grant passed over MCP could
     never be claimed -- the same defect the CLI and the SDK had.
     """
-    from limu.mcp import MemAssureMCPServer
+    from limu.mcp import LIMUMCPServer
 
     schema = None
-    for tool in MemAssureMCPServer().list_tools():
+    for tool in LIMUMCPServer().list_tools():
         if tool["name"] == "run_memory_e2e_test":
             schema = tool["inputSchema"]
             break
@@ -274,9 +274,9 @@ def test_the_mcp_tool_accepts_the_operation_id() -> None:
 
 def test_the_mcp_tool_rejects_a_non_string_operation_id() -> None:
     """The new property is schema-validated like every other one."""
-    from limu.mcp import MemAssureMCPServer, ToolError
+    from limu.mcp import LIMUMCPServer, ToolError
 
-    server = MemAssureMCPServer()
+    server = LIMUMCPServer()
     with pytest.raises(ToolError):
         server.call_tool(
             "run_memory_e2e_test",

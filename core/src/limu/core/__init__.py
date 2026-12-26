@@ -1,8 +1,8 @@
-"""MemAssure core -- the domain, contracts, application and runtime layers.
+"""LIMU core -- the domain, contracts, application and runtime layers.
 
 This distribution (``limu-core``) contains everything that does not
 depend on a specific provider, agent host or delivery format. It is the
-part of MemAssure that other distributions import.
+part of LIMU that other distributions import.
 
 Layer map (SAD-001 §4):
 

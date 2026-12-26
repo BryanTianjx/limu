@@ -18,7 +18,7 @@ failure it is.
    failure is classified rather than merely described:
 
    ```bash
-   memassure provider diagnose --status-code 401 --output json
+   limu provider diagnose --status-code 401 --output json
    ```
 
    Without a status, the diagnosis reports the deployment boundary and

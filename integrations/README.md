@@ -4,8 +4,8 @@ Host-specific integration adapters (ADR-014).
 
 The seam these will implement already exists:
 
-* `memassure.core.contracts.host` -- the Host Port.
-* `memassure.core.contracts.registry` -- the registry a host registers
+* `limu.core.contracts.host` -- the Host Port.
+* `limu.core.contracts.registry` -- the registry a host registers
   itself with.
 
 The concrete adapters live with the provider distribution today, in

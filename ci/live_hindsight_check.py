@@ -22,7 +22,7 @@ def main() -> int:
     ok = 0
     cleaned = False
     try:
-        client.create_bank(bank_id, mission="MemAssure CI smoke")
+        client.create_bank(bank_id, mission="LIMU CI smoke")
         if not client.bank_exists(bank_id):
             print(f"created bank not visible: {bank_id}")
             ok = 1

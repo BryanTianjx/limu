@@ -99,7 +99,7 @@ DEPLOYMENT_CONFIG_ENV = "LIMU_DEPLOYMENT_CONFIG"
 #: Where the trusted configuration root lives by default.
 #:
 #: Production trust root: provisioned by the host administrator and
-#: readable, but not writable, by the unprivileged MemAssure service user.
+#: readable, but not writable, by the unprivileged LIMU service user.
 DEFAULT_DEPLOYMENT_CONFIG = Path("/etc/limu/deployment.json")
 
 
@@ -251,7 +251,7 @@ def _validate_production_trust_root(path: Path, st: os.stat_result) -> None:
     if st.st_uid == get_euid():
         raise DeploymentConfigError(
             f"production trust root {path} must be owned by a different "
-            "host principal than the MemAssure service user (REV-010-F017)"
+            "host principal than the LIMU service user (REV-010-F017)"
         )
     resolved_path = path.resolve(strict=True)
     if os.access(resolved_path, os.W_OK):

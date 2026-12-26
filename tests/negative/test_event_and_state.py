@@ -105,9 +105,9 @@ def test_neg_event_001_the_default_sdk_path_persists_events() -> None:
     previous = os.environ.get("XDG_CONFIG_HOME")
     os.environ["XDG_CONFIG_HOME"] = home
     try:
-        from limu.sdk import MemAssure
+        from limu.sdk import LIMU
 
-        client = MemAssure()
+        client = LIMU()
         client.doctor()
 
         log = Path(home) / "limu" / "events" / "operations.jsonl"
@@ -130,9 +130,9 @@ def test_neg_event_001_the_default_mcp_path_persists_events() -> None:
     previous = os.environ.get("XDG_CONFIG_HOME")
     os.environ["XDG_CONFIG_HOME"] = home
     try:
-        from limu.mcp import MemAssureMCPServer
+        from limu.mcp import LIMUMCPServer
 
-        server = MemAssureMCPServer()
+        server = LIMUMCPServer()
         assert server.client.events is not None, (
             "the MCP server has no event store on the default path"
         )

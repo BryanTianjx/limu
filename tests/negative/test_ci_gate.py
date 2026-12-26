@@ -358,8 +358,8 @@ def test_neg_ci_007_each_distribution_is_smoke_checked_in_its_own_venv() -> None
         "CheckResult",
         "main",
         "HindsightProvider",
-        "MemAssure",
-        "MemAssureMCPServer",
+        "LIMU",
+        "LIMUMCPServer",
     ):
         assert symbol in body, f"the smoke check does not exercise {symbol}"
 

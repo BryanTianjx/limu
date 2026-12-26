@@ -1,4 +1,4 @@
-"""The MemAssure Python SDK.
+"""The LIMU Python SDK.
 
 This is the fourth entry point (after the CLI, the MCP server and a host
 Plugin). It exists to satisfy FR-SDK-002: *SDK calls the stable
@@ -27,7 +27,7 @@ from limu.core.contracts.version import require_contract_compatibility
 #:
 #: The SDK is the programmatic entry point, so it is the one most
 #: likely to be installed next to a *newer* core. The check in
-#: :meth:`MemAssure.__init__` refuses that combination explicitly
+#: :meth:`LIMU.__init__` refuses that combination explicitly
 #: instead of letting it fail later in a confusing way.
 REQUIRED_CORE_CONTRACT_VERSION = "1.0"
 from limu.core.application.deployment import plan_deployment
@@ -59,11 +59,11 @@ from limu.core.execution import Executor, OperationImplementationRegistry
 from limu.core.application.runtime import ApplicationRuntime
 
 
-class MemAssure:
+class LIMU:
     """The stable Application API.
 
     Example:
-        >>> client = MemAssure()
+        >>> client = LIMU()
         >>> result = client.inspect_provider()
         >>> result.exit_code
         <ExitCode.SUCCESS: 0>
@@ -432,4 +432,4 @@ class MemAssure:
         return discover_host(host).discover().to_dict()
 
 
-__all__ = ["MemAssure"]
+__all__ = ["LIMU"]

@@ -53,8 +53,8 @@ SMOKE = [
         "limu.providers.hindsight.adapter",
         "HindsightProvider",
     ),
-    ("limu", "limu.sdk", "MemAssure"),
-    ("limu-mcp", "limu.mcp", "MemAssureMCPServer"),
+    ("limu", "limu.sdk", "LIMU"),
+    ("limu-mcp", "limu.mcp", "LIMUMCPServer"),
 ]
 
 
@@ -261,7 +261,7 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # The guard contract is therefore satisfied transitively through the
     # SDK. Assert that the MCP server constructs a MemAssure client.
     assert (
-        "MemAssure(" in mcp_src or "limu.sdk" in mcp_src or "from limu.sdk" in mcp_src
+        "LIMU(" in mcp_src or "limu.sdk" in mcp_src or "from limu.sdk" in mcp_src
     ), (
         "the MCP server must delegate provider construction to the SDK, "
         "which guards missing-provider failures clearly"

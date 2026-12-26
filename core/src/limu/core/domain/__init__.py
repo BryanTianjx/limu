@@ -1,4 +1,4 @@
-"""MemAssure core domain model.
+"""LIMU core domain model.
 
 Layer L3 of SAD-001. This package holds the *domain* vocabulary that every
 entry point (CLI, MCP, SDK, Plugin) shares.
