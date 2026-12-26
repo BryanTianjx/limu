@@ -1,9 +1,14 @@
 name: ci
 
+# Governance note (REV-013-F05): GitHub Actions is NOT the formal CI platform.
+# Forgejo is the sole formal CI execution platform; this workflow exists only
+# as a public mirror for transparency. It does not run on the default branch
+# and produces no release-court evidence. Release gating is performed in
+# Forgejo and recorded in the project's own evidence body.
 on:
   push:
-    branches: [main, "audit/**"]
-  pull_request:
+    branches: ["audit/**"]
+  pull_request: []
 
 jobs:
   # Root cause note (2026-12-15): GitHub Actions run 49442233899 failed with
@@ -201,8 +206,8 @@ jobs:
           /tmp/pkg-limu-provider-hindsight/bin/python /tmp/smoke-provider.py
 
           printf '%s\n' \
-            'from limu.sdk import MemAssure' \
-            'client = MemAssure()' \
+            'from limu.sdk import LIMU' \
+            'client = LIMU()' \
             'for name in (' \
             '    "inspect_provider",' \
             '    "generate_report",' \
@@ -215,9 +220,9 @@ jobs:
           /tmp/pkg-limu/bin/python /tmp/smoke-sdk.py
 
           printf '%s\n' \
-            'from limu.mcp import MemAssureMCPServer' \
+            'from limu.mcp import LIMUMCPServer' \
             'from limu.mcp.server import StdioServer' \
-            'server = MemAssureMCPServer()' \
+            'server = LIMUMCPServer()' \
             'tools = server.list_tools()' \
             'assert tools, "no tools registered"' \
             'names = [tool.get("name") for tool in tools]' \
@@ -271,8 +276,8 @@ jobs:
             'from limu.core.domain.check import CheckResult' \
             'from limu.apps.cli import main' \
             'from limu.providers.hindsight.adapter import HindsightProvider' \
-            'from limu.sdk import MemAssure' \
-            'from limu.mcp import MemAssureMCPServer' \
+            'from limu.sdk import LIMU' \
+            'from limu.mcp import LIMUMCPServer' \
             'print("PEP 420 namespace sharing OK")' \
             > "$base/ns_check.py"
           "$base/checker/bin/python" "$base/ns_check.py"
