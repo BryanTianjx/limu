@@ -233,3 +233,64 @@ def test_hindsight_provider_does_not_mutate_global_settings_and_env_is_atomic(
     compose.write_text("name: hindsight\nservices: {}\n", encoding="utf-8")
     monkeypatch.setenv(DEPLOY_DIR_ENV, str(deploy_dir))
     assert get_compose_file("basic") == compose
+
+
+def test_banks_supports_memory_bank_dir_override(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import shutil
+
+    from limu.providers.hindsight.banks import (
+        MEMORY_BANK_DIR_ENV,
+        SCHEMA,
+        load_manifests,
+        routed_bank_ids,
+    )
+
+    mb_dir = tmp_path / "memory-bank"
+    (mb_dir / "proj-alpha").mkdir(parents=True)
+    shutil.copy2(SCHEMA, mb_dir / "manifest.schema.json")
+    (mb_dir / "ROUTING.md").write_text(
+        "# Routing table\n\n"
+        "| Agent / Profile | Primary | Read-only | Note |\n"
+        "|---|---|---|---|\n"
+        "| `codex` | `proj-alpha` | — | shared project |\n",
+        encoding="utf-8",
+    )
+    (mb_dir / "proj-alpha" / "seed.md").write_text("# Alpha\n", encoding="utf-8")
+    (mb_dir / "proj-alpha" / "manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "version": 1,
+                "bank_id": "proj-alpha",
+                "name": "Project Alpha",
+                "purpose": "project_knowledge",
+                "mission": "Shared knowledge",
+                "ownership": {"type": "project", "project_id": "alpha"},
+                "scope": ["architecture"],
+                "exclusions": ["secrets"],
+                "template": "seed.md",
+                "tags": ["project"],
+                "provisioning": {
+                    "bank_policy": "ensure_present",
+                    "seed": {
+                        "enabled": True,
+                        "source": "seed.md",
+                        "mode": "once_per_seed_revision",
+                    },
+                },
+                "recording_policy": {
+                    "require_source_and_date": True,
+                    "require_verification_status": True,
+                    "separate_facts_from_hypotheses": True,
+                    "prefer_updates_over_duplicate_entries": True,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv(MEMORY_BANK_DIR_ENV, str(mb_dir))
+    banks = load_manifests()
+    assert [b.bank_id for b in banks] == ["proj-alpha"]
+    assert routed_bank_ids() == {"proj-alpha"}

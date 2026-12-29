@@ -52,11 +52,11 @@
 | 顺序 | 任务 | 交付物 | 状态 | 备注 |
 |---|---|---|---|---|
 | **1** | 冻结 `main` SHA，审计 `R1-01` 至 `R1-08`（并闭环 `R1-02`/`R1-03`/`R1-06`） | [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md) | **代码/文档闭环项已完成（环境类门禁见 §4）** | `R1-01`/`02`/`03`/`06`/`08` 已闭合；`R1-04`/`05`/`07` 受离线/缺 `mypy`/`bandit`/Forgejo 不可达制约 |
-| **2** | 盘点现有 Hindsight Provider 和五个包 | `R2` 能力矩阵报告 | **未开始（待 R1 门禁放行）** | 含 `apply_deployment`、Bank/Manifest、`deploy/` wheel 打包边界、Host Adapter 真实能力 |
-| **3** | 复核 MCP 授权和副作用边界 | 安全差距清单 | **未开始（待任务 2 完成）** | 聚焦 `run_memory_e2e_test` Schema（`F02`）、`create_backup`/`verify_restore` `operation_id` 暴露、常驻 MCP 进程授权同步 |
-| **4** | 定义 Project / Personal / Agent Namespace 与 Agent 身份映射 | 身份与 Namespace 设计文档 | **未开始（待任务 3 完成）** | 验证 Hindsight Bank 实际隔离语义，禁止信任客户端自报 `agent_id` |
-| **5** | 完成 Hermes 接入验证 | Hermes E2E 测试报告 | **未开始（依赖 Docker + Hindsight + `~/.hermes` 环境）** | 验证 Profile、现有 Hindsight 环境与 LIMU 授权联动 |
-| **6** | 开展 Codex、Cursor PoC | Host 兼容性报告 | **未开始（依赖任务 5 与对应宿主环境）** | 先 Codex MCP 配置/调用，再 Cursor MCP/扩展能力验证 |
+| **2** | 盘点现有 Hindsight Provider 和五个包 | [`R2-CAPABILITY-MATRIX.md`](R2-CAPABILITY-MATRIX.md) | **已完成（代码级盘点 + `banks.py` 路径加固）** | live Docker/Hindsight 实测需宿主服务就绪；已核定 `retain`/`recall`/Host Adapter 缺口 |
+| **3** | 复核 MCP 授权和副作用边界 | [`R3-SECURITY-GAP-ANALYSIS.md`](R3-SECURITY-GAP-ANALYSIS.md) | **已完成** | 识别出 `GAP-S1`~`GAP-S6`（单一 `client:mcp`、Codex/Cursor 直连 `/mcp/` 等） |
+| **4** | 定义 Project / Personal / Agent Namespace 与 Agent 身份映射 | [`R3-NAMESPACE-AND-IDENTITY-DESIGN.md`](R3-NAMESPACE-AND-IDENTITY-DESIGN.md) | **已完成（架构设计）** | 完成三层 Namespace、Bank 映射、不可篡改 Agent 身份与可撤销授权设计 |
+| **5** | 完成 Hermes 接入验证 | Hermes E2E 测试报告 | **待进入（依赖 R3 代码落地 + Docker/Hindsight/`~/.hermes`）** | 验证 Profile、现有 Hindsight 环境与 LIMU 授权联动 |
+| **6** | 开展 Codex、Cursor PoC | Host 兼容性报告 | **待进入（依赖任务 5 与对应宿主环境）** | 先 Codex MCP 配置/调用，再 Cursor MCP/扩展能力验证 |
 
 ---
 

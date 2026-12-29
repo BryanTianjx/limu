@@ -28,6 +28,23 @@ except ImportError:  # pragma: no cover - the branch depends on the platform
 ROOT = Path(__file__).resolve().parents[6]
 MANIFEST_ROOT = ROOT / "memory-bank"
 SCHEMA = MANIFEST_ROOT / "manifest.schema.json"
+MEMORY_BANK_DIR_ENV = "LIMU_MEMORY_BANK_DIR"
+
+
+def manifest_root() -> Path:
+    """Resolve the memory-bank root, supporting standalone wheel overrides."""
+    override = os.environ.get(MEMORY_BANK_DIR_ENV, "").strip()
+    return Path(override) if override else MANIFEST_ROOT
+
+
+def schema_file() -> Path:
+    """Resolve ``manifest.schema.json`` under the active manifest root."""
+    return manifest_root() / "manifest.schema.json"
+
+
+def routing_file() -> Path:
+    """Resolve ``ROUTING.md`` under the active manifest root."""
+    return manifest_root() / "ROUTING.md"
 # Provisioning state lives in the user's private state directory. The file
 # itself holds memory metadata (bank ids, seed digests, operation ids), so
 # it must never be readable by another account on the same host (P2-6).
@@ -86,10 +103,11 @@ class Bank:
         return path
 
 
-def validate(data: Any, schema_path: Path = SCHEMA) -> None:
-    if not schema_path.is_file():
-        raise ManifestError(f"Schema not found: {schema_path}")
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+def validate(data: Any, schema_path: Optional[Path] = None) -> None:
+    resolved_schema = Path(schema_path) if schema_path is not None else schema_file()
+    if not resolved_schema.is_file():
+        raise ManifestError(f"Schema not found: {resolved_schema}")
+    schema = json.loads(resolved_schema.read_text(encoding="utf-8"))
     errors = sorted(
         Draft202012Validator(schema).iter_errors(data),
         key=lambda e: list(map(str, e.path)),
@@ -102,16 +120,16 @@ def validate(data: Any, schema_path: Path = SCHEMA) -> None:
         )
 
 
-def load_manifests(root: Path = MANIFEST_ROOT) -> list[Bank]:
-    root = root.resolve()
-    if not root.is_dir():
-        raise ManifestError(f"Manifest directory not found: {root}")
-    schema = root / "manifest.schema.json"
+def load_manifests(root: Optional[Path] = None) -> list[Bank]:
+    resolved_root = (Path(root) if root is not None else manifest_root()).resolve()
+    if not resolved_root.is_dir():
+        raise ManifestError(f"Manifest directory not found: {resolved_root}")
+    schema = resolved_root / "manifest.schema.json"
     if not schema.is_file():
-        schema = SCHEMA
+        schema = schema_file()
     result = []
     ids = set()
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+    for folder in sorted(p for p in resolved_root.iterdir() if p.is_dir()):
         file = folder / "manifest.json"
         if not file.is_file():
             continue
@@ -223,7 +241,7 @@ def _is_separator_row(cells: List[str]) -> bool:
     return bool(cells) and all(_SEPARATOR_CELL.match(cell) for cell in cells)
 
 
-def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
+def routed_bank_ids(path: Optional[Path] = None) -> set[str]:
     """The banks the routing table sends real traffic to.
 
     The routing table is the declared fact source (ADR-032): a bank that
@@ -249,11 +267,12 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
             an empty set: an empty set means the table was read and no
             bank was declared as routed; an error means we do not know.
     """
+    resolved_path = Path(path) if path is not None else routing_file()
     try:
-        text = path.read_text(encoding="utf-8")
+        text = resolved_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise RoutingError(
-            f"the routing table at {path} is unreadable: {exc}. "
+            f"the routing table at {resolved_path} is unreadable: {exc}. "
             f"Without a readable routing table no bank can be proven to "
             f"be (or not to be) under real-traffic routing, so isolation "
             f"judgements that depend on it are refused."
@@ -264,13 +283,13 @@ def routed_bank_ids(path: Path = ROUTING_FILE) -> set[str]:
 
     # Each routing-table section is parsed independently, so a defect in
     # one section cannot be masked by a valid section elsewhere.
-    for cells_list in _routing_table_sections(text, path):
+    for cells_list in _routing_table_sections(text, resolved_path):
         found_routing_table = True
-        routed |= _parse_routing_section(cells_list, path)
+        routed |= _parse_routing_section(cells_list, resolved_path)
 
     if not found_routing_table:
         raise RoutingError(
-            f"the routing table at {path} contains no routing table "
+            f"the routing table at {resolved_path} contains no routing table "
             f"section; cannot determine which banks carry real traffic"
         )
 
