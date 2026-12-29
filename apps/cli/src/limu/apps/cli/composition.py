@@ -25,20 +25,20 @@ import os
 from typing import Any, Optional
 
 from limu.core.application import UseCaseContext
+from limu.core.application.runtime import ApplicationRuntime
 from limu.core.authorization import (
     AuthorizationService,
     AuthorizationStore,
     FileApprovalProvider,
     PrincipalRole,
-    TrustedIdentityProvider,
     resolve_approver_principal,
     resolve_client_principal,
     resolve_local_principal,
 )
+from limu.core.composition import build_core_context
 from limu.core.contracts.version import require_contract_compatibility
 from limu.core.evidence import EvidenceStore
 from limu.core.execution import Executor, OperationImplementationRegistry
-from limu.core.application.runtime import ApplicationRuntime
 
 #: The contract version this distribution was built against (ADR-022).
 #:
@@ -240,38 +240,18 @@ def build_context(
 
         return HindsightOperations(mode=mode)
 
-    from limu.core.application.implementations import application_implementations
-
-    implementations = application_implementations()
-
     authorization = build_authorization_service()
-    from limu.core.execution.deployment_mode import resolve_deployment_mode
-
-    runtime = ApplicationRuntime(
-        provider_factory=provider_factory,
-        operations_factory=operations_factory,
-        authorization=authorization,
-        deployment_mode=resolve_deployment_mode().mode,
-    )
     evidence = build_evidence_store()
     events = build_event_store()
-    executor = build_executor(
+    return build_core_context(
+        provider_factory=provider_factory,
+        operations_factory=operations_factory,
+        authorization_channel="cli",
+        requested_by=requested_by,
         authorization=authorization,
         evidence=evidence,
         events=events,
         provider_id="hindsight",
-        implementation_registry=OperationImplementationRegistry(implementations),
-        implementation_runtime=runtime,
-    )
-
-    return UseCaseContext(
-        executor=executor,
-        requested_by=requested_by,
-        principal=resolve_client_principal("cli"),
-        identity_provider=TrustedIdentityProvider(
-            requester_resolver=lambda: resolve_client_principal("cli")
-        ),
-        runtime=runtime,
     )
 
 

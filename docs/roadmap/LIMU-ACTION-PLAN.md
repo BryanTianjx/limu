@@ -25,10 +25,10 @@
 |---|---|---|
 | `M1-01`（workflow 只读操作声明） | **已完成** | `core/src/limu/core/contracts/operation_types.py`、`tests/negative/test_m101_workflow_operation_types.py` |
 | `M1-08`（信任根防重定向） | **已完成** | `core/src/limu/core/execution/deployment_mode.py`、`tests/negative/test_m108_trust_root_redirection.py` |
-| `M1-02`（16 Use Case 数据驱动运行时矩阵） | **仅文档立项** | 仓库无 `tests/architecture/use_case_matrix.py` 或 `test_use_case_runtime_matrix.py` |
-| `M1-03`（Core 组合根工厂 `build_core_context`） | **仅文档立项** | CLI `composition.py` 与 SDK `LIMU.__init__` 仍各自装配 |
+| `M1-02`（Use Case 数据驱动运行时矩阵） | **已完成** | `tests/architecture/use_case_matrix.py`、`tests/negative/test_use_case_runtime_matrix.py`（覆盖 19 个 Use Case + AST 完备性护卫 + 反向自测） |
+| `M1-03`（Core 组合根工厂 `build_core_context`） | **已完成** | `core/src/limu/core/composition.py`；CLI `composition.py` 与 SDK `LIMU.__init__` 均已改调统一工厂 |
 | `M1-04`（原生 Plugin 授权证明） | **仅文档立项（暂缓）** | 原生 Host Plugin（`ADR-014`）仍为 Planned，无实现代码 |
-| `M1-05`（`operations.py` 死代码清理与完备性守卫） | **仅文档立项** | `is_read_only()` / `is_pure()` / `spec()` 仍在 `operations.py` 且未清理 |
+| `M1-05`（`OperationRegistry` 单一事实源与完备性守卫） | **已完成** | `core/src/limu/core/execution/operations.py` 收敛 `_side_effects` 唯一映射；`tests/negative/test_m103_and_m105_architecture.py` 验证完备性 |
 | `M1-06`（Plugin 能力到 Use Case 注册表） | **仅文档立项（暂缓）** | 依赖原生 Plugin 形态落地 |
 | `M1-07`（跨进程白名单子进程启动器） | **仅文档立项（暂缓）** | 当前无跨进程 Plugin 宿主拉起实现 |
 

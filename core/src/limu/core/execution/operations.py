@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import FrozenSet, Iterable, Mapping, Optional
+from typing import Dict, FrozenSet, Iterable, Mapping, Optional
 
 from limu.core.contracts.mode_contract import SideEffect
 from limu.core.contracts.operation_types import (
@@ -123,22 +123,22 @@ class OperationRegistry:
         pure: Iterable[str] = (),
         implementation_ids: Optional[Mapping[str, str]] = None,
     ) -> None:
-        self._read_only: FrozenSet[str] = frozenset(read_only)
-        self._pure: FrozenSet[str] = frozenset(pure)
+        # Single source of truth mapping declared operations to SideEffect.
+        # Anything not declared as READ or PURE defaults to WRITE (fail closed).
+        side_effects: Dict[str, SideEffect] = {op: SideEffect.READ for op in read_only}
+        for op in pure:
+            side_effects[op] = SideEffect.PURE
+        self._side_effects = side_effects
         self._implementation_ids = dict(implementation_ids or {})
 
     def is_read_only(self, operation_type: str) -> bool:
-        return operation_type in self._read_only
+        return self.side_effect(operation_type) is SideEffect.READ
 
     def is_pure(self, operation_type: str) -> bool:
-        return operation_type in self._pure
+        return self.side_effect(operation_type) is SideEffect.PURE
 
     def side_effect(self, operation_type: str) -> SideEffect:
-        if operation_type in self._pure:
-            return SideEffect.PURE
-        if operation_type in self._read_only:
-            return SideEffect.READ
-        return SideEffect.WRITE
+        return self._side_effects.get(operation_type, SideEffect.WRITE)
 
     def implementation_id(self, operation_type: str) -> str:
         """Return the trusted implementation key or fail closed."""

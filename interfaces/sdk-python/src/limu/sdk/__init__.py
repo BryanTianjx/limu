@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from limu.core.application import UseCaseContext, UseCaseResult
+from limu.core.application import UseCaseResult
 from limu.core.application.backup import create_backup, test_restore, verify_backup
 from limu.core.contracts.version import require_contract_compatibility
 
@@ -54,16 +54,14 @@ from limu.core.authorization import (
     AuthorizationStore,
     FileApprovalProvider,
     PrincipalRole,
-    TrustedIdentityProvider,
     resolve_agent_principal,
     resolve_approver_principal,
     resolve_client_principal,
     resolve_local_principal,
 )
+from limu.core.composition import build_core_context
 from limu.core.contracts.namespace import NamespacePolicyStore
 from limu.core.evidence import EvidenceStore
-from limu.core.execution import Executor, OperationImplementationRegistry
-from limu.core.application.runtime import ApplicationRuntime
 
 
 class LIMU:
@@ -162,30 +160,9 @@ class LIMU:
             event_store=self.events,
         )
         self.evidence = evidence or EvidenceStore()
-        # The provider id is fixed by this composition root, so the
-        # isolation guard can check that an isolation proof was issued
-        # by the provider that will actually be written to
-        # (REV-006-P0-003).
-        #
-        # The deployment mode comes from the same trusted source the
-        # Executor uses, so the pipeline this composition root builds
-        # is never weaker than the Executor's own level. A BASIC
-        # pipeline in a production deployment would be refused by the
-        # Executor (REV-008-F03).
-        from limu.core.execution.deployment_mode import resolve_deployment_mode
-        from limu.core.execution.guards import build_default_pipeline
 
-        # REV-009-F002: the deployment mode comes from the deployment
-        # trust root (a protected configuration file), not from the
-        # process environment alone. The environment can raise the
-        # level but never lower it, so a child process cannot weaken a
-        # deployment the trusted root declared production.
-        #
-        # M1-08: the environment could also name *where* the trust root
-        # lives (``LIMU_DEPLOYMENT_CONFIG``), which replaced it
-        # rather than lowering the level -- the same effect by a
-        # different route. That variable is now a fallback, consulted
-        # only when the default trust root does not exist.
+        from limu.core.execution.deployment_mode import resolve_deployment_mode
+
         self._deployment = resolve_deployment_mode()
         self._deployment_mode = self._deployment.mode
 
@@ -225,44 +202,21 @@ class LIMU:
 
         selected_provider_factory = provider_factory or default_provider_factory
         selected_operations_factory = operations_factory or default_operations_factory
-        runtime = ApplicationRuntime(
+        self._context = build_core_context(
             provider_factory=selected_provider_factory,
             operations_factory=selected_operations_factory,
-            authorization=self.authorization,
-            deployment_mode=self._deployment_mode,
-        )
-
-        from limu.core.application.implementations import (
-            application_implementations,
-        )
-
-        implementations = application_implementations()
-
-        self.executor = Executor(
+            authorization_channel=authorization_channel,
+            requested_by=requested_by,
+            requester_resolver=_requester_resolver,
+            approver_resolver=_approver_resolver,
+            approval_provider=approval_provider,
             authorization=self.authorization,
             evidence=self.evidence,
             events=self.events,
-            guards=build_default_pipeline(
-                authorization=self.authorization,
-                provider_id="hindsight",
-                deployment_mode=self._deployment_mode,
-            ),
-            implementation_registry=OperationImplementationRegistry(implementations),
-            implementation_runtime=runtime,
             namespace_policy=self.namespace_policy,
+            provider_id="hindsight",
         )
-
-        self._context = UseCaseContext(
-            executor=self.executor,
-            requested_by=requested_by,
-            # The principal is the verified client/agent principal, and
-            # never trusted to approve (MEMASSURE-AUD-002 F01).
-            principal=_requester_resolver(),
-            identity_provider=TrustedIdentityProvider(
-                requester_resolver=_requester_resolver
-            ),
-            runtime=runtime,
-        )
+        self.executor = self._context.executor
 
     # ── read-only inspections ────────────────────────────────────────────
     def doctor(self) -> UseCaseResult:
