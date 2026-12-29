@@ -41,8 +41,8 @@
 | **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **进行中（审计已完成，存在未闭环门禁项）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
 | **R2：Hindsight 统一管理** | P0 | 建立统一连接、Bank 与操作管理 | 待进入（受 R1 门禁约束） | Provider/五包能力矩阵核定、`deploy/` 打包与 live Hindsight 连接打通 |
 | **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | **代码与实机联调已验证（Hermes + Hindsight 1.3.0）** | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向与实机测试 |
-| **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | **进行中（Hermes 实机已闭环，待 Codex / Cursor 实机 PoC）** | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
-| **R5：运维和可靠性** | P1 | 备份、恢复、迁移、诊断闭环 | 待进入（部分基础能力已实现，缺 live 验收） | 真实 Hindsight 环境下备份/恢复演练与诊断闭环通过 |
+| **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | **Hermes 宿主实机已正式接入；Codex / Cursor 实机 PoC 按指令推迟** | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
+| **R5：运维和可靠性** | P1 | 备份、恢复、迁移、诊断闭环 | **实机备份校验、隔离容器恢复演练（`restore_verified=true`）与诊断已验证** | 真实 Hindsight 环境下备份/恢复演练与诊断闭环通过 |
 | **R6：能力增强** | Later | Memory Assurance、多后端、企业能力 | 暂缓 | R1–R5 稳定运行后立项 |
 
 ---
@@ -55,8 +55,8 @@
 | **2** | 盘点现有 Hindsight Provider 和五个包 | [`R2-CAPABILITY-MATRIX.md`](R2-CAPABILITY-MATRIX.md) | **已完成（代码级盘点 + `banks.py` 路径加固）** | live Docker/Hindsight 实测需宿主服务就绪；已核定 `retain`/`recall`/Host Adapter 缺口 |
 | **3** | 复核 MCP 授权和副作用边界 | [`R3-SECURITY-GAP-ANALYSIS.md`](R3-SECURITY-GAP-ANALYSIS.md) | **已完成** | 识别出 `GAP-S1`~`GAP-S6`（单一 `client:mcp`、Codex/Cursor 直连 `/mcp/` 等） |
 | **4** | 定义 Project / Personal / Agent Namespace 与 Agent 身份映射 | [`R3-NAMESPACE-AND-IDENTITY-DESIGN.md`](R3-NAMESPACE-AND-IDENTITY-DESIGN.md) | **已完成（架构设计）** | 完成三层 Namespace、Bank 映射、不可篡改 Agent 身份与可撤销授权设计 |
-| **5** | 完成 Hermes 接入验证 | [`R4-HERMES-E2E-REPORT.md`](R4-HERMES-E2E-REPORT.md) | **已完成（隔离 `HERMES_HOME` + Live Hindsight 1.3.0 实机通过）** | 已打通 `HermesAdapter` (`config.yaml`)、Hermes `MCPManager`、`CallToolResult` 与 `limu-mcp` 读写/撤销闭环 |
-| **6** | 开展 Codex、Cursor PoC | Host 兼容性报告 | **待进入（已备好 Adapter，待实机验证 Codex CLI 与 Cursor）** | 先 Codex MCP 配置/调用，再 Cursor MCP/扩展能力验证 |
+| **5** | 完成 Hermes 接入验证 | [`R4-HERMES-E2E-REPORT.md`](R4-HERMES-E2E-REPORT.md) | **已完成（宿主 `~/.hermes` 根配置及 6 个 profile 已正式接入并验证）** | 已打通 `HermesAdapter` (`config.yaml`)、Hermes `MCPManager`、`CallToolResult`、`limu-mcp` 与 `limu agent check` |
+| **6** | 开展 Codex、Cursor PoC | Host 兼容性报告 | **按计划推迟** | 已备好 `CodexAdapter` / `CursorAdapter` 并通过离线测试；按用户要求延后实机验证 |
 
 ---
 
