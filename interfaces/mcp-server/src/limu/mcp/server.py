@@ -115,6 +115,7 @@ class StdioServer:
         """Dispatch an already-validated request."""
         method = request["method"]
         request_id = request.get("id")
+        result: Dict[str, Any]
 
         if method == "initialize":
             result = {

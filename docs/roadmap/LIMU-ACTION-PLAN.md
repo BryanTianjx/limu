@@ -38,7 +38,7 @@
 
 | 阶段 | 优先级 | 目标 | 当前状态 | 阶段准出条件（Gate） |
 |---|---|---|---|---|
-| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **进行中（审计已完成，存在未闭环门禁项）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
+| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **已完成 7/8（仅 `R1-07` 远端 Forgejo Runner 推送待触发）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
 | **R2：Hindsight 统一管理** | P0 | 建立统一连接、Bank 与操作管理 | 待进入（受 R1 门禁约束） | Provider/五包能力矩阵核定、`deploy/` 打包与 live Hindsight 连接打通 |
 | **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | **代码与实机联调已验证（Hermes + Hindsight 1.3.0）** | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向与实机测试 |
 | **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | **Hermes 宿主实机已正式接入；Codex / Cursor 实机 PoC 按指令推迟** | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
@@ -67,13 +67,13 @@
 - [x] **R1-01（P0）— 冻结 main SHA、依赖版本和运行环境**：已冻结至 `54103bf`（基线报告位于 `dd6a8a8`），并完成 Python/uv/Docker/Forgejo/宿主环境盘点（见基线报告 §1）。
 - [x] **R1-02（P0）— 复核 MCP `grant_id`、`operation_id` 授权契约**：已明确 `F02` vs `NEG-018` 裁决边界，`create_backup`/`verify_restore` 已补齐 `operation_id` 参数与 Schema，`grant_guard` 对齐已验证 `principal_id`，`StdioServer` JSON-RPC 包装缺陷已修复。
 - [x] **R1-03（P0）— 补齐未授权、过期授权、重放和越权负向测试**：已新增 `tests/negative/test_r1_mcp_authorization.py`，通过 `LIMUMCPServer.call_tool` 与 `StdioServer.handle` 端到端覆盖未授权、过期、单次重放、跨进程吊销、`approver==executor` 越权与参数绑定不匹配。
-- [ ] **R1-04（P1）— 五个发行包独立构建、安装和导入验证**：离线构建、5 个独立 venv 安装、导入及 PEP 420 正反序已实测通过；但 `tests/negative/test_package_matrix.py` 在无网络环境因 `uv build` 请求 PyPI 失败 4 项，且 wheel 模式下需设置 `LIMU_DEPLOY_DIR`。
-- [ ] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：`ruff`、架构测试、安全/工作流脚本均通过；全量 `pytest` 在离线环境排除 4 项 PyPI 构建后全部通过，2 项因缺少 `mypy` 和 `bandit` 跳过，需在完整工具链环境补齐 `mypy` 与 `bandit` 实测。
+- [x] **R1-04（P1）— 五个发行包独立构建、安装和导入验证**：已在完整外网环境跑通 `tests/negative/test_package_matrix.py` 全部 `8/8` 项（含独立 wheel 构建、独立 venv 安装导入、PEP 420 正反序、子包边界校验），并验证 `limu-provider-hindsight` 独立 wheel 配合 `LIMU_DEPLOY_DIR` 解析 `hindsight.yaml` 通过。
+- [x] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：已补齐 `mypy`（85 个源文件 `0` 报错）、`bandit --severity-level high`（`0` HIGH 风险）、`uv audit`（31 个包无已知漏洞）、`pytest --with mypy --with bandit`（零跳过全绿）及 `core` 覆盖率门禁（`86%` >= `75%`）。
 - [x] **R1-06（P1）— 统一 Finding Register、REV-013 和 Evidence**：已对齐 `REV-013/03`、`05`、`08` 与路线图基线，修正自相矛盾陈述并标明 `F02` 闭环及环境限制范围。
-- [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：当前环境无法连接 `forgejo.lan:2223`，受环境阻塞，尚未取得 Forgejo runner 证据。
+- [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：`ssh://git@forgejo.lan:2223/bryan/limu.git` 已实测连通并鉴权通过（远端停留在 `c329830`），全套本地 CI 门禁与 `tests/negative/test_ci_gate.py`（14/14）均已通过；宿主未检测到运行中的 Forgejo Web/Actions Runner，且尚未推送至 `forgejo/main`。
 - [x] **R1-08（P1）— 输出工程基线报告和遗留风险清单**：已输出 [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md)。
 
-**当前 R1 实测完成度**：`5/8` 项已完全闭合（含全部可在本机闭环的代码与文档项 `R1-01`/`02`/`03`/`06`/`08`），剩余 `3/8` 项（`R1-04` 在线构建、`R1-05` `mypy`/`bandit`、`R1-07` Forgejo CI）属纯环境/工具链门禁，需在接入完整工具链与内网的 CI Runner 上一次性补验。**按非环境依赖逻辑，R1 代码与契约基线已可支撑进入任务 2（R2 盘点）。**
+**当前 R1 实测完成度**：`7/8` 项已实测闭合（`R1-01`..`R1-06`、`R1-08`），仅余 `R1-07` 远端 Forgejo Actions Runner 流水线待宿主机启动 Runner 并推送触发实测。
 
 ---
 
