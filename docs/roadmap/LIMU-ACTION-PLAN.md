@@ -38,7 +38,7 @@
 
 | 阶段 | 优先级 | 目标 | 当前状态 | 阶段准出条件（Gate） |
 |---|---|---|---|---|
-| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **已完成 7/8（仅 `R1-07` 远端 Forgejo Runner 推送待触发）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
+| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **已完成 7/8（`main` 已推送 Forgejo，仅 `R1-07` 因宿主未配置 Actions Runner 暂无法执行服务端流水线）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
 | **R2：Hindsight 统一管理** | P0 | 建立统一连接、Bank 与操作管理 | 待进入（受 R1 门禁约束） | Provider/五包能力矩阵核定、`deploy/` 打包与 live Hindsight 连接打通 |
 | **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | **代码与实机联调已验证（Hermes + Hindsight 1.3.0）** | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向与实机测试 |
 | **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | **Hermes 宿主实机已正式接入；Codex / Cursor 实机 PoC 按指令推迟** | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
@@ -70,10 +70,10 @@
 - [x] **R1-04（P1）— 五个发行包独立构建、安装和导入验证**：已在完整外网环境跑通 `tests/negative/test_package_matrix.py` 全部 `8/8` 项（含独立 wheel 构建、独立 venv 安装导入、PEP 420 正反序、子包边界校验），并验证 `limu-provider-hindsight` 独立 wheel 配合 `LIMU_DEPLOY_DIR` 解析 `hindsight.yaml` 通过。
 - [x] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：已补齐 `mypy`（85 个源文件 `0` 报错）、`bandit --severity-level high`（`0` HIGH 风险）、`uv audit`（31 个包无已知漏洞）、`pytest --with mypy --with bandit`（零跳过全绿）及 `core` 覆盖率门禁（`86%` >= `75%`）。
 - [x] **R1-06（P1）— 统一 Finding Register、REV-013 和 Evidence**：已对齐 `REV-013/03`、`05`、`08` 与路线图基线，修正自相矛盾陈述并标明 `F02` 闭环及环境限制范围。
-- [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：`ssh://git@forgejo.lan:2223/bryan/limu.git` 已实测连通并鉴权通过（远端停留在 `c329830`），全套本地 CI 门禁与 `tests/negative/test_ci_gate.py`（14/14）均已通过；宿主未检测到运行中的 Forgejo Web/Actions Runner，且尚未推送至 `forgejo/main`。
+- [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：`ssh://git@forgejo.lan:2223/bryan/limu.git` 已实测连通并完成 `git push forgejo main`（`c329830..389e777`），全套本地 `ci/` 门禁与 `tests/negative/test_ci_gate.py`（14/14）均已通过；因当前宿主机尚未配置 Forgejo Actions Runner（已核实确认），服务端 CI 流水线暂无法运行，待接入 Runner 后补取远端 Run 证据。
 - [x] **R1-08（P1）— 输出工程基线报告和遗留风险清单**：已输出 [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md)。
 
-**当前 R1 实测完成度**：`7/8` 项已实测闭合（`R1-01`..`R1-06`、`R1-08`），仅余 `R1-07` 远端 Forgejo Actions Runner 流水线待宿主机启动 Runner 并推送触发实测。
+**当前 R1 实测完成度**：`7/8` 项已实测闭合（`R1-01`..`R1-06`、`R1-08`），剩余 `R1-07`（远端 Forgejo Actions Runner 实跑）受宿主未配置 Actions Runner 制约；本地等价门禁均已全部跑通。
 
 ---
 
