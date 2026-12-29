@@ -17,6 +17,36 @@ LIMU（忆验）——让 Agent 长期记忆从跑得通走向可交付、可验
 
 ---
 
+## Product direction
+
+LIMU currently focuses on being **shared memory management infrastructure for
+Hermes Agent, OpenAI Codex, Cursor and other AI coding tools**, using Hindsight
+as its single supported memory backend in the current delivery scope.
+
+LIMU provides the shared integration, trusted tool identity, namespace
+resolution, authorization, operational management, backup/recovery and audit
+layer. Hindsight remains responsible for memory storage, extraction, retrieval
+and reflection. LIMU does not reimplement Hindsight's memory engine.
+
+The near-term acceptance target is a controlled project memory space that
+Hermes, Codex and Cursor can independently access: authorized tools can read
+and update shared project memory, changes are visible across tools and
+sessions, and unauthorized access is denied.
+
+Current execution order:
+
+1. Engineering baseline and security defect closure.
+2. Unified Hindsight connection, bank and operation management.
+3. Trusted identity, namespace isolation and authorization.
+4. Hermes, Codex and Cursor integration and cross-tool E2E validation.
+5. Backup, restore, diagnostics and operational evidence.
+
+Multi-backend support, a native memory engine, broad enterprise tenancy and
+advanced memory-quality benchmarking are deferred until real usage justifies
+them. See the [current positioning and execution plan](docs/roadmap/LIMU-CURRENT-POSITIONING-AND-EXECUTION-PLAN-2026-12-29.md).
+
+---
+
 ## What it does
 
 | Area | Capability |
