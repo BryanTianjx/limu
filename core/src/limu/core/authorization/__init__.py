@@ -386,13 +386,56 @@ class AuthorizationService:
         """Load persisted requests and grants."""
         if self._store is None:
             return
+        from .store import AuthorizationStoreError
+
         try:
             for request in self._store.list_requests():
                 self._requests[request.request_id] = request
             for grant in self._store.list_grants():
                 self._grants[grant.grant_id] = grant
-        except Exception:  # noqa: BLE001 - a missing store is not fatal
+        except AuthorizationStoreError:
+            # Corrupt files or schema mismatches must fail closed rather than
+            # silently resetting the authorization state to empty.
+            raise
+        except Exception:  # noqa: BLE001 - custom test stubs may omit list_*
             return
+
+    def _refresh_request(self, request_id: str) -> Optional[AuthorizationRequest]:
+        """Return the latest request from store when backed by persistence."""
+        if self._store is not None and hasattr(self._store, "load_request"):
+            stored = self._store.load_request(request_id)
+            if stored is not None:
+                self._requests[request_id] = stored
+                return stored
+        return self._requests.get(request_id)
+
+    def _refresh_grant(self, grant_id: str) -> Optional[AuthorizationGrant]:
+        """Return the latest grant from store when backed by persistence."""
+        existing = self._grants.get(grant_id)
+        if self._store is not None and hasattr(self._store, "load_grant"):
+            stored = self._store.load_grant(grant_id)
+            if stored is not None:
+                if existing is not None and (
+                    existing.state,
+                    existing.version,
+                    existing.uses,
+                    existing.claim_id,
+                ) == (
+                    stored.state,
+                    stored.version,
+                    stored.uses,
+                    stored.claim_id,
+                ):
+                    return existing
+                self._grants[grant_id] = stored
+                return stored
+        return existing
+
+    def _refresh_grants(self) -> None:
+        """Sync in-memory grants from the store so cross-process updates appear."""
+        if self._store is not None and hasattr(self._store, "list_grants"):
+            for grant in self._store.list_grants():
+                self._grants[grant.grant_id] = grant
 
     def confirmation_for(self, request: AuthorizationRequest) -> str:
         """The confirmation an operator supplies to approve a request.
@@ -626,7 +669,7 @@ class AuthorizationService:
                 the confirmation does not match the request.
             IdentityError: when the separation of duties is violated.
         """
-        req = self._requests.get(request_id)
+        req = self._refresh_request(request_id)
         if req is None:
             raise AuthorizationDenied(f"unknown authorization request: {request_id}")
         if req.state is not GrantState.REQUESTED:
@@ -726,7 +769,7 @@ class AuthorizationService:
 
     def reject(self, request_id: str, *, by: str, reason: str) -> AuthorizationDecision:
         """Reject a pending request."""
-        req = self._requests.get(request_id)
+        req = self._refresh_request(request_id)
         if req is None:
             raise AuthorizationDenied(f"unknown authorization request: {request_id}")
         req.state = GrantState.REJECTED
@@ -746,7 +789,7 @@ class AuthorizationService:
         consumed, failed or expired cannot be revoked here; revoking it
         would hide a side effect that may already have happened.
         """
-        grant = self._grants.get(grant_id)
+        grant = self._refresh_grant(grant_id)
         if grant is None:
             raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
         if self._store is not None:
@@ -756,6 +799,7 @@ class AuthorizationService:
                 )
             stored = self._store.load_grant(grant_id)
             if stored is not None:
+                self._grants[grant_id] = stored
                 grant = stored
         else:
             if grant.state not in (GrantState.ISSUED, GrantState.RESERVED):
@@ -1231,7 +1275,7 @@ class AuthorizationService:
                 the indeterminate state, or the verification is
                 unattributed.
         """
-        grant = self._grants.get(grant_id)
+        grant = self._refresh_grant(grant_id)
         if grant is None:
             raise AuthorizationDenied(f"unknown authorization grant: {grant_id}")
         if grant.state is not GrantState.INDETERMINATE:
@@ -1329,14 +1373,15 @@ class AuthorizationService:
     # ── inspection ──────────────────────────────────────────────────────
     def get_request(self, request_id: str) -> Optional[AuthorizationRequest]:
         """Look up a request."""
-        return self._requests.get(request_id)
+        return self._refresh_request(request_id)
 
     def get_grant(self, grant_id: str) -> Optional[AuthorizationGrant]:
         """Look up a grant."""
-        return self._grants.get(grant_id)
+        return self._refresh_grant(grant_id)
 
     def list_grants(self) -> List[AuthorizationGrant]:
         """Every known grant."""
+        self._refresh_grants()
         return list(self._grants.values())
 
     # ── internals ───────────────────────────────────────────────────────
@@ -1344,7 +1389,8 @@ class AuthorizationService:
         self, grant_id: Optional[str], operation_id: str
     ) -> Optional[AuthorizationGrant]:
         if grant_id:
-            return self._grants.get(grant_id)
+            return self._refresh_grant(grant_id)
+        self._refresh_grants()
         for grant in self._grants.values():
             if grant.operation_id == operation_id and grant.is_valid:
                 return grant

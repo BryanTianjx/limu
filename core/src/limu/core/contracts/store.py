@@ -78,6 +78,10 @@ class StorageLayout:
         """The JSONL execution-event log."""
         return self.user_root / "events" / "operations.jsonl"
 
+    def authorization_file(self) -> Path:
+        """The persisted authorization requests and grants store."""
+        return self.user_root / "authorization.json"
+
 
 def default_layout(project_root: Optional[Path] = None) -> StorageLayout:
     """The layout used when the caller does not supply one.
@@ -89,7 +93,8 @@ def default_layout(project_root: Optional[Path] = None) -> StorageLayout:
     loudly later, not be silently replaced at layout time.
     """
     project = Path(project_root or Path.cwd())
-    user = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "limu"
+    xdg_config = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    user = (Path(xdg_config) if xdg_config else (Path.home() / ".config")) / "limu"
     system = Path("/var/lib/limu")
     temp = Path(tempfile.gettempdir()) / "limu"
     return StorageLayout(

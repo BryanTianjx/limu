@@ -1,3 +1,10 @@
+# Governance note (REV-013-F05): Forgejo is the sole formal CI execution platform.
+# This workflow runs on Forgejo and produces release-court evidence bound to the
+# checked-out Commit SHA (${GITHUB_SHA}), preserved in ci-evidence/. GitHub
+# Actions (.github/workflows/ci.yml) is only a public mirror: it runs on
+# audit/** branches, processes no pull requests, and performs no release
+# adjudication.
+
 name: ci-release-check
 
 on:

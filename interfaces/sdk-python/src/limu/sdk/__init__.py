@@ -322,7 +322,11 @@ class LIMU:
         )
 
     def plan_deployment(
-        self, *, plan_only: bool = True, grant_id: Optional[str] = None
+        self,
+        *,
+        plan_only: bool = True,
+        grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> UseCaseResult:
         """Plan or apply a provider deployment."""
         return plan_deployment(
@@ -330,6 +334,7 @@ class LIMU:
             mode=self.mode,
             plan_only=plan_only,
             grant_id=grant_id,
+            operation_id=operation_id,
         )
 
     # ── authorization ─────────────────────────────────────────────────────

@@ -49,7 +49,7 @@ def run_health(
     """
     monitor = HealthMonitor(mode=mode)
     if check_llm and llm_base_url is None:
-        env = llm_settings()
+        env = llm_settings(mode=mode)
         llm_base_url = env.get("base_url") or None
         llm_api_key = env.get("api_key") or None
         llm_model = env.get("model") or None

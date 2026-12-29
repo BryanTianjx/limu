@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from limu.core.contracts.store import atomic_write_text
+from limu.core.contracts.store import atomic_write_text, default_layout
 from limu.core.domain.check import CheckResult
 from limu.core.contracts.keyring import (
     KeyringError,
@@ -149,7 +149,7 @@ class EvidenceStore:
         self.directory = (
             Path(directory)
             if directory
-            else (Path.home() / ".config" / "limu" / "evidence")
+            else default_layout().evidence_dir()
         )
         self.redaction_level = redaction_level
         self.integrity = integrity

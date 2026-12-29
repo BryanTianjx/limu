@@ -158,7 +158,12 @@ class AuthorizationStore:
         Args:
             path: where to keep the file. Defaults to the user scope.
         """
-        self.path = Path(path) if path else DEFAULT_STORE_PATH
+        if path is not None:
+            self.path = Path(path)
+        else:
+            from limu.core.contracts.store import default_layout
+
+            self.path = default_layout().authorization_file()
         #: The lock file that serialises claim operations across
         #: processes. A claim must be atomic, and an in-process lock is
         #: not enough: two CLI invocations are two processes.
@@ -590,6 +595,13 @@ class AuthorizationStore:
                 if state != GrantState.ISSUED.value:
                     return None
 
+                # REV-013-P1-02-FU: separation of duties -- approver
+                # must not be the executor who claims the grant.
+                entry_approver = entry.get("approver") or {}
+                entry_approver_id = entry_approver.get("principal_id", "")
+                if claimed_by and entry_approver_id == claimed_by:
+                    return None
+
                 # A *completed* claim for the same idempotency key means
                 # this is a repeat of work that already produced its side
                 # effect. It must not run twice.
@@ -689,6 +701,11 @@ class AuthorizationStore:
             changed = False
             for entry in data.get("grants", []):
                 if entry.get("claim_id") != claim_id:
+                    continue
+                # REV-013-P1-04-QA001: INDETERMINATE grants must be
+                # resolved explicitly via resolve_indeterminate, not
+                # consumed through complete_claim.
+                if entry.get("state") == GrantState.INDETERMINATE.value:
                     continue
                 if not _transition(entry, target):
                     # Terminal or not-executing: refuse, do not rewrite.

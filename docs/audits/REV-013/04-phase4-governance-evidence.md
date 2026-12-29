@@ -52,15 +52,22 @@
 | 建议 | README 品牌行收敛；Python 包统一 LIMU 命名；历史审计编号仅保留在 Provenance |
 | 代码变更 | 无（只读记录，遵循只读约束） |
 
-### LIMU-REV-013-F05 (P2) — GitHub CI 与独立 CI 治理策略需统一
-
+### LIMU-REV-013-F05 (P2) — GitHub CI 与独立 CI 治理策略需统一 —— 已完成
 | 项目 | 内容 |
 | --- | --- |
-| 关联子任务 | P4-05 CI 平台治理统一 |
-| 发现 | `.github/workflows/ci.yml` 配置了 `push: branches: [main, "audit/**"]` 和 `pull_request` 触发；`.forgejo/workflows/` 有 7 个独立 workflow；GitHub Actions 自动执行与 Forgejo 作为唯一正式 CI 的治理目标不一致 |
-| 当前状态 | 两套 CI 并行，GitHub Actions 可能形成第二套发布裁决 |
-| 建议 | 明确 Forgejo 是唯一正式 CI 执行平台，GitHub 只承担公开代码托管；GitHub Workflow 不应形成第二套具有发布裁决权的 CI |
-| 代码变更 | 无（只读记录，遵循只读约束） |
+| 关联子任务 | P4-05 CI 平台治理统一 (t_de12edea) |
+| 发现 | `.github/workflows/ci.yml` 原配置 `push: branches: [main, "audit/**"]` 与 `pull_request` 触发；`.forgejo/workflows/` 有 7 个独立 workflow；两套 CI 并行，GitHub Actions 可能形成第二套发布裁决 |
+| 当前状态 | **已收窄**：`.github/workflows/ci.yml`（commit cd885b7）增加治理注释，`push.branches` 改为 `["audit/**"]`，`pull_request` 设为 `[]`；GitHub Actions 不再在 `main` 推送或 PR 上运行，仅作为公开代码镜像，不产生发布裁决证据。`.forgejo/workflows/` 的 7 个工作流为正式 CI 平台，发布裁决通过 `ci-release-check` / `ci-release-gate` 在 Forgejo 执行 |
+| 证据位置 | `.github/workflows/ci.yml`（治理注释与触发域）；`.forgejo/workflows/ci-release-check.yml`、`ci-release-gate.yml`（发布裁决工作流）；`ci-evidence/release-gate/gate-manifest.json` 字段 `commit` 与 `ci/gate.sh` `summary` 的 `commit=` 证明 CI 证据绑定具体 Commit SHA 并保存在项目证据体系 |
+| 代码变更 | `.github/workflows/ci.yml`（已提交 cd885b7）；本阶段补充 `.forgejo/workflows/` 治理角色注释与本文档记录 |
+
+## CI 平台治理角色（REV-013-F05）
+
+| 角色 | 平台 | 职责 | 是否发布裁决 |
+| --- | --- | --- | --- |
+| 唯一正式 CI 执行平台 | Forgejo (`.forgejo/workflows/`) | 运行全部 G0-G5 门禁与发布门禁，产出 `ci-evidence/`，证据绑定 Commit SHA | 是（ci-release-check / ci-release-gate） |
+| 公开代码托管 / 镜像 | GitHub (`origin/main`) | 代码托管与公开镜像 | 否 |
+| 非正式 CI（镜像透明度） | GitHub Actions (`.github/workflows/ci.yml`) | 仅在 `audit/**` 分支运行，供透明度参考，不处理 PR，不产生发布裁决证据 | 否 |
 
 ## 新建文档
 

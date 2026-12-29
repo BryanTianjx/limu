@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from limu.core.application import UseCaseContext, UseCaseResult, check
+from limu.core.application import (
+    UseCaseContext,
+    UseCaseResult,
+    check,
+    grant_operation_id,
+)
 from limu.core.contracts.operation_types import (
     PROVIDER_DEPLOY,
     PROVIDER_DEPLOY_PLAN,
@@ -110,10 +115,16 @@ def plan_deployment(
     mode: str = "basic",
     plan_only: bool = True,
     grant_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Plan or apply a provider deployment via distinct operation types."""
     plan = build_deployment_plan(mode, context.operations)
     execution_mode = ExecutionMode.PLAN if plan_only else ExecutionMode.APPLY
+    bound_operation_id = (
+        None
+        if plan_only
+        else (operation_id or grant_operation_id(context, grant_id))
+    )
     outcome = context.executor.run(
         operation_type=DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION,
         mode=execution_mode,
@@ -124,6 +135,7 @@ def plan_deployment(
         plan=plan,
         scope=list(DEPLOY_SCOPE) if not plan_only else [],
         grant_id=grant_id,
+        operation_id=bound_operation_id,
         preconditions=[
             "the compose file resolves for the selected mode",
             "the image reference is pinned",

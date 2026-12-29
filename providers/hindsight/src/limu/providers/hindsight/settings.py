@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional
 
+from limu.core.contracts.store import atomic_write_text
+
 #: The repository root, found by walking up from this file.
 #:
 #: The file lives at
@@ -33,6 +35,10 @@ from typing import Dict, Optional
 #: so the repository root is six levels up.
 REPO_ROOT = Path(__file__).resolve().parents[6]
 COMPOSE_ROOT = REPO_ROOT / "deploy" / "compose"
+
+#: Optional override for wheel installations that keep ``deploy/`` outside
+#: site-packages.
+DEPLOY_DIR_ENV = "LIMU_DEPLOY_DIR"
 
 #: Where a Hindsight deployment keeps its own state, when the caller does
 #: not override it.
@@ -95,6 +101,15 @@ class ProviderSettings:
 settings = ProviderSettings()
 
 
+def compose_root() -> Path:
+    """Resolve the base directory containing ``compose/<mode>/hindsight.yaml``."""
+    override = os.environ.get(DEPLOY_DIR_ENV, "").strip()
+    if override:
+        base = Path(override)
+        return base / "compose" if (base / "compose").is_dir() else base
+    return COMPOSE_ROOT
+
+
 def get_compose_file(mode: str) -> Path:
     """Resolve the Compose file for *mode*.
 
@@ -102,15 +117,17 @@ def get_compose_file(mode: str) -> Path:
         ValueError: for an unknown mode.
         FileNotFoundError: when the deployment tree is not installed.
     """
+    root = compose_root()
     if mode == "basic":
-        path = COMPOSE_ROOT / "basic" / "hindsight.yaml"
+        path = root / "basic" / "hindsight.yaml"
     elif mode == "production":
-        path = COMPOSE_ROOT / "production" / "hindsight.yaml"
+        path = root / "production" / "hindsight.yaml"
     else:
         raise ValueError(f"unknown deployment mode: {mode}")
     if not path.exists():
         raise FileNotFoundError(
-            f"compose file not found at {path}; the deploy/ tree is not installed"
+            f"compose file not found at {path}; set {DEPLOY_DIR_ENV} or install "
+            "from the repository checkout"
         )
     return path
 
@@ -123,6 +140,15 @@ def get_project_name(mode: str) -> str:
     line up.
     """
     return "hindsight" if mode == "basic" else "hindsight-prod"
+
+
+def api_url_for_mode(mode: str) -> str:
+    """Return the default Hindsight API URL for *mode*."""
+    if mode == "production":
+        return "http://127.0.0.1:8889"
+    if mode == "basic":
+        return "http://127.0.0.1:8888"
+    raise ValueError(f"unknown deployment mode: {mode}")
 
 
 def load_env_file(env_path: Path) -> Dict[str, str]:
@@ -153,32 +179,28 @@ def save_env_file(env_path: Path, env: Dict[str, str], mode: str = "0600") -> Pa
     allowed to decide the permission of a credential file.
     """
     env_path = Path(env_path)
-    env_path.parent.mkdir(parents=True, exist_ok=True)
     payload = "\n".join(f"{k}={v}" for k, v in sorted(env.items())) + "\n"
-    tmp = env_path.with_name(f"{env_path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(payload, encoding="utf-8")
-        try:
-            os.chmod(tmp, int(mode, 8))
-        except (ValueError, TypeError, OSError):
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, env_path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-    return env_path
+        file_mode = int(mode, 8)
+    except (ValueError, TypeError):
+        file_mode = 0o600
+    return atomic_write_text(env_path, payload, mode=file_mode)
 
 
-def llm_settings(env_file: Optional[Path] = None) -> Dict[str, str]:
+def llm_settings(
+    env_file: Optional[Path] = None, *, mode: Optional[str] = None
+) -> Dict[str, str]:
     """Read the LLM provider settings from the deployment's ``.env``.
 
     The health check must probe the provider the deployment actually
     uses, so it reads the same file the Compose file reads.
     """
-    path = Path(env_file) if env_file else settings.env_file()
+    if env_file is not None:
+        path = Path(env_file)
+    elif mode is not None:
+        path = get_compose_file(mode).parent / ".env"
+    else:
+        path = settings.env_file()
     env = load_env_file(path)
     return {
         "base_url": env.get("HINDSIGHT_API_LLM_BASE_URL", ""),
@@ -190,8 +212,11 @@ def llm_settings(env_file: Optional[Path] = None) -> Dict[str, str]:
 __all__ = [
     "ProviderSettings",
     "settings",
+    "DEPLOY_DIR_ENV",
+    "compose_root",
     "get_compose_file",
     "get_project_name",
+    "api_url_for_mode",
     "load_env_file",
     "save_env_file",
     "llm_settings",

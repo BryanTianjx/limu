@@ -28,7 +28,12 @@ from limu.core.contracts.operations import (
     RestoreResult,
 )
 
-from .settings import get_compose_file, get_project_name, settings
+from .settings import (
+    api_url_for_mode,
+    get_compose_file,
+    get_project_name,
+    settings,
+)
 
 
 class HindsightOperations:
@@ -41,6 +46,11 @@ class HindsightOperations:
             mode: the deployment profile. Defaults to the ambient mode.
         """
         self.mode = mode or settings.mode
+        self.api_url = (
+            api_url_for_mode(self.mode)
+            if mode in {"basic", "production"}
+            else settings.api_url
+        )
 
     # ── backup ───────────────────────────────────────────────────────────
     def create_backup(self, *, label: Optional[str] = None) -> BackupResult:
@@ -186,7 +196,7 @@ class HindsightOperations:
         """Start the Compose project for *mode*."""
         from .command import compose_up_cmd
 
-        compose_up_cmd(mode)
+        compose_up_cmd(get_compose_file(mode), get_project_name(mode))
         return {
             "mode": mode,
             "project_name": get_project_name(mode),
@@ -207,7 +217,7 @@ class HindsightOperations:
         """Run the end-to-end memory loop."""
         from .e2e import run_memory_loop
 
-        url = base_url or settings.api_url
+        url = base_url or self.api_url
         result = run_memory_loop(
             base_url=url,
             bank_id=bank_id,

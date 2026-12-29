@@ -58,7 +58,7 @@ from limu.core.domain.check import CheckResult
 
 from .banks import RoutingError
 from .client import HindsightAPIError, HindsightClient
-from .settings import settings
+from .settings import ProviderSettings, settings
 
 
 #: The contract version this distribution was built against (ADR-022).
@@ -121,11 +121,12 @@ class HindsightProvider(ProviderPort):
         # an incompatible core is refused rather than half-used.
         require_contract_compatibility(REQUIRED_CORE_CONTRACT_VERSION)
 
-        if mode:
-            settings.apply_mode(mode)
-        self.mode = settings.mode
-        self.api_url = api_url or settings.api_url
-        self.timeout = timeout or settings.timeout
+        # Keep settings isolated per adapter instance instead of mutating the
+        # module-level singleton across basic/production instances.
+        instance_settings = ProviderSettings().apply_mode(mode) if mode else settings
+        self.mode = instance_settings.mode
+        self.api_url = api_url or instance_settings.api_url
+        self.timeout = timeout or instance_settings.timeout
         self._client = HindsightClient(base_url=self.api_url, timeout=self.timeout)
 
     # ── identity ────────────────────────────────────────────────────────
@@ -510,7 +511,10 @@ class HindsightProvider(ProviderPort):
 
         from .settings import llm_settings
 
-        raw = llm_settings()
+        try:
+            raw = llm_settings(mode=self.mode)
+        except FileNotFoundError:
+            raw = {}
         config = {
             "mode": self.mode,
             "api_url": self.api_url,

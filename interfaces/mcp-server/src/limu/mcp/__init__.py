@@ -370,11 +370,13 @@ class LIMUMCPServer:
                 "whose plan digest matches the plan.",
                 {
                     "type": "object",
-                    "properties": {"grant_id": string},
+                    "properties": {"grant_id": string, "operation_id": string},
                     "required": ["grant_id"],
                 },
                 lambda args: self.client.plan_deployment(
-                    plan_only=False, grant_id=args["grant_id"]
+                    plan_only=False,
+                    grant_id=args["grant_id"],
+                    operation_id=args.get("operation_id"),
                 ),
                 side_effecting=True,
                 requires_grant=True,

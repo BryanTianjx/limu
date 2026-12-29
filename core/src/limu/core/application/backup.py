@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from limu.core.application import UseCaseContext, UseCaseResult, check
+from limu.core.application import UseCaseContext, UseCaseResult, check, grant_operation_id
 from limu.core.contracts.isolation import ISOLATION_PROOF_KEY, ISOLATION_RESOURCE_KEY
 from limu.core.contracts.operation_types import (
     BACKUP_CREATE,
@@ -22,27 +22,8 @@ from limu.core.domain.operation import ExecutionMode
 BACKUP_SCOPE = ("backup.read", "backup.write")
 RESTORE_SCOPE = ("backup.read", "restore.write")
 
-
-def _grant_operation_id(
-    context: UseCaseContext, grant_id: Optional[str]
-) -> Optional[str]:
-    """Return the operation id a grant is bound to, if it can be resolved.
-
-    A grant may be bound to the operation id of the authorization
-    request it approved (ADR-025). The executor generates a new id when
-    none is passed, which would fail the grant binding. Resolve the
-    grant's bound id here so the side effect runs under the same
-    operation the grant was issued for; when the grant or its binding
-    cannot be resolved, return None and let the grant guard refuse.
-    """
-    if not grant_id:
-        return None
-    authorization = getattr(context.executor, "authorization", None)
-    get_grant = getattr(authorization, "get_grant", None)
-    if get_grant is None:
-        return None
-    grant = get_grant(grant_id)
-    return getattr(grant, "operation_id", None) if grant is not None else None
+# Keep alias for backwards compatibility with callers/tests importing it here.
+_grant_operation_id = grant_operation_id
 
 
 def _handle_verify_backup(

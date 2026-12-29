@@ -126,10 +126,12 @@ def reliability_workflow(
     mode: str = "basic",
     restore_target: Optional[str] = None,
 ) -> UseCaseResult:
-    """The reliability workflow: backup integrity, and restore when asked.
+    """The reliability workflow: read-only backup inventory and integrity check.
 
-    The two are reported separately, because a checksum proves integrity
-    and only a drill proves restorability (PRD-001 §E).
+    When *restore_target* is given, that target's checksum and manifest
+    are verified too. Actual restore drills are side-effecting and must
+    be invoked explicitly via ``test_restore`` with an authorization grant
+    (PRD-001 §E).
     """
     from limu.core.application.backup import verify_backup
 

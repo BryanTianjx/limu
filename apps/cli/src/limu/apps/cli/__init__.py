@@ -260,6 +260,11 @@ def provider_deploy(
     grant_id: Optional[str] = typer.Option(
         None, "--grant", help="Authorization grant id."
     ),
+    operation_id: Optional[str] = typer.Option(
+        None,
+        "--operation-id",
+        help="Optional operation id the grant is bound to.",
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
@@ -285,7 +290,11 @@ def provider_deploy(
     from limu.core.application.deployment import plan_deployment
 
     result = plan_deployment(
-        context, mode=mode, plan_only=plan, grant_id=grant_id if apply else None
+        context,
+        mode=mode,
+        plan_only=plan,
+        grant_id=grant_id if apply else None,
+        operation_id=operation_id if apply else None,
     )
     _run(result, output, redaction)
 
@@ -451,7 +460,9 @@ def workflow_launch(
 def workflow_reliability(
     mode: str = typer.Option("basic", "--mode"),
     restore_target: Optional[str] = typer.Option(
-        None, "--restore-target", help="Also drill this backup."
+        None,
+        "--restore-target",
+        help="Verify checksum and manifest of this backup target (read-only; use 'limu restore test' for a drill).",
     ),
     output: str = _output_option,
     redaction: str = _redaction_option,

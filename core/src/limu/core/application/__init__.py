@@ -29,6 +29,8 @@ from limu.core.domain.check import CheckResult
 from limu.core.domain.exit_code import ExitCode, exit_code_from_operation
 from limu.core.domain.operation import ExecutionMode
 
+from .contract import REQUIRED_KEYS, assert_same_contract, contract_keys
+
 
 @dataclass
 class UseCaseResult:
@@ -231,4 +233,32 @@ class UseCaseContext:
         return ExecutionMode.READ_ONLY
 
 
-__all__ = ["UseCaseResult", "UseCaseContext", "check"]
+def grant_operation_id(
+    context: UseCaseContext, grant_id: Optional[str]
+) -> Optional[str]:
+    """Return the operation id a grant is bound to, if it can be resolved.
+
+    A grant is bound to the operation id of the authorization request it
+    approved (ADR-025). Resolving that id lets a caller that only holds
+    the grant id run under the bound operation id; when the grant or its
+    binding cannot be resolved, return None so the grant guard refuses.
+    """
+    if not grant_id:
+        return None
+    authorization = getattr(context.executor, "authorization", None)
+    get_grant = getattr(authorization, "get_grant", None)
+    if get_grant is None:
+        return None
+    grant = get_grant(grant_id)
+    return getattr(grant, "operation_id", None) if grant is not None else None
+
+
+__all__ = [
+    "REQUIRED_KEYS",
+    "UseCaseResult",
+    "UseCaseContext",
+    "assert_same_contract",
+    "check",
+    "contract_keys",
+    "grant_operation_id",
+]

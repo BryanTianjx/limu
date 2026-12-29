@@ -18,13 +18,13 @@
 
 ## 2. 验收结果汇总
 
-|| 验收项 | 结果 | 依据 |
+| 验收项 | 结果 | 依据 |
 | --- | --- | --- |
-|| 授权边界成立 | 通过 | 24 个 Phase 1 负向测试全部通过 |
-|| 数据可靠性 | 通过 | 14 个 Phase 2 负向测试全部通过；P2-07 Docker drill `restore_verified: True` |
-|| 架构接口 | 通过 | 5 个 Phase 3 负向测试全部通过；P3-04~P3-09 全部验证完成 |
-|| 产品治理 | 部分一致 | F03（用户决定保留隐藏 Ref，不构成 G6 重大不一致）；F04（品牌命名收敛，代码层完成，测试 710/2 无回归）；F05（CI 治理统一，代码层完成，GitHub Actions 不再在 main 触发） |
-|| 发布判定 | 不满足 | G0-G6 全部 PASS，G7 受环境限制未通过 |
+| 授权边界成立 | 通过 | 24 个 Phase 1 负向测试全部通过 |
+| 数据可靠性 | 通过 | 14 个 Phase 2 负向测试全部通过；P2-07 Docker drill `restore_verified: True` |
+| 架构接口 | 通过 | 5 个 Phase 3 负向测试全部通过；P3-04~P3-09 全部验证完成 |
+| 产品治理 | 部分一致 | F03（用户决定保留隐藏 Ref，不构成 G6 重大不一致）；F04（品牌命名收敛，代码层完成，测试 710/2 无回归）；F05（CI 治理统一，代码层完成，GitHub Actions 不再在 main 触发） |
+| 发布判定 | 不满足 | G0-G6 全部 PASS，G7 受环境限制未通过 |
 
 ## 3. 生产写入验收
 
@@ -46,13 +46,13 @@
 
 ## 5. 灾难恢复验收
 
-|| 检查点 | 结果 | 说明 |
-| --- | --- | --- | --- |
-|| Backup 原子性 | 通过 | 中断不生成虚假有效备份 |
-|| Restore 失败回滚 | 通过 | require_valid_backup 拒绝无效备份 |
-|| Manifest 防篡改 | 通过 | 篡改被拒绝 |
-|| Checksum 验证 | 通过 | 不匹配被拒绝 |
-|| 真实故障恢复演练 | 通过 | Docker drill 容器 `hindsight-restore-drill-test`，`restore_verified: True` |
+| 检查点 | 结果 | 说明 |
+| --- | --- | --- |
+| Backup 原子性 | 通过 | 中断不生成虚假有效备份 |
+| Restore 失败回滚 | 通过 | require_valid_backup 拒绝无效备份 |
+| Manifest 防篡改 | 通过 | 篡改被拒绝 |
+| Checksum 验证 | 通过 | 不匹配被拒绝 |
+| 真实故障恢复演练 | 通过 | Docker drill 容器 `hindsight-restore-drill-test`，`restore_verified: True` |
 
 ## 6. 产品声明边界
 
@@ -68,7 +68,7 @@
 | Evidence Store | 已实现 | 可宣称，但 SHA-256 不等于不可篡改审计 |
 | Host Native Plugin | 尚未交付 | **不可宣称** (Planned) |
 | 多 Provider 支持 | 尚未形成完整交付 | **不可宣称** (Planned) |
-| 多租户隔离 | 尚未证明 | **不可宣称** |
+| 多租户隔离 | 尚未形成完整交付 | **不可宣称** |
 | 企业级远程审计 | 尚未形成完整交付 | **不可宣称** |
 
 ## 7. 判定结论
@@ -88,10 +88,10 @@ G0-G6 全部 PASS，唯一未通过的是 G7 Production Acceptance（需真实�
 
 ## 8. 后续行动
 
-|| 优先级 | 行动 | 说明 |
-| --- | --- | --- | --- |
-|| P1 | Forgejo CI 证据不可达 | 在有内网权限的环境补取 Forgejo CI 运行记录 |
-|| G6 | Git 隐藏 Ref 保留（用户决策） | Issue #25 隐藏 Ref `refs/pull/21/head` 保留，不构成 G6 重大不一致 |
-|| G7 | 生产环境验收未完成 | 需在真实生产环境进行独立验收，用户授权后执行 |
+| 优先级 | 行动 | 说明 |
+| --- | --- | --- |
+| P1 | Forgejo CI 证据不可达 | 在有内网权限的环境补取 Forgejo CI 运行记录 |
+| G6 | Git 隐藏 Ref 保留（用户决策） | Issue #25 隐藏 Ref `refs/pull/21/head` 保留，不构成 G6 重大不一致 |
+| G7 | 生产环境验收未完成 | 需在真实生产环境进行独立验收，用户授权后执行 |
 
 G7 可通过后，重新执行 Phase 5 最终验收。只有当 G0-G7 全部 PASS 且无 P0 FAIL/NOT_CHECKED 时，才可考虑进入正式 Release 阶段。

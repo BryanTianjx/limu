@@ -22,27 +22,12 @@ from pathlib import Path
 
 import pytest
 
-from limu.core.application import UseCaseResult
+from limu.core.application import REQUIRED_KEYS, UseCaseResult, assert_same_contract
 from limu.core.contracts.isolation import IsolationProof
 from limu.core.contracts.provider import ProviderCapabilities, ProviderHealth
 from limu.core.domain.check import CheckResult
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-#: The keys every entry point must produce.
-REQUIRED_KEYS = {
-    "schema_version",
-    "operation_id",
-    "operation_type",
-    "mode",
-    "status",
-    "checks",
-    "summary",
-    "evidence_ids",
-    "refused",
-    "error",
-    "exit_code",
-}
 
 
 def test_the_sdk_and_the_mcp_server_share_one_result_shape() -> None:
@@ -258,11 +243,10 @@ def test_the_same_use_case_returns_the_same_result_through_the_sdk_and_the_mcp()
 
 
 def test_the_sdk_and_the_cli_agree_on_the_doctor_checks() -> None:
-    """The same use case, two entry points, the same check names."""
+    """The same use case, two entry points, the same contract."""
     from limu.sdk import LIMU
 
-    sdk_result = LIMU().doctor()
-    sdk_names = [c["name"] for c in sdk_result.checks]
+    sdk_payload = LIMU().doctor().to_dict()
 
     result = subprocess.run(
         [sys.executable, "-m", "limu.apps.cli", "doctor", "--output", "json"],
@@ -271,6 +255,65 @@ def test_the_sdk_and_the_cli_agree_on_the_doctor_checks() -> None:
         cwd=REPO_ROOT,
     )
     cli_payload = json.loads(result.stdout)
-    cli_names = [c["name"] for c in cli_payload["checks"]]
 
-    assert sdk_names == cli_names
+    assert_same_contract(sdk_payload, cli_payload)
+    assert [(c["name"], c["result"]) for c in sdk_payload["checks"]] == [
+        (c["name"], c["result"]) for c in cli_payload["checks"]
+    ]
+    assert sdk_payload["exit_code"] == cli_payload["exit_code"]
+    assert sdk_payload["refused"] == cli_payload["refused"]
+
+
+def test_all_entry_points_refuse_the_same_unauthorized_operation() -> None:
+    """The negative half: an unauthorized side-effecting use case.
+
+    The same operation (``memory.e2e``) is refused by the CLI
+    (``agent validate``), the SDK and the MCP server. All three must
+    refuse it, derive the same exit code and carry the same checks: a
+    refusal that differs between entry points would let a caller see a
+    different decision depending on how it asked.
+    """
+    from limu.mcp import LIMUMCPServer
+    from limu.sdk import LIMU
+
+    # One client serves the SDK and the MCP server, so the comparison
+    # cannot be affected by a deployment that changes between the two
+    # in-process calls.
+    client = LIMU()
+    sdk_payload = client.run_memory_e2e_test(bank_id="limu-e2e-test").to_dict()
+    mcp_payload = LIMUMCPServer(client=client).call_tool(
+        "run_memory_e2e_test", {"bank_id": "limu-e2e-test"}
+    )
+
+    # The CLI is a separate process; its JSON rendering is parsed here.
+    cli_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "limu.apps.cli",
+            "agent",
+            "validate",
+            "--bank",
+            "limu-e2e-test",
+            "--output",
+            "json",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+    )
+    assert cli_result.returncode == 3, cli_result.stderr[-2000:]
+    cli_payload = json.loads(cli_result.stdout)
+
+    for name, payload in (
+        ("SDK", sdk_payload),
+        ("MCP", mcp_payload),
+        ("CLI", cli_payload),
+    ):
+        assert payload["refused"] is True, name
+        assert payload["exit_code"] == 3, name
+        assert payload["operation_type"] == "memory.e2e", name
+        assert_same_contract(payload, sdk_payload, ignore=("text",)), name
+        assert {c["name"]: c["result"] for c in payload["checks"]} == {
+            c["name"]: c["result"] for c in sdk_payload["checks"]
+        }, name
