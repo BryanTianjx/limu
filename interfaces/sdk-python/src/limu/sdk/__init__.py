@@ -316,6 +316,7 @@ class LIMU:
         content: str,
         context: str = "general",
         tags: Optional[List[str]] = None,
+        async_write: bool = False,
         grant_id: Optional[str] = None,
         operation_id: Optional[str] = None,
     ) -> UseCaseResult:
@@ -326,6 +327,7 @@ class LIMU:
             content=content,
             memory_context=context,
             tags=tags,
+            async_write=async_write,
             grant_id=grant_id,
             operation_id=operation_id,
         )

@@ -124,13 +124,17 @@ def _handle_memory_retain(
     content = str(args["content"])
     memory_context = str(args.get("context") or "general")
     tags = list(args.get("tags") or []) or None
+    async_write = bool(args.get("async", False))
 
-    response = runtime.operations.retain_memory(
-        bank_id=bank_id,
-        content=content,
-        context=memory_context,
-        tags=tags,
-    )
+    retain_kwargs: Dict[str, Any] = {
+        "bank_id": bank_id,
+        "content": content,
+        "context": memory_context,
+        "tags": tags,
+    }
+    if async_write:
+        retain_kwargs["async_write"] = True
+    response = runtime.operations.retain_memory(**retain_kwargs)
     return {
         "checks": [
             _namespace_check(operation, namespace, bank_id),
@@ -215,6 +219,7 @@ def retain_memory(
     content: str,
     memory_context: str = "general",
     tags: Optional[List[str]] = None,
+    async_write: bool = False,
     grant_id: Optional[str] = None,
     operation_id: Optional[str] = None,
 ) -> UseCaseResult:
@@ -234,6 +239,7 @@ def retain_memory(
             "content": content,
             "context": memory_context,
             "tags": list(tags or []),
+            "async": bool(async_write),
         },
         requested_by=context.requested_by,
         principal=context.trusted_principal(),

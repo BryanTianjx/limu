@@ -143,11 +143,21 @@ class StdioServer:
                     "invalid params: tools/call arguments must be an object",
                 )
             try:
-                result = self.server.call_tool(name, arguments)
+                raw_result = self.server.call_tool(name, arguments)
             except ToolError as exc:
                 # A tool error is a usage error: it is reported as such,
                 # not as a failed operation.
                 return _error(request_id, -32602, str(exc))
+            structured = dict(raw_result)
+            text_body = str(structured.get("text") or json.dumps(structured, default=str))
+            result = {
+                **structured,
+                "content": [{"type": "text", "text": text_body}],
+                "structuredContent": structured,
+                "isError": bool(
+                    structured.get("refused") or structured.get("status") == "FAILED"
+                ),
+            }
         elif method in {"notifications/initialized", "initialized"}:
             return None
         elif method == "ping":

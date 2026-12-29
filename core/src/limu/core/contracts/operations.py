@@ -168,6 +168,7 @@ class ProviderOperationsPort(Protocol):
         content: str,
         context: str = "general",
         tags: Optional[List[str]] = None,
+        async_write: bool = False,
     ) -> Dict[str, Any]:
         """Store one memory item into *bank_id*."""
         ...

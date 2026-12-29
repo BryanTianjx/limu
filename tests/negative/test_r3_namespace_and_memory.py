@@ -178,6 +178,7 @@ class _FakeMemoryOperations:
         content: str,
         context: str = "general",
         tags: List[str] | None = None,
+        async_write: bool = False,
     ) -> Dict[str, Any]:
         self._counter += 1
         memory_id = f"mem-{self._counter}"
@@ -187,12 +188,19 @@ class _FakeMemoryOperations:
             "context": context,
             "tags": list(tags or []),
             "state": "active",
+            "async": async_write,
         }
         self.banks.setdefault(bank_id, []).append(entry)
         self.calls.append(
-            {"op": "retain", "bank_id": bank_id, "memory_id": memory_id, "content": content}
+            {
+                "op": "retain",
+                "bank_id": bank_id,
+                "memory_id": memory_id,
+                "content": content,
+                "async": async_write,
+            }
         )
-        return {"id": memory_id, "bank_id": bank_id, "stored": True}
+        return {"id": memory_id, "bank_id": bank_id, "stored": True, "async": async_write}
 
     def update_memory(
         self, *, bank_id: str, memory_id: str, payload: Dict[str, Any]
@@ -317,6 +325,7 @@ def test_namespace_parsing_and_canonical_banks() -> None:
 def test_server_side_agent_principal_and_mcp_startup_binding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("LIMU_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("LIMU_USER_STATE_DIR", str(tmp_path / "user"))
 
@@ -627,7 +636,7 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     cursor_verify = cursor.verify()
     assert cursor_verify["ok"] is True
     assert "hindsight" not in cursor_verify["servers"]
-    assert cursor_verify["limu_servers"]["limu"]["command"] == "limu-mcp"
+    assert Path(cursor_verify["limu_servers"]["limu"]["command"]).name == "limu-mcp"
     assert cursor_verify["limu_servers"]["limu"]["args"] == [
         "--host",
         "cursor",
@@ -655,11 +664,11 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     codex.configure("http://127.0.0.1:8888", profile="dev")
     codex_verify = codex.verify()
     assert codex_verify["ok"] is True
-    assert codex_verify["limu_servers"]["limu"]["command"] == "limu-mcp"
+    assert Path(codex_verify["limu_servers"]["limu"]["command"]).name == "limu-mcp"
     assert "[features]" in codex_path.read_text(encoding="utf-8")
     assert "server-everything" not in codex_path.read_text(encoding="utf-8")
 
-    # Hermes: updates existing hindsight/config.json AND configures mcp.json with limu-mcp.
+    # Hermes: updates existing hindsight/config.json AND configures config.yaml with limu-mcp.
     hermes_hindsight = tmp_path / ".hermes" / "profiles" / "alpha" / "hindsight" / "config.json"
     hermes_hindsight.parent.mkdir(parents=True, exist_ok=True)
     hermes_hindsight.write_text(json.dumps({"mode": "embedded"}), encoding="utf-8")
@@ -668,6 +677,7 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     hermes_verify = hermes.verify()
     assert hermes_verify["ok"] is True
     assert len(hermes_verify["mcp_configs"]) == 2
+    assert any(c["path"].endswith("config.yaml") for c in hermes_verify["mcp_configs"])
     assert json.loads(hermes_hindsight.read_text(encoding="utf-8"))["api_url"] == "http://127.0.0.1:8888"
 
 
@@ -677,6 +687,7 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
 def test_cli_namespace_commands_and_fail_closed_memory_recall(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("LIMU_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("LIMU_USER_STATE_DIR", str(tmp_path / "user"))
 
@@ -720,3 +731,64 @@ def test_cli_namespace_commands_and_fail_closed_memory_recall(
     recall_payload = json.loads(capsys.readouterr().out)
     assert recall_payload["refused"] is True
     assert recall_payload["checks"][0]["name"] == "guard.namespace"
+
+
+def test_stdio_server_emits_mcp_call_tool_result_envelope(tmp_path: Path) -> None:
+    from limu.mcp.server import StdioServer
+
+    ops = _FakeMemoryOperations()
+    policy = NamespacePolicyStore(tmp_path / "namespaces.json")
+    ns = "project:wire_check"
+    policy.grant_access(ns, principal_id="agent:hermes:dev", access=("read", "write"))
+    _, mcp, auth = _build_agent_mcp(
+        tmp_path, host="hermes", profile="dev", ops=ops, policy_store=policy
+    )
+    stdio = StdioServer(mcp)
+
+    # Denied call sets content, structuredContent, and isError=True.
+    denied = stdio.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "memory_recall", "arguments": {"namespace": "PMem", "query": "x"}},
+        }
+    )
+    assert denied is not None
+    res_d = denied["result"]
+    assert res_d["isError"] is True
+    assert res_d["content"][0]["type"] == "text"
+    assert res_d["structuredContent"]["refused"] is True
+
+    # Authorized async retain forwards async=True and sets isError=False.
+    content = "stdio wire envelope decision"
+    op_id, grant_id = _issue_grant(
+        auth,
+        operation_type=MEMORY_RETAIN,
+        namespace=ns,
+        scope=list(MEMORY_RETAIN_SCOPE),
+        plan=build_memory_retain_plan(ns, content),
+    )
+    allowed = stdio.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_retain",
+                "arguments": {
+                    "namespace": ns,
+                    "content": content,
+                    "async": True,
+                    "grant_id": grant_id,
+                    "operation_id": op_id,
+                },
+            },
+        }
+    )
+    assert allowed is not None
+    res_a = allowed["result"]
+    assert res_a["isError"] is False
+    assert res_a["content"][0]["type"] == "text"
+    assert res_a["structuredContent"]["summary"]["response"]["async"] is True
+    assert ops.calls[-1]["async"] is True

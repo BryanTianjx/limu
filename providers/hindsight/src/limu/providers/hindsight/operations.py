@@ -296,6 +296,7 @@ class HindsightOperations:
         content: str,
         context: str = "general",
         tags: Optional[List[str]] = None,
+        async_write: bool = False,
     ) -> Dict[str, Any]:
         """Retain a memory item into *bank_id* via Hindsight REST."""
         return self._client().retain(
@@ -303,6 +304,7 @@ class HindsightOperations:
             content=content,
             context=context,
             tags=tags,
+            async_=async_write,
         )
 
     def update_memory(
