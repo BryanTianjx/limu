@@ -60,7 +60,7 @@
 | --- | --- | --- |
 | CLI | 已交付 | 可宣称 |
 | Python SDK | 已交付 | 可宣称 |
-| MCP Server | 已交付 | 可宣称，但 Schema 契约需修复 (F02) |
+| MCP Server | 已交付 | 可宣称（R1-02 已对齐 `F02` 与 `NEG-018` 边界及 JSON-RPC 信封） |
 | Skills | 已交付 | 可宣称 |
 | Hindsight Provider | 已交付 | 可宣称，仅 Hindsight |
 | Backup / Restore | 已实现 | 可宣称，但需 P2-07 真实演练 |
@@ -95,3 +95,7 @@ G0-G6 全部 PASS，唯一未通过的是 G7 Production Acceptance（需真实�
 | G7 | 生产环境验收未完成 | 需在真实生产环境进行独立验收，用户授权后执行 |
 
 G7 可通过后，重新执行 Phase 5 最终验收。只有当 G0-G7 全部 PASS 且无 P0 FAIL/NOT_CHECKED 时，才可考虑进入正式 Release 阶段。
+
+## 9. R1-06 基线同步说明（2026-12-29）
+
+本报告主文冻结 `2026-12-26` 对 `de692e6` 的历史验收记录。后续 `main` 已完成多轮工程加固与 R1-02/R1-03 闭环（含 `54103bf`、`dd6a8a8` 与 MCP 负向测试补齐）；进入正式 Release 前仍需在完整环境补齐 `mypy`/`bandit`、`ci/release_gate.sh` 全量门禁产物、Forgejo CI 取证及 G7 真实生产环境验收。

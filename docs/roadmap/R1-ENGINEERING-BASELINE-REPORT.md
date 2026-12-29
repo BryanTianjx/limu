@@ -47,7 +47,10 @@
 | `create_backup` | `True` / `True` | `label`, `grant_id` | `["grant_id"]` | Schema 未声明 `operation_id` 字段（当前完全依赖服务端反查绑定）。 |
 | `verify_restore` | `True` / `True` | `target`, `grant_id` | `["target", "grant_id"]` | Schema 未声明 `operation_id` 字段（当前完全依赖服务端反查绑定）。 |
 
-**结论（R1-02 待裁决）**：必须明确选定并统一契约方向——（A）保持 `grant_id` 在执行层拒绝（满足 `NEG-018` 与 CLI/SDK/MCP 一致拒绝契约），并正式关闭/修订 `F02` 验收口径；或（B）将副作用工具的 `grant_id` 在 MCP Schema 层设为必填，并同步调整 `NEG-018` 为验证 JSON-RPC usage error / 单独测无有效 grant 的拒绝路径。
+**结论（R1-02 已裁决并闭环，2026-12-29）**：
+- 裁决保持 `run_memory_e2e_test` 的 `required: ["bank_id"]` 边界，以保证 `NEG-018` / `NEG-021` 跨入口一致在执行门禁返回 `refused=True, exit_code=3`（且从不触达 Provider）；
+- 为 `create_backup`、`verify_restore` 补齐 `operation_id` 参数与 MCP Schema，并修复 `grant_guard` 传入 `principal_id` 及 `StdioServer.handle()` JSON-RPC 信封包装；
+- 已由 `tests/negative/test_r1_mcp_authorization.py` 完成全工具注解与契约核验。
 
 ---
 
@@ -115,10 +118,10 @@
 
 | 编号 | 级别 | 风险描述 | 关联项 | 建议处置（进入 R2/R3 前） |
 |---|---|---|---|---|
-| **RISK-R1-01** | **P0** | MCP `run_memory_e2e_test` 的 `F02`（Schema 必填）与 `NEG-018`（执行层拒绝无 grant 调用）存在契约冲突，`create_backup`/`verify_restore` 缺 `operation_id` Schema 字段 | R1-02 | 明确“Schema 校验 vs 执行层拒绝”语义边界，统一 4 个副作用 MCP 工具字段并补充对应负向测试 |
+| **RISK-R1-01** | **P0** | MCP `run_memory_e2e_test` 的 `F02` vs `NEG-018` 边界及 `create_backup`/`verify_restore` `operation_id` 字段 | R1-02 / R1-03 | **已关闭（2026-12-29）**：已明确裁决边界、补齐 Schema/透传、修复 `StdioServer` 信封与 `grant_guard` `claimed_by`，并补充 `test_r1_mcp_authorization.py` |
 | **RISK-R1-02** | **P0** | `mypy` 与 `bandit` 在本机未运行（2 skipped），`test_package_matrix.py` 在离线环境失败 4 项 | R1-04 / R1-05 | 在完整环境补跑 `mypy`、`bandit` 及完整 `ci/release_gate.sh`，并将 `gate-manifest.json` 绑定 `HEAD` |
 | **RISK-R1-03** | **P1** | `limu-provider-hindsight` wheel 未包含 `deploy/` 与 `memory-bank/` 资产，脱离源码仓库安装需显式设置 `LIMU_DEPLOY_DIR`（而 `banks.py` 仍依赖 `parents[6]` 查找 `memory-bank/`） | R1-04 / R2 | 在 R2 盘点中一并解决 `banks.py` 与 `settings.py` 的独立安装路径问题 |
-| **RISK-R1-04** | **P1** | `REV-013` 结论与当前真实代码/证据状态存在漂移（`F02` 状态、`ci-evidence` 覆盖度、`54103bf` 新改动） | R1-06 | 在 R1 收敛阶段同步审计台账，避免继续把旧报告当作当前基线结论 |
+| **RISK-R1-04** | **P1** | `REV-013` 结论与当前真实代码/证据状态存在漂移（`F02` 状态、`ci-evidence` 覆盖度、`54103bf` 新改动） | R1-06 | **已关闭（2026-12-29）**：已同步 `REV-013/03`、`05`、`08` 与路线图基线说明 |
 | **RISK-R1-05** | **P1** | `forgejo.lan`、Docker daemon、Hindsight 服务及三工具本机配置均不可达 | R1-07 / R2 / R4 | 需在接入内网 Forgejo 与部署好 Docker/Hindsight 的宿主机上完成 CI 取证与 live 验收 |
 | **RISK-R1-06** | **P2** | `LIMU-M1` 中 `M1-02`（16 Use Case 运行时矩阵）、`M1-03`（核心组合根工厂）、`M1-05`（`operations.py` 死代码清理）仍未落地 | R1-05 / R2 | 按优先级纳入 R1 收尾或 R2 前置重构，防止接口继续漂移 |
 

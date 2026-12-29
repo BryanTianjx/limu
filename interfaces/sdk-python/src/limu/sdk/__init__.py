@@ -306,19 +306,35 @@ class LIMU:
         )
 
     def create_backup(
-        self, *, label: Optional[str] = None, grant_id: Optional[str] = None
+        self,
+        *,
+        label: Optional[str] = None,
+        grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> UseCaseResult:
         """Create a backup. Requires an authorization grant."""
         return create_backup(
-            self._context, label=label, mode=self.mode, grant_id=grant_id
+            self._context,
+            label=label,
+            mode=self.mode,
+            grant_id=grant_id,
+            operation_id=operation_id,
         )
 
     def test_restore(
-        self, *, target: str, grant_id: Optional[str] = None
+        self,
+        *,
+        target: str,
+        grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> UseCaseResult:
         """Prove a backup can be restored, in an isolated target."""
         return test_restore(
-            self._context, target=target, mode=self.mode, grant_id=grant_id
+            self._context,
+            target=target,
+            mode=self.mode,
+            grant_id=grant_id,
+            operation_id=operation_id,
         )
 
     def plan_deployment(

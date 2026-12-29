@@ -337,6 +337,13 @@ class LIMUMCPServer:
                         # never be claimed.
                         "operation_id": string,
                     },
+                    # R1-02 / F02 vs NEG-018 adjudication: ``grant_id`` and
+                    # ``operation_id`` stay optional in the JSON Schema here
+                    # so an unauthorized MCP call without a grant reaches
+                    # the shared Executor authorization gate (never the
+                    # provider) and returns the same refusal contract
+                    # (refused=True, exit_code=3) as CLI and SDK (NEG-018,
+                    # NEG-021).
                     "required": ["bank_id"],
                 },
                 lambda args: self.client.run_memory_e2e_test(
@@ -389,11 +396,17 @@ class LIMUMCPServer:
                 "writes a backup artifact. Requires an authorization grant.",
                 {
                     "type": "object",
-                    "properties": {"label": string, "grant_id": string},
+                    "properties": {
+                        "label": string,
+                        "grant_id": string,
+                        "operation_id": string,
+                    },
                     "required": ["grant_id"],
                 },
                 lambda args: self.client.create_backup(
-                    label=args.get("label"), grant_id=args["grant_id"]
+                    label=args.get("label"),
+                    grant_id=args["grant_id"],
+                    operation_id=args.get("operation_id"),
                 ),
                 side_effecting=True,
                 requires_grant=True,
@@ -407,11 +420,17 @@ class LIMUMCPServer:
                 "Requires an authorization grant.",
                 {
                     "type": "object",
-                    "properties": {"target": string, "grant_id": string},
+                    "properties": {
+                        "target": string,
+                        "grant_id": string,
+                        "operation_id": string,
+                    },
                     "required": ["target", "grant_id"],
                 },
                 lambda args: self.client.test_restore(
-                    target=args["target"], grant_id=args["grant_id"]
+                    target=args["target"],
+                    grant_id=args["grant_id"],
+                    operation_id=args.get("operation_id"),
                 ),
                 side_effecting=True,
                 requires_grant=True,

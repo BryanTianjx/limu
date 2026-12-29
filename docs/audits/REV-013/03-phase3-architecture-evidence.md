@@ -50,3 +50,11 @@
 注意：P3-07/P3-08 需要构建和安装包，P3-09 需要验证兼容矩阵与实际测试一致。这些可能需要更多环境准备。
 
 下一步：可继续 Phase 3 剩余子任务，或进入 Phase 4（产品与交付治理）。
+
+## R1-02 / R1-06 基线同步说明（2026-12-29 增量对齐）
+
+针对原 `de692e6` 冻结基线下的 `F02`（MCP Schema 完整性）遗留冲突，后续整改已给出明确裁决与代码闭环：
+
+1. **F02 vs NEG-018 契约边界**：`apply_deployment`、`create_backup`、`verify_restore` 在 MCP Schema 层将 `grant_id` 设为必填并暴露 `operation_id`；`run_memory_e2e_test` 暴露 `grant_id` 与 `operation_id` 属性，同时保留 `required: ["bank_id"]`，确保无 `grant_id` 调用能够到达共享 `Executor` 授权门禁（不触达 Provider），与 CLI/SDK 一致返回 `refused=True`、`exit_code=3`（满足 `NEG-018` / `NEG-021`）。
+2. **Stdio JSON-RPC 信封与执行主体绑定**：修复 `StdioServer.handle()` 将含字符串 `"error"` 的 `UseCaseResult` 误判为 JSON-RPC 错误信封的问题，并修复 `grant_guard` 使用已验证 `principal_id` 作为 `claimed_by`。
+3. **新增验证证据**：`tests/negative/test_r1_mcp_authorization.py`（通过 `LIMUMCPServer.call_tool` 与 `StdioServer.handle` 覆盖注解一致性、过期授权、单次授权重放、跨进程吊销、`approver==executor` 越权及 `operation_id`/目标不匹配）。

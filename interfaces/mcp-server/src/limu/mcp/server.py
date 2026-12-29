@@ -99,7 +99,14 @@ class StdioServer:
         outcome = self._dispatch(request)
         if is_notification:
             return None
-        if isinstance(outcome, dict) and "error" in outcome:
+        # Only JSON-RPC error envelopes built by _error() pass through
+        # unwrapped; UseCaseResult payloads carry a string "error" field and
+        # must be wrapped in the JSON-RPC "result" envelope.
+        if (
+            isinstance(outcome, dict)
+            and outcome.get("jsonrpc") == "2.0"
+            and isinstance(outcome.get("error"), dict)
+        ):
             return outcome
         return {"jsonrpc": "2.0", "id": request_id, "result": outcome}
 

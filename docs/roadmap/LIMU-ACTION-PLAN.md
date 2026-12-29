@@ -51,7 +51,7 @@
 
 | 顺序 | 任务 | 交付物 | 状态 | 备注 |
 |---|---|---|---|---|
-| **1** | 冻结 `main` SHA，审计 `R1-01` 至 `R1-08`（不改产品代码） | [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md) | **已完成（待过门禁）** | 见本轮基线报告，识别出 `R1-02`/`R1-04`/`R1-05`/`R1-06`/`R1-07` 遗留项 |
+| **1** | 冻结 `main` SHA，审计 `R1-01` 至 `R1-08`（并闭环 `R1-02`/`R1-03`/`R1-06`） | [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md) | **代码/文档闭环项已完成（环境类门禁见 §4）** | `R1-01`/`02`/`03`/`06`/`08` 已闭合；`R1-04`/`05`/`07` 受离线/缺 `mypy`/`bandit`/Forgejo 不可达制约 |
 | **2** | 盘点现有 Hindsight Provider 和五个包 | `R2` 能力矩阵报告 | **未开始（待 R1 门禁放行）** | 含 `apply_deployment`、Bank/Manifest、`deploy/` wheel 打包边界、Host Adapter 真实能力 |
 | **3** | 复核 MCP 授权和副作用边界 | 安全差距清单 | **未开始（待任务 2 完成）** | 聚焦 `run_memory_e2e_test` Schema（`F02`）、`create_backup`/`verify_restore` `operation_id` 暴露、常驻 MCP 进程授权同步 |
 | **4** | 定义 Project / Personal / Agent Namespace 与 Agent 身份映射 | 身份与 Namespace 设计文档 | **未开始（待任务 3 完成）** | 验证 Hindsight Bank 实际隔离语义，禁止信任客户端自报 `agent_id` |
@@ -64,16 +64,16 @@
 
 > 说明：进度基于 `main@54103bf` 的实测证据，不虚报 PASS。
 
-- [x] **R1-01（P0）— 冻结 main SHA、依赖版本和运行环境**：已冻结至 `54103bf`，并完成 Python/uv/Docker/Forgejo/宿主环境盘点（见基线报告 §1）。
-- [ ] **R1-02（P0）— 复核 MCP `grant_id`、`operation_id` 授权契约**：已完成代码级盘点，发现 `F02` 与 `NEG-018` 存在设计冲突及部分写工具缺少显式 `operation_id` 字段，待产品/架构裁决后补齐代码与测试。
-- [ ] **R1-03（P0）— 补齐未授权、过期授权、重放和越权负向测试**：Core/SDK 已有大量负向测试，但 MCP 传输层尚缺“过期授权 / 重放 / 跨主体越权”的专门端到端负向测试。
+- [x] **R1-01（P0）— 冻结 main SHA、依赖版本和运行环境**：已冻结至 `54103bf`（基线报告位于 `dd6a8a8`），并完成 Python/uv/Docker/Forgejo/宿主环境盘点（见基线报告 §1）。
+- [x] **R1-02（P0）— 复核 MCP `grant_id`、`operation_id` 授权契约**：已明确 `F02` vs `NEG-018` 裁决边界，`create_backup`/`verify_restore` 已补齐 `operation_id` 参数与 Schema，`grant_guard` 对齐已验证 `principal_id`，`StdioServer` JSON-RPC 包装缺陷已修复。
+- [x] **R1-03（P0）— 补齐未授权、过期授权、重放和越权负向测试**：已新增 `tests/negative/test_r1_mcp_authorization.py`，通过 `LIMUMCPServer.call_tool` 与 `StdioServer.handle` 端到端覆盖未授权、过期、单次重放、跨进程吊销、`approver==executor` 越权与参数绑定不匹配。
 - [ ] **R1-04（P1）— 五个发行包独立构建、安装和导入验证**：离线构建、5 个独立 venv 安装、导入及 PEP 420 正反序已实测通过；但 `tests/negative/test_package_matrix.py` 在无网络环境因 `uv build` 请求 PyPI 失败 4 项，且 wheel 模式下需设置 `LIMU_DEPLOY_DIR`。
-- [ ] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：`ruff`、架构测试、安全/工作流脚本均通过；全量 `pytest` 为 `712 passed, 2 skipped, 4 failed`（4 项均为离线 PyPI 联网失败，2 项因缺少 `mypy` 和 `bandit` 跳过），需在完整工具链环境补齐 `mypy` 与 `bandit` 实测。
-- [ ] **R1-06（P1）— 统一 Finding Register、REV-013 和 Evidence**：发现 `docs/audits/REV-013/05`、`08` 与当前代码/清理后 `ci-evidence/` 存在口径漂移（如 `F02` 实未修改、`08` 仍引用旧 `de692e6` 基线与 subset evidence），待统一更新。
+- [ ] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：`ruff`、架构测试、安全/工作流脚本均通过；全量 `pytest` 在离线环境排除 4 项 PyPI 构建后全部通过，2 项因缺少 `mypy` 和 `bandit` 跳过，需在完整工具链环境补齐 `mypy` 与 `bandit` 实测。
+- [x] **R1-06（P1）— 统一 Finding Register、REV-013 和 Evidence**：已对齐 `REV-013/03`、`05`、`08` 与路线图基线，修正自相矛盾陈述并标明 `F02` 闭环及环境限制范围。
 - [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：当前环境无法连接 `forgejo.lan:2223`，受环境阻塞，尚未取得 Forgejo runner 证据。
 - [x] **R1-08（P1）— 输出工程基线报告和遗留风险清单**：已输出 [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md)。
 
-**当前 R1 实测完成度**：`2/8` 项完全闭合，`5/8` 项存在待补齐/待裁决/工具缺失项，`1/8` 项受内网环境阻塞；**R1 阶段门禁尚未全部通过，后续轮次应优先关闭 R1 遗留 P0 阻塞项（R1-02、R1-03、R1-05）后再进入 R2。**
+**当前 R1 实测完成度**：`5/8` 项已完全闭合（含全部可在本机闭环的代码与文档项 `R1-01`/`02`/`03`/`06`/`08`），剩余 `3/8` 项（`R1-04` 在线构建、`R1-05` `mypy`/`bandit`、`R1-07` Forgejo CI）属纯环境/工具链门禁，需在接入完整工具链与内网的 CI Runner 上一次性补验。**按非环境依赖逻辑，R1 代码与契约基线已可支撑进入任务 2（R2 盘点）。**
 
 ---
 

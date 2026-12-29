@@ -150,6 +150,7 @@ def create_backup(
     label: Optional[str] = None,
     mode: str = "basic",
     grant_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Create a backup under an authorization grant."""
     plan = {
@@ -168,7 +169,7 @@ def create_backup(
         plan=plan,
         scope=list(BACKUP_SCOPE),
         grant_id=grant_id,
-        operation_id=_grant_operation_id(context, grant_id),
+        operation_id=operation_id or _grant_operation_id(context, grant_id),
         evidence_type="backup_restore",
         subject="backup creation",
     )
@@ -182,6 +183,7 @@ def test_restore(
     mode: str = "basic",
     container_name: str = "hindsight-restore-drill",
     grant_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> UseCaseResult:
     """Prove a backup can be restored into a disposable target."""
     container_resource = f"container:{container_name}"
@@ -205,7 +207,7 @@ def test_restore(
         plan=plan,
         scope=list(RESTORE_SCOPE),
         grant_id=grant_id,
-        operation_id=_grant_operation_id(context, grant_id),
+        operation_id=operation_id or _grant_operation_id(context, grant_id),
         preconditions=[
             "the restore target is a disposable container",
             "the source deployment is not modified",

@@ -765,6 +765,11 @@ def grant_guard(authorization: AuthorizationPort) -> Guard:
     """
 
     def guard(context: GuardContext) -> GuardVerdict:
+        claimer_id = (
+            context.principal.principal_id
+            if context.principal is not None and context.principal.principal_id
+            else context.requested_by
+        )
         decision = authorization.claim(
             operation_id=context.operation_id,
             operation_type=context.operation_type,
@@ -772,7 +777,7 @@ def grant_guard(authorization: AuthorizationPort) -> Guard:
             plan=context.plan,
             scope=list(context.scope),
             grant_id=context.grant_id,
-            claimed_by=context.requested_by,
+            claimed_by=claimer_id,
         )
         if not decision.allowed:
             return GuardVerdict.DENY

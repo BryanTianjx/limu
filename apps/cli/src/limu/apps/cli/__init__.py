@@ -388,12 +388,21 @@ def backup_create(
     label: Optional[str] = typer.Option(None, "--label"),
     mode: str = typer.Option("basic", "--mode"),
     grant_id: Optional[str] = typer.Option(None, "--grant"),
+    operation_id: Optional[str] = typer.Option(
+        None, "--operation-id", help="Optional operation id the grant is bound to."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
     """Create a new backup. Requires an authorization grant."""
     context = _build_context(mode=mode)
-    result = create_backup(context, label=label, mode=mode, grant_id=grant_id)
+    result = create_backup(
+        context,
+        label=label,
+        mode=mode,
+        grant_id=grant_id,
+        operation_id=operation_id,
+    )
     _run(result, output, redaction)
 
 
@@ -407,13 +416,21 @@ def restore_test(
     mode: str = typer.Option("basic", "--mode"),
     container: str = typer.Option("hindsight-restore-drill", "--container"),
     grant_id: Optional[str] = typer.Option(None, "--grant"),
+    operation_id: Optional[str] = typer.Option(
+        None, "--operation-id", help="Optional operation id the grant is bound to."
+    ),
     output: str = _output_option,
     redaction: str = _redaction_option,
 ) -> None:
     """Prove a backup can be restored, in an isolated target."""
     context = _build_context(mode=mode)
     result = test_restore(
-        context, target=target, mode=mode, container_name=container, grant_id=grant_id
+        context,
+        target=target,
+        mode=mode,
+        container_name=container,
+        grant_id=grant_id,
+        operation_id=operation_id,
     )
     _run(result, output, redaction)
 

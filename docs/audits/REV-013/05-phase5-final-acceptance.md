@@ -31,7 +31,7 @@
 - P2-07：已完成（Docker drill，restore_verified: True），不再构成 G4 NOT_CHECKED
 - G2/G3/G5：已验证，全部 PASS
 
-**结论：G6 已有重大不一致，G7 未通过，Phase 5 不能全部 PASS。**
+**结论：G6 无重大不一致（F03 用户决定保留，不构成重大不一致），G7 未通过，Phase 5 不能全部 PASS。**
 
 ## 最终结论
 
@@ -58,3 +58,9 @@ G0-G6 全部 PASS，唯一未通过的是 G7 Production Acceptance（需真实�
 ## 下一步建议
 
 在上述阻塞项解决后，重新执行 Phase 5 最终验收。只有当 G0-G7 全部 PASS 且无 P0 FAIL/NOT_CHECKED 时，才可考虑进入正式 Release 阶段。
+
+## R1-06 基线同步说明（2026-12-29）
+
+* 上文保留 `2026-12-26` 对 `de692e6` 的原始审计结论作为历史基线；截至 `2026-12-29`（`main` 已推进至 `54103bf` / `dd6a8a8` 及 R1 闭环提交）：
+  1. **F02（MCP Schema）已闭环**：`apply_deployment`、`create_backup`、`verify_restore`、`run_memory_e2e_test` 均已对齐 `operation_id`、`F02`/`NEG-018` 边界及 `StdioServer` JSON-RPC 包装，并补充 `tests/negative/test_r1_mcp_authorization.py`。
+  2. **离线与环境门禁说明**：`ci-evidence/release-gate/gate-manifest.json` 此前仅对应 `de692e6` 的 `subset` 子集；当前 `main` 上的 `mypy`、`bandit`、联网 PyPI 构建测试及 Forgejo/Docker G7 实测仍需在完整工具链与内网/Docker 环境中补齐。
