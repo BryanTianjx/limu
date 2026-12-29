@@ -17,6 +17,7 @@ def application_implementations() -> Dict[str, Any]:
     from limu.core.application.workflow import workflow_implementations
     from limu.core.application.doctor import doctor_implementations
     from limu.core.application.integration import integration_implementations
+    from limu.core.application.memory import memory_implementations
 
     implementations = provider_implementations()
     implementations.update(backup_implementations())
@@ -24,6 +25,7 @@ def application_implementations() -> Dict[str, Any]:
     implementations.update(workflow_implementations())
     implementations.update(doctor_implementations())
     implementations.update(integration_implementations())
+    implementations.update(memory_implementations())
     return implementations
 
 

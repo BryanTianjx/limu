@@ -273,6 +273,52 @@ class HindsightOperations:
             "detail": str(compose_path),
         }
 
+    # ── shared memory operations ─────────────────────────────────────────
+    def _client(self, *, base_url: str = "", timeout: float = 60.0) -> Any:
+        from .client import HindsightClient
+
+        return HindsightClient(base_url=base_url or self.api_url, timeout=timeout)
+
+    def recall_memory(
+        self,
+        *,
+        bank_id: str,
+        query: str,
+        budget: str = "mid",
+    ) -> Dict[str, Any]:
+        """Recall facts from *bank_id* via Hindsight REST."""
+        return self._client().recall(bank_id=bank_id, query=query, budget=budget)
+
+    def retain_memory(
+        self,
+        *,
+        bank_id: str,
+        content: str,
+        context: str = "general",
+        tags: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Retain a memory item into *bank_id* via Hindsight REST."""
+        return self._client().retain(
+            bank_id=bank_id,
+            content=content,
+            context=context,
+            tags=tags,
+        )
+
+    def update_memory(
+        self,
+        *,
+        bank_id: str,
+        memory_id: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Update or invalidate a memory unit in *bank_id* via Hindsight REST."""
+        return self._client().update_memory(
+            bank_id=bank_id,
+            memory_id=memory_id,
+            payload=payload,
+        )
+
     # ── diagnostics ──────────────────────────────────────────────────────
     def diagnose_status(self, status_code: int, body: str = "") -> List[Dict[str, Any]]:
         """Classify an observed provider failure."""

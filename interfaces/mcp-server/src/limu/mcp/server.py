@@ -18,6 +18,7 @@ because they come from the same use cases (NEG-021).
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from typing import Any, Dict, List, Optional
@@ -189,9 +190,46 @@ def _error(request_id: Any, code: int, message: str) -> Dict[str, Any]:
     }
 
 
+def build_stdio_server(argv: Optional[List[str]] = None) -> StdioServer:
+    """Build the stdio MCP server with optional host/profile identity binding."""
+    parser = argparse.ArgumentParser(prog="limu-mcp", add_help=True)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Verified host identifier (e.g. hermes, codex, cursor).",
+    )
+    parser.add_argument(
+        "--profile",
+        default="default",
+        help="Verified profile identifier bound to the host process.",
+    )
+    parser.add_argument(
+        "--mode",
+        default="basic",
+        help="Deployment profile: basic | production.",
+    )
+    parsed = parser.parse_args(argv)
+    if parsed.host is None and parsed.profile == "default" and parsed.mode == "basic":
+        return StdioServer()
+
+    from limu.sdk import LIMU
+
+    requested_by = (
+        f"agent:{parsed.host}:{parsed.profile}" if parsed.host else "mcp-client"
+    )
+    client = LIMU(
+        mode=parsed.mode,
+        requested_by=requested_by,
+        authorization_channel="mcp",
+        host_id=parsed.host,
+        profile_id=parsed.profile,
+    )
+    return StdioServer(server=LIMUMCPServer(client=client))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """The console-script entry point."""
-    StdioServer().serve()
+    build_stdio_server(argv).serve()
     return 0
 
 

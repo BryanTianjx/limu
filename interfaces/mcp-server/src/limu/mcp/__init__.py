@@ -438,6 +438,93 @@ class LIMUMCPServer:
         )
         self._add(
             ToolDefinition(
+                "memory_recall",
+                "Recall memories from an authorized logical namespace "
+                "(personal:<slug>, project:<id>, agent:<host>:<profile>). "
+                "Read-only. Caller identity is bound by the server process.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "namespace": string,
+                        "query": string,
+                        "budget": {"type": "string", "enum": ["low", "mid", "high"]},
+                    },
+                    "required": ["namespace", "query"],
+                    "additionalProperties": False,
+                },
+                lambda args: self.client.recall_memory(
+                    namespace=args["namespace"],
+                    query=args["query"],
+                    budget=args.get("budget", "mid"),
+                ),
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "memory_retain",
+                "Store a memory item in an authorized logical namespace. "
+                "SIDE-EFFECTING: writes to the namespace's backing bank. "
+                "Requires namespace write policy and an authorization grant.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "namespace": string,
+                        "content": string,
+                        "context": string,
+                        "tags": {"type": "array", "items": string},
+                        "grant_id": string,
+                        "operation_id": string,
+                    },
+                    "required": ["namespace", "content"],
+                    "additionalProperties": False,
+                },
+                lambda args: self.client.retain_memory(
+                    namespace=args["namespace"],
+                    content=args["content"],
+                    context=args.get("context", "general"),
+                    tags=args.get("tags"),
+                    grant_id=args.get("grant_id"),
+                    operation_id=args.get("operation_id"),
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
+                "memory_update",
+                "Update or invalidate an existing memory unit in an authorized "
+                "logical namespace. SIDE-EFFECTING: modifies stored memory. "
+                "Requires namespace write policy and an authorization grant.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "namespace": string,
+                        "memory_id": string,
+                        "state": {"type": "string", "enum": ["active", "invalidated"]},
+                        "content": string,
+                        "payload": {"type": "object"},
+                        "grant_id": string,
+                        "operation_id": string,
+                    },
+                    "required": ["namespace", "memory_id"],
+                    "additionalProperties": False,
+                },
+                lambda args: self.client.update_memory(
+                    namespace=args["namespace"],
+                    memory_id=args["memory_id"],
+                    payload=args.get("payload"),
+                    state=args.get("state"),
+                    content=args.get("content"),
+                    grant_id=args.get("grant_id"),
+                    operation_id=args.get("operation_id"),
+                ),
+                side_effecting=True,
+                requires_grant=True,
+            )
+        )
+        self._add(
+            ToolDefinition(
                 "generate_audit_report",
                 "Generate a report from the evidence that already exists. "
                 "Read-only: it never runs a check of its own.",

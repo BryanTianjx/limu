@@ -47,6 +47,7 @@ ENVIRONMENT_INSPECT = "environment.inspect"
 ENVIRONMENT_DOCTOR = "environment.doctor"
 BACKUP_VERIFY = "backup.verify"
 AGENT_VALIDATE_CONNECTION = "agent.validate_connection"
+MEMORY_RECALL = "memory.recall"
 TEST_READ = "test.read"
 
 # ── the workflows (read-only: they compose read-only use cases) ─────────
@@ -70,6 +71,8 @@ PROVIDER_DEPLOY = "provider.deploy"
 BACKUP_CREATE = "backup.create"
 RESTORE_DRILL = "restore.drill"
 MEMORY_E2E = "memory.e2e"
+MEMORY_RETAIN = "memory.retain"
+MEMORY_UPDATE = "memory.update"
 
 
 #: Every operation type the core names, in one place.
@@ -86,6 +89,7 @@ KNOWN_OPERATION_TYPES = frozenset(
         ENVIRONMENT_DOCTOR,
         BACKUP_VERIFY,
         AGENT_VALIDATE_CONNECTION,
+        MEMORY_RECALL,
         TEST_READ,
         WORKFLOW_AUDIT,
         WORKFLOW_LAUNCH,
@@ -95,6 +99,8 @@ KNOWN_OPERATION_TYPES = frozenset(
         BACKUP_CREATE,
         RESTORE_DRILL,
         MEMORY_E2E,
+        MEMORY_RETAIN,
+        MEMORY_UPDATE,
     }
 )
 
@@ -107,6 +113,9 @@ __all__ = [
     "ENVIRONMENT_INSPECT",
     "KNOWN_OPERATION_TYPES",
     "MEMORY_E2E",
+    "MEMORY_RECALL",
+    "MEMORY_RETAIN",
+    "MEMORY_UPDATE",
     "PROVIDER_BANKS_INSPECT",
     "PROVIDER_DEPLOY",
     "PROVIDER_DEPLOY_PLAN",

@@ -37,6 +37,11 @@ from limu.core.application.integration import (
     run_memory_e2e_test,
     validate_agent_connection,
 )
+from limu.core.application.memory import (
+    recall_memory,
+    retain_memory,
+    update_memory,
+)
 from limu.core.application.provider import (
     diagnose_provider,
     inspect_environment,
@@ -50,10 +55,12 @@ from limu.core.authorization import (
     FileApprovalProvider,
     PrincipalRole,
     TrustedIdentityProvider,
+    resolve_agent_principal,
     resolve_approver_principal,
     resolve_client_principal,
     resolve_local_principal,
 )
+from limu.core.contracts.namespace import NamespacePolicyStore
 from limu.core.evidence import EvidenceStore
 from limu.core.execution import Executor, OperationImplementationRegistry
 from limu.core.application.runtime import ApplicationRuntime
@@ -79,6 +86,9 @@ class LIMU:
         authorization: Optional[AuthorizationService] = None,
         evidence: Optional[EvidenceStore] = None,
         authorization_channel: str = "sdk",
+        host_id: Optional[str] = None,
+        profile_id: str = "default",
+        namespace_policy: Optional[NamespacePolicyStore] = None,
     ) -> None:
         """Create the client.
 
@@ -136,10 +146,17 @@ class LIMU:
         # the same event store as the executor (REV-007-F08).
         from limu.core.contracts.event_store import JsonlEventStore
 
+        def _requester_resolver() -> Any:
+            if host_id:
+                return resolve_agent_principal(host_id, profile_id)
+            return resolve_client_principal(authorization_channel)
+
+        self._requester_resolver = _requester_resolver
+        self.namespace_policy = namespace_policy or NamespacePolicyStore()
         self.events = JsonlEventStore()
         self.authorization = authorization or AuthorizationService(
             store=AuthorizationStore(),
-            identity_resolver=lambda: resolve_client_principal(authorization_channel),
+            identity_resolver=_requester_resolver,
             approver_resolver=_approver_resolver,
             approval_provider=approval_provider,
             event_store=self.events,
@@ -232,18 +249,17 @@ class LIMU:
             ),
             implementation_registry=OperationImplementationRegistry(implementations),
             implementation_runtime=runtime,
+            namespace_policy=self.namespace_policy,
         )
 
         self._context = UseCaseContext(
             executor=self.executor,
             requested_by=requested_by,
-            # The principal is the client principal: identified, and
+            # The principal is the verified client/agent principal, and
             # never trusted to approve (MEMASSURE-AUD-002 F01).
-            principal=resolve_client_principal(authorization_channel),
+            principal=_requester_resolver(),
             identity_provider=TrustedIdentityProvider(
-                requester_resolver=lambda: resolve_client_principal(
-                    authorization_channel
-                )
+                requester_resolver=_requester_resolver
             ),
             runtime=runtime,
         )
@@ -277,7 +293,66 @@ class LIMU:
         """Verify backup integrity (not restorability)."""
         return verify_backup(self._context, target=target, mode=self.mode)
 
+    def recall_memory(
+        self,
+        *,
+        namespace: str,
+        query: str,
+        budget: str = "mid",
+    ) -> UseCaseResult:
+        """Recall facts from an authorized logical namespace (read-only)."""
+        return recall_memory(
+            self._context,
+            namespace=namespace,
+            query=query,
+            budget=budget,
+        )
+
     # ── controlled side effects ──────────────────────────────────────────
+    def retain_memory(
+        self,
+        *,
+        namespace: str,
+        content: str,
+        context: str = "general",
+        tags: Optional[List[str]] = None,
+        grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
+    ) -> UseCaseResult:
+        """Store one memory item in an authorized namespace. Requires a grant."""
+        return retain_memory(
+            self._context,
+            namespace=namespace,
+            content=content,
+            memory_context=context,
+            tags=tags,
+            grant_id=grant_id,
+            operation_id=operation_id,
+        )
+
+    def update_memory(
+        self,
+        *,
+        namespace: str,
+        memory_id: str,
+        payload: Optional[Dict[str, Any]] = None,
+        state: Optional[str] = None,
+        content: Optional[str] = None,
+        grant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
+    ) -> UseCaseResult:
+        """Update or invalidate one memory unit in an authorized namespace."""
+        return update_memory(
+            self._context,
+            namespace=namespace,
+            memory_id=memory_id,
+            payload=payload,
+            state=state,
+            content=content,
+            grant_id=grant_id,
+            operation_id=operation_id,
+        )
+
     def run_memory_e2e_test(
         self,
         *,

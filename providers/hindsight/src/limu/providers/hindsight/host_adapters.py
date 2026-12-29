@@ -40,12 +40,19 @@ class ConfigTarget:
         }
 
 
-@dataclass
 class ClientAdapter:
     """Base adapter. Subclasses declare their configuration surfaces."""
 
     name: str = "generic"
     label: str = "Generic MCP client"
+
+    def __init__(
+        self, name: Optional[str] = None, label: Optional[str] = None
+    ) -> None:
+        if name is not None:
+            self.name = name
+        if label is not None:
+            self.label = label
 
     def targets(self) -> List[ConfigTarget]:
         raise NotImplementedError
@@ -83,8 +90,58 @@ class ClientAdapter:
         return backup
 
 
+def _limu_mcp_entry(host: str, **options: Any) -> Dict[str, Any]:
+    profile = str(options.get("profile") or "default").strip() or "default"
+    mode = str(options.get("mode") or "basic").strip() or "basic"
+    command = str(options.get("command") or "limu-mcp").strip() or "limu-mcp"
+    return {
+        "command": command,
+        "args": ["--host", host, "--profile", profile, "--mode", mode],
+    }
+
+
+def _is_limu_mcp_spec(spec: Any, host: str) -> bool:
+    if not isinstance(spec, dict):
+        return False
+    command = str(spec.get("command", "")).strip()
+    args = [str(a) for a in (spec.get("args") or [])]
+    if not (command == "limu-mcp" or command.endswith("/limu-mcp")):
+        return False
+    for idx, token in enumerate(args[:-1]):
+        if token == "--host" and args[idx + 1] == host:
+            return True
+    return False
+
+
+def _is_direct_upstream_bypass(spec: Any) -> bool:
+    if not isinstance(spec, dict):
+        return False
+    url = str(spec.get("url", "")).strip()
+    args = [str(a) for a in (spec.get("args") or [])]
+    if url.endswith("/mcp") or url.endswith("/mcp/"):
+        return True
+    return any("server-everything" in token for token in args)
+
+
+def _strip_toml_section(text: str, section_name: str) -> str:
+    header = f"[mcp_servers.{section_name}]"
+    lines = text.splitlines()
+    out: List[str] = []
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped == header:
+            skipping = True
+            continue
+        if skipping and stripped.startswith("[") and stripped.endswith("]"):
+            skipping = False
+        if not skipping:
+            out.append(line)
+    return "\n".join(out).rstrip()
+
+
 class HermesAdapter(ClientAdapter):
-    """Hermes Agent: `~/.hermes/hindsight/config.json` plus one per profile."""
+    """Hermes Agent: `~/.hermes/hindsight/config.json` + LIMU MCP gateway."""
 
     name = "hermes"
     label = "Hermes Agent"
@@ -94,6 +151,11 @@ class HermesAdapter(ClientAdapter):
             return HOME / ".hermes" / "profiles" / profile / "hindsight" / "config.json"
         return HOME / ".hermes" / "hindsight" / "config.json"
 
+    def mcp_config_path(self, profile: Optional[str] = None) -> Path:
+        if profile:
+            return HOME / ".hermes" / "profiles" / profile / "mcp.json"
+        return HOME / ".hermes" / "mcp.json"
+
     def profiles(self) -> List[str]:
         profiles_root = HOME / ".hermes" / "profiles"
         if not profiles_root.is_dir():
@@ -101,53 +163,91 @@ class HermesAdapter(ClientAdapter):
         return sorted(
             p.name
             for p in profiles_root.iterdir()
-            if p.is_dir() and (p / "hindsight" / "config.json").is_file()
+            if p.is_dir()
+            and ((p / "hindsight" / "config.json").is_file() or (p / "mcp.json").is_file())
         )
 
     def targets(self) -> List[ConfigTarget]:
-        found = [self._target(self.config_path())]
+        found = [
+            self._target(self.config_path()),
+            self._target(self.mcp_config_path()),
+        ]
         for profile in self.profiles():
             found.append(self._target(self.config_path(profile)))
+            found.append(self._target(self.mcp_config_path(profile)))
         return found
 
-    def configure(self, api_url: str, **options: Any) -> Dict[str, Any]:
-        """Point every Hermes config (root + profiles) at *api_url*.
-
-        LOCAL DEVIATION: the Hermes hindsight plugin reads ``api_url``
-        (see plugins/hindsight/config_schema.py — key="api_url",
-        aliases=("apiUrl",)). Upstream writes only ``apiUrl``, so the plugin
-        would keep using its default URL. Both keys are written: ``api_url``
-        is what the plugin reads, ``apiUrl`` is kept for compatibility.
-        """
+    def configure(self, api_url: str = "", **options: Any) -> Dict[str, Any]:
+        """Configure Hermes profiles to talk to LIMU (`limu-mcp`) and Hindsight."""
         bank_id = options.get("bank_id")
+        server_name = str(options.get("server_name") or "limu")
+        mode = str(options.get("mode") or "basic")
+        command = str(options.get("command") or "limu-mcp")
+        requested_profile = options.get("profile")
         changed: List[str] = []
         backups: List[str] = []
-        for path in [self.config_path()] + [
-            self.config_path(p) for p in self.profiles()
-        ]:
-            if not path.is_file():
-                continue
-            backup = self._backup(path)
-            backups.append(str(backup))
-            data = json.loads(path.read_text(encoding="utf-8"))
-            data["mode"] = "local_external"
-            data["api_url"] = api_url
-            data["apiUrl"] = api_url
-            if bank_id:
-                data["bank_id"] = bank_id
-            path.write_text(
-                json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+
+        profile_entries: List[Optional[str]] = [None]
+        known_profiles = set(self.profiles())
+        if requested_profile:
+            known_profiles.add(str(requested_profile))
+        profile_entries.extend(sorted(known_profiles))
+
+        for profile in profile_entries:
+            hindsight_path = self.config_path(profile)
+            if hindsight_path.is_file():
+                backup = self._backup(hindsight_path)
+                backups.append(str(backup))
+                data = json.loads(hindsight_path.read_text(encoding="utf-8"))
+                data["mode"] = "local_external"
+                if api_url:
+                    data["api_url"] = api_url
+                    data["apiUrl"] = api_url
+                if bank_id:
+                    data["bank_id"] = bank_id
+                hindsight_path.write_text(
+                    json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                try:
+                    os.chmod(hindsight_path, 0o600)
+                except OSError:
+                    pass
+                changed.append(str(hindsight_path))
+
+            mcp_path = self.mcp_config_path(profile)
+            mcp_path.parent.mkdir(parents=True, exist_ok=True)
+            mcp_data: Dict[str, Any] = {}
+            if mcp_path.is_file():
+                backups.append(str(self._backup(mcp_path)))
+                try:
+                    mcp_data = json.loads(mcp_path.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    mcp_data = {}
+            servers = dict(mcp_data.get("mcpServers") or {})
+            servers[server_name] = _limu_mcp_entry(
+                self.name,
+                profile=profile or "default",
+                mode=mode,
+                command=command,
+            )
+            mcp_data["mcpServers"] = servers
+            mcp_path.write_text(
+                json.dumps(mcp_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
             )
             try:
-                os.chmod(path, 0o600)
+                os.chmod(mcp_path, 0o600)
             except OSError:
                 pass
-            changed.append(str(path))
+            changed.append(str(mcp_path))
+
         return {"client": self.name, "changed": changed, "backups": backups}
 
     def verify(self) -> Dict[str, Any]:
-        """Check every config points at the same URL and that the URL answers."""
+        """Verify Hermes profiles use `limu-mcp` and valid Hindsight config."""
         results = []
+        mcp_results = []
         consistent = True
         urls = set()
         for path in [self.config_path()] + [
@@ -161,8 +261,6 @@ class HermesAdapter(ClientAdapter):
                 results.append({"path": str(path), "ok": False, "error": str(exc)})
                 consistent = False
                 continue
-            # LOCAL DEVIATION: read api_url first — it is the key the Hermes
-            # plugin actually consumes; apiUrl is the compatibility alias.
             url = data.get("api_url") or data.get("apiUrl")
             urls.add(url)
             results.append(
@@ -174,17 +272,45 @@ class HermesAdapter(ClientAdapter):
                     "bank_id": data.get("bank_id"),
                 }
             )
+        for mcp_path in [self.mcp_config_path()] + [
+            self.mcp_config_path(p) for p in self.profiles()
+        ]:
+            if not mcp_path.is_file():
+                continue
+            try:
+                mcp_data = json.loads(mcp_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                mcp_results.append({"path": str(mcp_path), "ok": False, "error": str(exc)})
+                continue
+            servers = mcp_data.get("mcpServers") or {}
+            limu_servers = {
+                k: v for k, v in servers.items() if _is_limu_mcp_spec(v, self.name)
+            }
+            bypasses = [
+                k for k, v in servers.items() if _is_direct_upstream_bypass(v)
+            ]
+            mcp_results.append(
+                {
+                    "path": str(mcp_path),
+                    "ok": bool(limu_servers) and not bypasses,
+                    "limu_servers": limu_servers,
+                    "direct_bypasses": bypasses,
+                }
+            )
+        configs_ok = not results or (consistent and all(r.get("ok") for r in results))
+        mcp_ok = bool(mcp_results) and all(r.get("ok") for r in mcp_results)
         return {
             "client": self.name,
-            "ok": bool(results) and consistent and all(r.get("ok") for r in results),
+            "ok": configs_ok and mcp_ok,
             "consistent": consistent,
             "api_urls": sorted(u for u in urls if u),
             "configs": results,
+            "mcp_configs": mcp_results,
         }
 
 
 class CursorAdapter(ClientAdapter):
-    """Cursor: `~/.cursor/mcp.json` with an `mcpServers` map."""
+    """Cursor: `~/.cursor/mcp.json` wired to `limu-mcp`."""
 
     name = "cursor"
     label = "Cursor"
@@ -195,10 +321,11 @@ class CursorAdapter(ClientAdapter):
     def targets(self) -> List[ConfigTarget]:
         return [self._target(self.config_path())]
 
-    def configure(self, api_url: str, **options: Any) -> Dict[str, Any]:
+    def configure(self, api_url: str = "", **options: Any) -> Dict[str, Any]:
+        del api_url  # Upstream Hindsight URL is never exposed directly to Cursor.
         path = self.config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        server_name = options.get("server_name", "hindsight")
+        server_name = str(options.get("server_name") or "limu")
         data: Dict[str, Any] = {}
         if path.is_file():
             self._backup(path)
@@ -206,11 +333,11 @@ class CursorAdapter(ClientAdapter):
                 data = json.loads(path.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 data = {}
-            servers = data.get("mcpServers", {})
-            servers[server_name] = {"url": api_url.rstrip("/") + "/mcp/"}
-            data["mcpServers"] = servers
-        else:
-            data = {"mcpServers": {server_name: {"url": api_url.rstrip("/") + "/mcp/"}}}
+        servers = dict(data.get("mcpServers") or {})
+        if _is_direct_upstream_bypass(servers.get("hindsight")):
+            servers.pop("hindsight", None)
+        servers[server_name] = _limu_mcp_entry(self.name, **options)
+        data["mcpServers"] = servers
         path.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
@@ -233,17 +360,23 @@ class CursorAdapter(ClientAdapter):
         except json.JSONDecodeError as exc:
             return {"client": self.name, "ok": False, "error": str(exc)}
         servers = data.get("mcpServers", {})
-        hindsight = {k: v for k, v in servers.items() if "hindsight" in k.lower()}
+        limu_servers = {
+            k: v for k, v in servers.items() if _is_limu_mcp_spec(v, self.name)
+        }
+        direct_bypasses = [
+            k for k, v in servers.items() if _is_direct_upstream_bypass(v)
+        ]
         return {
             "client": self.name,
-            "ok": bool(hindsight),
+            "ok": bool(limu_servers) and not direct_bypasses,
             "servers": list(servers),
-            "hindsight_servers": hindsight,
+            "limu_servers": limu_servers,
+            "direct_bypasses": direct_bypasses,
         }
 
 
 class CodexAdapter(ClientAdapter):
-    """Codex CLI: `~/.codex/config.toml` (TOML)."""
+    """Codex CLI: `~/.codex/config.toml` wired to `limu-mcp`."""
 
     name = "codex"
     label = "Codex CLI"
@@ -254,22 +387,26 @@ class CodexAdapter(ClientAdapter):
     def targets(self) -> List[ConfigTarget]:
         return [self._target(self.config_path(), kind="toml")]
 
-    def configure(self, api_url: str, **options: Any) -> Dict[str, Any]:
+    def configure(self, api_url: str = "", **options: Any) -> Dict[str, Any]:
+        del api_url  # Upstream Hindsight URL is never exposed directly to Codex.
         path = self.config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        server_name = options.get("server_name", "hindsight")
+        server_name = str(options.get("server_name") or "limu")
+        spec = _limu_mcp_entry(self.name, **options)
+        args_toml = json.dumps(spec["args"])
         entry = (
             f"\n[mcp_servers.{server_name}]\n"
-            f'command = "npx"\n'
-            f'args = ["-y", "@modelcontextprotocol/server-everything"]\n'
-            f'url = "{api_url.rstrip("/")}/mcp/"\n'
+            f'command = "{spec["command"]}"\n'
+            f"args = {args_toml}\n"
         )
         if path.is_file():
             self._backup(path)
-            existing = path.read_text(encoding="utf-8")
-            if f"[mcp_servers.{server_name}]" in existing:
-                existing = existing.split(f"[mcp_servers.{server_name}]")[0].rstrip()
-            path.write_text(existing + "\n" + entry, encoding="utf-8")
+            existing = _strip_toml_section(
+                path.read_text(encoding="utf-8"), server_name
+            )
+            existing = _strip_toml_section(existing, "hindsight")
+            prefix = (existing + "\n") if existing else ""
+            path.write_text(prefix + entry.lstrip("\n") if not prefix else prefix + entry, encoding="utf-8")
         else:
             path.write_text(entry.lstrip("\n"), encoding="utf-8")
         try:
@@ -283,12 +420,28 @@ class CodexAdapter(ClientAdapter):
         if not path.is_file():
             return {"client": self.name, "ok": False, "error": f"missing {path}"}
         text = path.read_text(encoding="utf-8")
-        servers = [
-            line.split("]", 1)[0].replace("[mcp_servers.", "")
-            for line in text.splitlines()
-            if line.strip().startswith("[mcp_servers.")
+        mcp_servers: Dict[str, Any] = {}
+        try:
+            import tomllib
+
+            parsed = tomllib.loads(text)
+            if isinstance(parsed.get("mcp_servers"), dict):
+                mcp_servers = parsed["mcp_servers"]
+        except Exception as exc:
+            return {"client": self.name, "ok": False, "error": str(exc)}
+        limu_servers = {
+            k: v for k, v in mcp_servers.items() if _is_limu_mcp_spec(v, self.name)
+        }
+        direct_bypasses = [
+            k for k, v in mcp_servers.items() if _is_direct_upstream_bypass(v)
         ]
-        return {"client": self.name, "ok": bool(servers), "servers": servers}
+        return {
+            "client": self.name,
+            "ok": bool(limu_servers) and not direct_bypasses,
+            "servers": list(mcp_servers),
+            "limu_servers": limu_servers,
+            "direct_bypasses": direct_bypasses,
+        }
 
 
 class GenericMcpAdapter(ClientAdapter):

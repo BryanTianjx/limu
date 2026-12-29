@@ -26,6 +26,9 @@ from limu.core.contracts.operation_types import (
     ENVIRONMENT_DOCTOR,
     ENVIRONMENT_INSPECT,
     MEMORY_E2E,
+    MEMORY_RECALL,
+    MEMORY_RETAIN,
+    MEMORY_UPDATE,
     PROVIDER_BANKS_INSPECT,
     PROVIDER_DEPLOY,
     PROVIDER_DEPLOY_PLAN,
@@ -76,6 +79,7 @@ DEFAULT_READ_ONLY_OPERATIONS: FrozenSet[str] = frozenset(
         ENVIRONMENT_DOCTOR,
         BACKUP_VERIFY,
         AGENT_VALIDATE_CONNECTION,
+        MEMORY_RECALL,
         TEST_READ,
         WORKFLOW_AUDIT,
         WORKFLOW_LAUNCH,
@@ -104,6 +108,9 @@ DEFAULT_IMPLEMENTATION_IDS: Mapping[str, str] = {
     BACKUP_CREATE: "backup.create.v1",
     RESTORE_DRILL: "restore.drill.v1",
     MEMORY_E2E: "memory.e2e.v1",
+    MEMORY_RECALL: "memory.recall.v1",
+    MEMORY_RETAIN: "memory.retain.v1",
+    MEMORY_UPDATE: "memory.update.v1",
 }
 
 

@@ -587,6 +587,58 @@ def _safe_uid() -> Optional[int]:
         return None
 
 
+_AGENT_TOKEN_RE = None
+
+
+def _validate_agent_token(value: str, *, label: str) -> str:
+    import re
+
+    global _AGENT_TOKEN_RE
+    if _AGENT_TOKEN_RE is None:
+        _AGENT_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+    cleaned = str(value).strip().lower()
+    if not _AGENT_TOKEN_RE.fullmatch(cleaned):
+        raise IdentityError(
+            f"invalid agent {label} {value!r}; must match lowercase [a-z0-9_-]"
+        )
+    return cleaned
+
+
+def resolve_agent_principal(
+    host: str,
+    profile: str = "default",
+    *,
+    executor: bool = True,
+) -> PrincipalIdentity:
+    """Resolve the verified server-side identity of a bound Agent host.
+
+    The *host* and *profile* come from the trusted host-adapter / MCP
+    process startup binding, never from tool-call arguments. The trust
+    level is ``IDENTIFIED``: the agent may request and execute within
+    its authorized namespaces, and can never approve authorizations.
+    """
+    verified_host = _validate_agent_token(host, label="host")
+    verified_profile = _validate_agent_token(profile, label="profile")
+    roles = [PrincipalRole.REQUESTER]
+    if executor:
+        roles.append(PrincipalRole.EXECUTOR)
+    return PrincipalIdentity(
+        principal_id=f"agent:{verified_host}:{verified_profile}",
+        display_name=f"{verified_host} ({verified_profile})",
+        roles=tuple(roles),
+        trust_level=TrustLevel.IDENTIFIED,
+        verification=VerificationContext(
+            mechanism="host-channel-binding",
+            verified_at=_utc_now(),
+            details={
+                "host": verified_host,
+                "profile": verified_profile,
+                "uid": _safe_uid(),
+            },
+        ),
+    )
+
+
 def untrusted_principal(reason: str = "") -> PrincipalIdentity:
     """A principal that cannot approve anything.
 
@@ -650,6 +702,7 @@ __all__ = [
     "IdentityError",
     "resolve_local_principal",
     "resolve_client_principal",
+    "resolve_agent_principal",
     "untrusted_principal",
     "assert_separation_of_duties",
 ]

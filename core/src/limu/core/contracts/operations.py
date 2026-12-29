@@ -151,6 +151,37 @@ class ProviderOperationsPort(Protocol):
         """Apply a deployment plan."""
         ...
 
+    def recall_memory(
+        self,
+        *,
+        bank_id: str,
+        query: str,
+        budget: str = "mid",
+    ) -> Dict[str, Any]:
+        """Recall facts from *bank_id*."""
+        ...
+
+    def retain_memory(
+        self,
+        *,
+        bank_id: str,
+        content: str,
+        context: str = "general",
+        tags: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Store one memory item into *bank_id*."""
+        ...
+
+    def update_memory(
+        self,
+        *,
+        bank_id: str,
+        memory_id: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Update or invalidate one memory unit in *bank_id*."""
+        ...
+
     def run_e2e(
         self,
         *,

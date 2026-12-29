@@ -73,6 +73,11 @@ from limu.core.contracts.proof_replay import (
     ReplayCacheError,
 )
 from limu.core.contracts.operation import plan_digest
+from limu.core.contracts.namespace import (
+    NamespaceError,
+    NamespacePolicyStore,
+    parse_namespace,
+)
 from limu.core.authorization.identity import (
     PrincipalIdentity,
     PrincipalRole,
@@ -788,6 +793,63 @@ def grant_guard(authorization: AuthorizationPort) -> Guard:
     return guard
 
 
+def namespace_guard(
+    policy_store: Optional[NamespacePolicyStore] = None,
+    *,
+    read_only_operations: FrozenSet[str] = frozenset(),
+) -> Guard:
+    """Enforce logical Namespace parsing, isolation, and read/write policy.
+
+    Always overwrites ``metadata["resolved_bank_id"]`` and
+    ``metadata["namespace_decision"]`` with the guard's server-side
+    decision so a caller cannot inject a bank ID or a forged permit.
+    """
+    store = policy_store or NamespacePolicyStore()
+
+    def guard(context: GuardContext) -> GuardVerdict:
+        # Clear any caller-supplied resolution keys so a refusal or fallback
+        # cannot accidentally observe unverified metadata.
+        context.metadata.pop("resolved_bank_id", None)
+        context.metadata.pop("namespace_decision", None)
+
+        principal = context.principal
+        if principal is None or principal.trust_level is TrustLevel.UNTRUSTED or not principal.is_verified:
+            context.guard_reasons["namespace"] = (
+                "caller principal is missing, untrusted, or unverified"
+            )
+            return GuardVerdict.DENY
+
+        raw_ns = str(context.metadata.get("namespace") or context.target or "").strip()
+        try:
+            parsed = parse_namespace(raw_ns)
+        except NamespaceError as exc:
+            context.guard_reasons["namespace"] = str(exc)
+            return GuardVerdict.DENY
+
+        access = (
+            "read"
+            if (
+                context.mode == ExecutionMode.READ_ONLY.value
+                or context.operation_type in read_only_operations
+            )
+            else "write"
+        )
+        decision = store.authorize(
+            principal_id=principal.principal_id,
+            namespace=parsed.raw,
+            access=access,
+        )
+        context.metadata["namespace_decision"] = decision.to_dict()
+        if not decision.allowed:
+            context.guard_reasons["namespace"] = decision.reason
+            return GuardVerdict.DENY
+
+        context.metadata["resolved_bank_id"] = decision.canonical_bank_id
+        return GuardVerdict.ALLOW
+
+    return guard
+
+
 def idempotency_guard() -> Guard:
     """The guard that derives and checks the idempotency key.
 
@@ -951,5 +1013,6 @@ __all__ = [
     "scope_guard",
     "grant_guard",
     "idempotency_guard",
+    "namespace_guard",
     "build_default_pipeline",
 ]

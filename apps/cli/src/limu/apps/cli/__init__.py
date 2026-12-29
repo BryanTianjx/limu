@@ -52,6 +52,11 @@ from limu.core.application.integration import (
     run_memory_e2e_test,
     validate_agent_connection,
 )
+from limu.core.application.memory import (
+    recall_memory,
+    retain_memory,
+    update_memory,
+)
 from limu.core.application.provider import (
     diagnose_provider,
     inspect_environment,
@@ -945,6 +950,186 @@ def auth_inspect(
                 f"{grant['operation_type']} -> {grant['target_id']}"
             )
     raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+# ── namespace ───────────────────────────────────────────────────────────
+namespace_app = typer.Typer(
+    help="Logical Namespace policy management.", no_args_is_help=True
+)
+app.add_typer(namespace_app, name="namespace")
+
+
+@namespace_app.command("list")
+def namespace_list(
+    output: str = _output_option,
+) -> None:
+    """List configured logical namespace access policies."""
+    from limu.core.contracts.namespace import NamespacePolicyStore
+
+    bindings = [b.to_dict() for b in NamespacePolicyStore().list_bindings()]
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(
+            json.dumps(
+                {"schema_version": "1.0", "namespaces": bindings},
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    else:
+        for binding in bindings:
+            print(
+                f"{binding['namespace']} -> {binding['canonical_bank_id']} "
+                f"readers={binding['readers']} writers={binding['writers']}"
+            )
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@namespace_app.command("grant")
+def namespace_grant(
+    namespace: str = typer.Argument(..., help="Namespace (e.g. project:limu)."),
+    principal: str = typer.Option(..., "--principal", help="Verified principal id."),
+    access: List[str] = typer.Option(
+        ["read", "write"], "--access", help="Access mode(s): read | write."
+    ),
+    output: str = _output_option,
+) -> None:
+    """Grant read/write access on a namespace to a principal."""
+    from limu.core.contracts.namespace import NamespaceError, NamespacePolicyStore
+
+    try:
+        binding = NamespacePolicyStore().grant_access(
+            namespace, principal_id=principal, access=access
+        )
+    except NamespaceError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(binding.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        print(
+            f"granted {list(access)} on {binding.namespace} "
+            f"({binding.canonical_bank_id}) to {principal}"
+        )
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+@namespace_app.command("revoke")
+def namespace_revoke(
+    namespace: str = typer.Argument(..., help="Namespace (e.g. project:limu)."),
+    principal: str = typer.Option(..., "--principal", help="Verified principal id."),
+    access: List[str] = typer.Option(
+        ["read", "write"], "--access", help="Access mode(s): read | write."
+    ),
+    output: str = _output_option,
+) -> None:
+    """Revoke read/write access on a namespace for a principal."""
+    from limu.core.contracts.namespace import NamespaceError, NamespacePolicyStore
+
+    try:
+        binding = NamespacePolicyStore().revoke_access(
+            namespace, principal_id=principal, access=access
+        )
+    except NamespaceError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    payload = binding.to_dict() if binding is not None else {"namespace": namespace}
+    try:
+        fmt = parse_output_format(output)
+    except ValueError as exc:
+        raise typer.Exit(code=int(usage_error(str(exc)))) from exc
+    if fmt is OutputFormat.JSON:
+        import json
+
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(f"revoked {list(access)} on {namespace} for {principal}")
+    raise typer.Exit(code=int(ExitCode.SUCCESS))
+
+
+# ── memory ──────────────────────────────────────────────────────────────
+memory_app = typer.Typer(
+    help="Controlled shared memory operations.", no_args_is_help=True
+)
+app.add_typer(memory_app, name="memory")
+
+
+@memory_app.command("recall")
+def memory_recall(
+    namespace: str = typer.Option(..., "--namespace", help="Target namespace."),
+    query: str = typer.Option(..., "--query", help="Search query."),
+    budget: str = typer.Option("mid", "--budget", help="Recall budget: low | mid | high."),
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Recall facts from an authorized namespace."""
+    result = recall_memory(
+        _build_context(mode=mode),
+        namespace=namespace,
+        query=query,
+        budget=budget,
+    )
+    _run(result, output, redaction)
+
+
+@memory_app.command("retain")
+def memory_retain(
+    namespace: str = typer.Option(..., "--namespace", help="Target namespace."),
+    content: str = typer.Option(..., "--content", help="Memory content."),
+    context_label: str = typer.Option("general", "--context", help="Memory context."),
+    tag: List[str] = typer.Option([], "--tag", help="Memory tag (repeatable)."),
+    grant_id: Optional[str] = typer.Option(None, "--grant-id"),
+    operation_id: Optional[str] = typer.Option(None, "--operation-id"),
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Retain one memory item in an authorized namespace."""
+    result = retain_memory(
+        _build_context(mode=mode),
+        namespace=namespace,
+        content=content,
+        memory_context=context_label,
+        tags=list(tag) or None,
+        grant_id=grant_id,
+        operation_id=operation_id,
+    )
+    _run(result, output, redaction)
+
+
+@memory_app.command("update")
+def memory_update(
+    namespace: str = typer.Option(..., "--namespace", help="Target namespace."),
+    memory_id: str = typer.Option(..., "--memory-id", help="Memory unit id."),
+    state: Optional[str] = typer.Option(None, "--state", help="active | invalidated"),
+    content: Optional[str] = typer.Option(None, "--content", help="Updated content."),
+    grant_id: Optional[str] = typer.Option(None, "--grant-id"),
+    operation_id: Optional[str] = typer.Option(None, "--operation-id"),
+    mode: str = typer.Option("basic", "--mode"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Update or invalidate one memory unit in an authorized namespace."""
+    result = update_memory(
+        _build_context(mode=mode),
+        namespace=namespace,
+        memory_id=memory_id,
+        state=state,
+        content=content,
+        grant_id=grant_id,
+        operation_id=operation_id,
+    )
+    _run(result, output, redaction)
 
 
 # ── report ──────────────────────────────────────────────────────────────

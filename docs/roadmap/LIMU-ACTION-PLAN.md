@@ -40,8 +40,8 @@
 |---|---|---|---|---|
 | **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **进行中（审计已完成，存在未闭环门禁项）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
 | **R2：Hindsight 统一管理** | P0 | 建立统一连接、Bank 与操作管理 | 待进入（受 R1 门禁约束） | Provider/五包能力矩阵核定、`deploy/` 打包与 live Hindsight 连接打通 |
-| **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | 待进入（受 R2 门禁约束） | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向测试 |
-| **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | 待进入（受 R3 门禁约束） | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
+| **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | **代码与离线负向测试已落地（受 R2 live Hindsight 环境门禁约束待联调）** | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向测试 |
+| **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | 待进入（代码适配器已改为 `limu-mcp`，待 live Hindsight 实测） | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
 | **R5：运维和可靠性** | P1 | 备份、恢复、迁移、诊断闭环 | 待进入（部分基础能力已实现，缺 live 验收） | 真实 Hindsight 环境下备份/恢复演练与诊断闭环通过 |
 | **R6：能力增强** | Later | Memory Assurance、多后端、企业能力 | 暂缓 | R1–R5 稳定运行后立项 |
 

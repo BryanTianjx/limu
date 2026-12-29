@@ -35,6 +35,12 @@ from limu.core.contracts.mode_contract import (
     contract_for,
 )
 from limu.core.contracts.operation import plan_digest
+from limu.core.contracts.namespace import NamespacePolicyStore
+from limu.core.contracts.operation_types import (
+    MEMORY_RECALL,
+    MEMORY_RETAIN,
+    MEMORY_UPDATE,
+)
 from limu.core.contracts.policy import PolicyPort
 from limu.core.contracts.store import EventStorePort
 from limu.core.policy import ExecutionPolicy, PolicyError
@@ -47,7 +53,9 @@ from limu.core.execution.guards import (
     GuardContext,
     GuardPipeline,
     GuardResult,
+    GuardVerdict,
     build_default_pipeline,
+    namespace_guard,
 )
 from limu.core.execution.deployment_mode import (
     DeploymentModeSource,
@@ -131,6 +139,7 @@ class Executor:
         implementation_registry: Optional[OperationImplementationRegistry] = None,
         implementation_runtime: Optional[Any] = None,
         replay_cache: Optional[Any] = None,
+        namespace_policy: Optional[NamespacePolicyStore] = None,
     ) -> None:
         """Create the executor.
 
@@ -261,6 +270,7 @@ class Executor:
         # accepts an implementation or a handler from the caller.
         self._implementation_registry = implementation_registry
         self._implementation_runtime = implementation_runtime
+        self._namespace_policy = namespace_policy or NamespacePolicyStore()
         if implementation_registry is not None and implementation_runtime is None:
             raise ValueError(
                 "a trusted implementation runtime is required when the "
@@ -586,6 +596,83 @@ class Executor:
         if mode is ExecutionMode.PLAN:
             context.mark_planned()
             self._record_event(context, "planned", {"plan_digest": digest})
+
+        resolved_principal = (
+            principal_provider.resolve_requester()
+            if principal_provider is not None
+            else principal
+        )
+        caller_metadata = dict(metadata or {})
+        if (
+            operation_type in {MEMORY_RECALL, MEMORY_RETAIN, MEMORY_UPDATE}
+            or "namespace" in caller_metadata
+        ):
+            ns_context = GuardContext(
+                operation_id=context.operation_id,
+                operation_type=operation_type,
+                mode=mode.value,
+                target=target,
+                plan=effective_plan,
+                scope=list(scope or []),
+                requested_by=context.requested_by,
+                grant_id=grant_id,
+                principal=resolved_principal,
+                metadata=caller_metadata,
+            )
+            ns_verdict = namespace_guard(
+                self._namespace_policy,
+                read_only_operations=frozenset({MEMORY_RECALL}),
+            )(ns_context)
+            for key in ("namespace_decision", "resolved_bank_id"):
+                if key in ns_context.metadata:
+                    context.metadata[key] = ns_context.metadata[key]
+            if "namespace" in caller_metadata:
+                context.metadata["namespace"] = caller_metadata["namespace"]
+            if ns_verdict is not GuardVerdict.ALLOW:
+                reason = ns_context.guard_reasons.get(
+                    "namespace", "namespace access refused"
+                )
+                context.mark_awaiting_authorization()
+                self._record_event(
+                    context,
+                    "namespace_refused",
+                    {
+                        "reason": reason,
+                        "namespace_decision": ns_context.metadata.get(
+                            "namespace_decision", {}
+                        ),
+                    },
+                )
+                ev = self.evidence.build(
+                    operation_id=context.operation_id,
+                    evidence_type="authorization",
+                    subject=subject or target,
+                    status=CheckResult.FAIL,
+                    payload={
+                        "reason": reason,
+                        "namespace_decision": ns_context.metadata.get(
+                            "namespace_decision", {}
+                        ),
+                        "operation_type": operation_type,
+                        "mode": mode.value,
+                    },
+                )
+                path = self.evidence.write(ev)
+                context.add_evidence(ev.evidence_id)
+                context.mark_failed(result_ref=str(path))
+                return ExecutionOutcome(
+                    context=context,
+                    refused=True,
+                    error=reason,
+                    checks=[
+                        {
+                            "name": "guard.namespace",
+                            "result": CheckResult.FAIL.value,
+                            "detail": reason,
+                        }
+                    ],
+                    evidence_ids=list(context.evidence_refs),
+                )
 
         # ── 3. the Guard Pipeline (claim before act) ───────────────────
         #
