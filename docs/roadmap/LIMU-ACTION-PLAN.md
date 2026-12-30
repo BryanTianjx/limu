@@ -38,7 +38,7 @@
 
 | 阶段 | 优先级 | 目标 | 当前状态 | 阶段准出条件（Gate） |
 |---|---|---|---|---|
-| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **已完成 7/8（`main` 已推送 Forgejo，仅 `R1-07` 因宿主未配置 Actions Runner 暂无法执行服务端流水线）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
+| **R1：工程基线收敛** | P0 | 确认代码、测试、安全与审计基线 | **已完成 8/8（含 Forgejo Actions Runner 服务端 7/7 工作流、13/13 Job 全绿取证 `Runs 15–21 @ 9b749f2`）** | `R1-01`..`R1-08` 全部 PASS 或形成明确裁决与补齐；无 P0 阻塞项 |
 | **R2：Hindsight 统一管理** | P0 | 建立统一连接、Bank 与操作管理 | 待进入（受 R1 门禁约束） | Provider/五包能力矩阵核定、`deploy/` 打包与 live Hindsight 连接打通 |
 | **R3：身份、Namespace、授权** | P0 | 建立可信身份与多 Agent 安全隔离 | **代码与实机联调已验证（Hermes + Hindsight 1.3.0）** | Personal / Project / Agent 三层 Namespace 规范与可信 Agent 映射落地并经负向与实机测试 |
 | **R4：三工具集成** | P0 | 完成 Hermes、Codex、Cursor 跨工具共享 | **Hermes 宿主实机已正式接入；Codex / Cursor 实机 PoC 按指令推迟** | 按 Hermes → Codex → Cursor 顺序通过端到端共享记忆验收流程（6 步） |
@@ -51,7 +51,7 @@
 
 | 顺序 | 任务 | 交付物 | 状态 | 备注 |
 |---|---|---|---|---|
-| **1** | 冻结 `main` SHA，审计 `R1-01` 至 `R1-08`（并闭环 `R1-02`/`R1-03`/`R1-06`） | [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md) | **代码/文档闭环项已完成（环境类门禁见 §4）** | `R1-01`/`02`/`03`/`06`/`08` 已闭合；`R1-04`/`05`/`07` 受离线/缺 `mypy`/`bandit`/Forgejo 不可达制约 |
+| **1** | 冻结 `main` SHA，审计 `R1-01` 至 `R1-08`（并闭环 `R1-02`/`R1-03`/`R1-06`） | [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md) | **已完成 8/8** | `R1-01`..`R1-08` 全部闭合；Forgejo Actions Runner（`limu-wsl-host` v13.3.0）已验证 7/7 工作流全绿（`Runs 15–21`） |
 | **2** | 盘点现有 Hindsight Provider 和五个包 | [`R2-CAPABILITY-MATRIX.md`](R2-CAPABILITY-MATRIX.md) | **已完成（代码级盘点 + `banks.py` 路径加固）** | live Docker/Hindsight 实测需宿主服务就绪；已核定 `retain`/`recall`/Host Adapter 缺口 |
 | **3** | 复核 MCP 授权和副作用边界 | [`R3-SECURITY-GAP-ANALYSIS.md`](R3-SECURITY-GAP-ANALYSIS.md) | **已完成** | 识别出 `GAP-S1`~`GAP-S6`（单一 `client:mcp`、Codex/Cursor 直连 `/mcp/` 等） |
 | **4** | 定义 Project / Personal / Agent Namespace 与 Agent 身份映射 | [`R3-NAMESPACE-AND-IDENTITY-DESIGN.md`](R3-NAMESPACE-AND-IDENTITY-DESIGN.md) | **已完成（架构设计）** | 完成三层 Namespace、Bank 映射、不可篡改 Agent 身份与可撤销授权设计 |
@@ -70,10 +70,10 @@
 - [x] **R1-04（P1）— 五个发行包独立构建、安装和导入验证**：已在完整外网环境跑通 `tests/negative/test_package_matrix.py` 全部 `8/8` 项（含独立 wheel 构建、独立 venv 安装导入、PEP 420 正反序、子包边界校验），并验证 `limu-provider-hindsight` 独立 wheel 配合 `LIMU_DEPLOY_DIR` 解析 `hindsight.yaml` 通过。
 - [x] **R1-05（P0）— 执行全量测试、静态检查和架构测试**：已补齐 `mypy`（85 个源文件 `0` 报错）、`bandit --severity-level high`（`0` HIGH 风险）、`uv audit`（31 个包无已知漏洞）、`pytest --with mypy --with bandit`（零跳过全绿）及 `core` 覆盖率门禁（`86%` >= `75%`）。
 - [x] **R1-06（P1）— 统一 Finding Register、REV-013 和 Evidence**：已对齐 `REV-013/03`、`05`、`08` 与路线图基线，修正自相矛盾陈述并标明 `F02` 闭环及环境限制范围。
-- [ ] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：`ssh://git@forgejo.lan:2223/bryan/limu.git` 已实测连通并完成 `git push forgejo main`（`c329830..389e777`），全套本地 `ci/` 门禁与 `tests/negative/test_ci_gate.py`（14/14）均已通过；因当前宿主机尚未配置 Forgejo Actions Runner（已核实确认），服务端 CI 流水线暂无法运行，待接入 Runner 后补取远端 Run 证据。
+- [x] **R1-07（P1）— 验证 Forgejo CI 与关键质量门禁**：已完成 Forgejo Actions 服务端启用及 WSL2 宿主机 `forgejo-runner`（`v13.3.0`，`limu-wsl-host`，标签 `integration-latest:host`，systemd user service）部署与注册；在提交 `9b749f2` 上实跑全部 7 条工作流 / 13 个 Job 全部通过（`status=1`）：`ci-integration.yml`（Run 15：`integration-contract`、`live-hindsight`）、`ci-package.yml`（Run 16：`package-builds`、`pep420-matrix`）、`ci-quality.yml`（Run 17：`type-check`、`coverage`）、`ci-release-check.yml`（Run 18）、`ci-release-gate.yml`（Run 19）、`ci-security.yml`（Run 20：`vuln-scan`、`security-scan`、`secret-scan`）、`ci-test.yml`（Run 21：`test`、`plugin-capability-guard`）。
 - [x] **R1-08（P1）— 输出工程基线报告和遗留风险清单**：已输出 [`R1-ENGINEERING-BASELINE-REPORT.md`](R1-ENGINEERING-BASELINE-REPORT.md)。
 
-**当前 R1 实测完成度**：`7/8` 项已实测闭合（`R1-01`..`R1-06`、`R1-08`），剩余 `R1-07`（远端 Forgejo Actions Runner 实跑）受宿主未配置 Actions Runner 制约；本地等价门禁均已全部跑通。
+**当前 R1 实测完成度**：`8/8` 项已全部实测闭合（`R1-01`..`R1-08`）。
 
 ---
 
