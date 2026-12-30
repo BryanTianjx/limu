@@ -36,10 +36,7 @@ MANIFEST = _load_manifest()
 
 
 def _line(name: str, rc: int) -> str:
-    return (
-        f"{name}\t{rc}\t2026-01-01T00:00:00Z\t"
-        f"2026-01-01T00:00:01Z\tfixture command"
-    )
+    return f"{name}\t{rc}\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture command"
 
 
 def _expected_names() -> List[str]:
@@ -63,9 +60,7 @@ def _expected_lines(overrides: Optional[Dict[str, int]] = None) -> List[str]:
 def _write_evidence(tmp_path, lines: List[str], name: str = "evidence"):
     evidence = tmp_path / name / "evidence"
     evidence.mkdir(parents=True, exist_ok=True)
-    (evidence / "commands.tsv").write_text(
-        "\n".join(lines) + "\n", encoding="utf-8"
-    )
+    (evidence / "commands.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return evidence
 
 
@@ -343,7 +338,9 @@ def test_first_failure_is_not_erased_by_a_later_pass(tmp_path):
 
 def test_malformed_record_is_visible_and_fails(tmp_path):
     lines = _expected_lines()
-    lines.append("security-bandit\tnot-a-number\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture")
+    lines.append(
+        "security-bandit\tnot-a-number\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture"
+    )
     manifest = _build(_write_evidence(tmp_path, lines))
 
     assert manifest["parse_errors"], "malformed record must be recorded"
@@ -461,7 +458,9 @@ def test_cli_exits_non_zero_for_a_failing_gate(tmp_path):
 
 def test_cli_fails_for_a_malformed_record(tmp_path):
     lines = _expected_lines()
-    lines.append("security-bandit\tnot-a-number\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture")
+    lines.append(
+        "security-bandit\tnot-a-number\t2026-01-01T00:00:00Z\t2026-01-01T00:00:01Z\tfixture"
+    )
     evidence = _write_evidence(tmp_path, lines)
     result = _cli(evidence, "--expect-complete")
 

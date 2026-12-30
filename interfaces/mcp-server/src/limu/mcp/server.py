@@ -150,7 +150,9 @@ class StdioServer:
                 # not as a failed operation.
                 return _error(request_id, -32602, str(exc))
             structured = dict(raw_result)
-            text_body = str(structured.get("text") or json.dumps(structured, default=str))
+            text_body = str(
+                structured.get("text") or json.dumps(structured, default=str)
+            )
             result = {
                 **structured,
                 "content": [{"type": "text", "text": text_body}],

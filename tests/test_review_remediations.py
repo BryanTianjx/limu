@@ -24,7 +24,9 @@ from limu.core.evidence import EvidenceStore
 from limu.core.execution import Executor, OperationImplementationRegistry
 
 
-def _principal(principal_id: str, roles: tuple[PrincipalRole, ...]) -> PrincipalIdentity:
+def _principal(
+    principal_id: str, roles: tuple[PrincipalRole, ...]
+) -> PrincipalIdentity:
     return PrincipalIdentity(
         principal_id=principal_id,
         display_name=principal_id,
@@ -103,9 +105,7 @@ def test_plan_deployment_apply_binds_grant_operation_id(tmp_path: Path) -> None:
         allowed_scope=["deployment.apply"],
         plan=plan,
     )
-    grant = service.approve(
-        req.request_id, confirmation=service.confirmation_for(req)
-    )
+    grant = service.approve(req.request_id, confirmation=service.confirmation_for(req))
 
     from limu.core.application.deployment import deployment_implementations
 
@@ -134,9 +134,7 @@ def test_plan_deployment_apply_binds_grant_operation_id(tmp_path: Path) -> None:
     assert applied == ["basic"]
 
 
-def test_default_stores_follow_xdg_config_home(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_default_stores_follow_xdg_config_home(tmp_path: Path, monkeypatch) -> None:
     xdg = tmp_path / "xdg"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
 

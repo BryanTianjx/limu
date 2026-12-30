@@ -91,11 +91,7 @@ def _handle_memory_recall(
         query=query,
         budget=budget,
     )
-    items = (
-        list(response.get("results", []))
-        if isinstance(response, dict)
-        else []
-    )
+    items = list(response.get("results", [])) if isinstance(response, dict) else []
     return {
         "checks": [
             _namespace_check(operation, namespace, bank_id),

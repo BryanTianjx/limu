@@ -247,9 +247,7 @@ def read_commands_with_errors(
         try:
             rc = int(parts[1])
         except ValueError:
-            errors.append(
-                _parse_error(lineno, "exit code is not an integer", line)
-            )
+            errors.append(_parse_error(lineno, "exit code is not an integer", line))
             continue
         records.append(
             {
@@ -491,9 +489,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     evidence_dir = Path(args.evidence_dir)
-    records, parse_errors = read_commands_with_errors(
-        evidence_dir / "commands.tsv"
-    )
+    records, parse_errors = read_commands_with_errors(evidence_dir / "commands.tsv")
 
     expect_complete = (
         args.expect_complete

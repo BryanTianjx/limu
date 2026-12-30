@@ -405,9 +405,7 @@ class RestoreManager:
         container = container or self._resolve_container()
         # The upstream restore path truncates and re-inserts rows but does not
         # create the schema; the target must already be migrated.
-        self._run_migration(
-            container, self._embedding_dimension_from_zip(artifact)
-        )
+        self._run_migration(container, self._embedding_dimension_from_zip(artifact))
         self._sync_embedding_dimensions(artifact, container)
         command = [
             "docker",
@@ -494,7 +492,7 @@ class RestoreManager:
         """Run SQL through the image's embedded pg0 psql (no PATH entry)."""
         command = (
             "PGPASSWORD=${PGPASSWORD:-hindsight} "
-            "\"$(ls /home/hindsight/.pg0/installation/*/bin/psql | sort -V | tail -1)\" "
+            '"$(ls /home/hindsight/.pg0/installation/*/bin/psql | sort -V | tail -1)" '
             "-v ON_ERROR_STOP=1 -h 127.0.0.1 -U hindsight -d hindsight -Atc "
             + shlex.quote(sql)
         )
@@ -505,9 +503,7 @@ class RestoreManager:
             timeout=300,
         )
 
-    def _sync_embedding_dimensions(
-        self, artifact: Path, container: str
-    ) -> None:
+    def _sync_embedding_dimensions(self, artifact: Path, container: str) -> None:
         """Match every table's embedding column to its backup dimension.
 
         ``run-db-migration --embedding-dimension N`` only enforces N on the

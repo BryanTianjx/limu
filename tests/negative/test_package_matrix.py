@@ -260,9 +260,7 @@ def test_neg_pkg_002_missing_provider_fails_clearly() -> None:
     # to the SDK's MemAssure client, which guards the provider import.
     # The guard contract is therefore satisfied transitively through the
     # SDK. Assert that the MCP server constructs a MemAssure client.
-    assert (
-        "LIMU(" in mcp_src or "limu.sdk" in mcp_src or "from limu.sdk" in mcp_src
-    ), (
+    assert "LIMU(" in mcp_src or "limu.sdk" in mcp_src or "from limu.sdk" in mcp_src, (
         "the MCP server must delegate provider construction to the SDK, "
         "which guards missing-provider failures clearly"
     )

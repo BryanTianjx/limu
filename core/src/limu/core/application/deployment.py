@@ -121,9 +121,7 @@ def plan_deployment(
     plan = build_deployment_plan(mode, context.operations)
     execution_mode = ExecutionMode.PLAN if plan_only else ExecutionMode.APPLY
     bound_operation_id = (
-        None
-        if plan_only
-        else (operation_id or grant_operation_id(context, grant_id))
+        None if plan_only else (operation_id or grant_operation_id(context, grant_id))
     )
     outcome = context.executor.run(
         operation_type=DEPLOY_PLAN_OPERATION if plan_only else DEPLOY_APPLY_OPERATION,

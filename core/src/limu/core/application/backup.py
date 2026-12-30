@@ -9,7 +9,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from limu.core.application import UseCaseContext, UseCaseResult, check, grant_operation_id
+from limu.core.application import (
+    UseCaseContext,
+    UseCaseResult,
+    check,
+    grant_operation_id,
+)
 from limu.core.contracts.isolation import ISOLATION_PROOF_KEY, ISOLATION_RESOURCE_KEY
 from limu.core.contracts.operation_types import (
     BACKUP_CREATE,

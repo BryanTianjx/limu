@@ -63,7 +63,9 @@ from limu.mcp.server import StdioServer
 from limu.sdk import LIMU
 
 
-def _principal(principal_id: str, roles: tuple[PrincipalRole, ...]) -> PrincipalIdentity:
+def _principal(
+    principal_id: str, roles: tuple[PrincipalRole, ...]
+) -> PrincipalIdentity:
     return PrincipalIdentity(
         principal_id=principal_id,
         display_name=principal_id,
@@ -291,9 +293,7 @@ def test_r1_03_mcp_refuses_expired_grant_and_never_calls_provider(
     assert ops.side_effect_calls == []
 
 
-def test_r1_03_mcp_refuses_single_use_grant_replay(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_r1_03_mcp_refuses_single_use_grant_replay(tmp_path: Path, monkeypatch) -> None:
     server, _client, auth, _store_path, ops, *_ = _setup_mcp(
         tmp_path, monkeypatch, clock_ts=4_000_000_000.0
     )
@@ -393,9 +393,7 @@ def test_r1_03_mcp_refuses_self_approval_and_approver_as_executor(
         plan=plan,
     )
     with pytest.raises(AuthorizationDenied):
-        self_auth.approve(
-            req.request_id, confirmation=self_auth.confirmation_for(req)
-        )
+        self_auth.approve(req.request_id, confirmation=self_auth.confirmation_for(req))
 
     # 2. Even if an on-disk grant was approved by client:mcp (e.g. forged or
     # different requester), client:mcp cannot claim & execute its own approval.

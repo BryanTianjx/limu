@@ -78,8 +78,7 @@ def build_core_context(
     def _default_approver(request: Any = None, confirmation: Any = None) -> Any:
         if request is None:
             raise RuntimeError(
-                "the request being approved was not supplied to the "
-                "approver resolver"
+                "the request being approved was not supplied to the approver resolver"
             )
         return resolve_approver_principal(
             request,

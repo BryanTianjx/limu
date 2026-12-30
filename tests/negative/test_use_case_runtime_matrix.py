@@ -124,7 +124,9 @@ class _MatrixOperations:
     def deployment_tree(self) -> Dict[str, Any]:
         return {"installed": True, "compose_file": "/tmp/compose.yaml", "detail": "ok"}
 
-    def recall_memory(self, *, bank_id: str, query: str, budget: str = "mid") -> Dict[str, Any]:
+    def recall_memory(
+        self, *, bank_id: str, query: str, budget: str = "mid"
+    ) -> Dict[str, Any]:
         return {"bank_id": bank_id, "results": [], "total": 0}
 
     def retain_memory(self, **kwargs: Any) -> Dict[str, Any]:
@@ -184,9 +186,13 @@ def _assert_matrix_row(spec: UseCaseSpec, tmp_path: Path) -> None:
     if spec.side_effecting:
         assert spec.requires_grant is True
         assert result.refused is True, f"{spec.use_case} must refuse without grant"
-        assert ops.side_effects == [], f"{spec.use_case} leaked side effects without grant"
+        assert ops.side_effects == [], (
+            f"{spec.use_case} leaked side effects without grant"
+        )
     else:
-        assert result.refused is False, f"{spec.use_case} unexpectedly refused: {result.error}"
+        assert result.refused is False, (
+            f"{spec.use_case} unexpectedly refused: {result.error}"
+        )
         assert ops.side_effects == []
 
     if spec.produces_evidence:
@@ -214,7 +220,9 @@ def test_matrix_negative_self_tests_fail_when_contract_violated(tmp_path: Path) 
     context = build_core_context(
         provider=_MatrixProvider(),
         operations=ops,
-        authorization=AuthorizationService(store=AuthorizationStore(tmp_path / "auth.json")),
+        authorization=AuthorizationService(
+            store=AuthorizationStore(tmp_path / "auth.json")
+        ),
         evidence=EvidenceStore(tmp_path / "evidence"),
         events=JsonlEventStore(tmp_path / "events.jsonl"),
         namespace_policy=NamespacePolicyStore(tmp_path / "namespaces.json"),

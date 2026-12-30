@@ -45,6 +45,8 @@ def schema_file() -> Path:
 def routing_file() -> Path:
     """Resolve ``ROUTING.md`` under the active manifest root."""
     return manifest_root() / "ROUTING.md"
+
+
 # Provisioning state lives in the user's private state directory. The file
 # itself holds memory metadata (bank ids, seed digests, operation ids), so
 # it must never be readable by another account on the same host (P2-6).

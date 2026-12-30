@@ -147,9 +147,7 @@ class EvidenceStore:
                 When None, verification is integrity-only and says so.
         """
         self.directory = (
-            Path(directory)
-            if directory
-            else default_layout().evidence_dir()
+            Path(directory) if directory else default_layout().evidence_dir()
         )
         self.redaction_level = redaction_level
         self.integrity = integrity

@@ -83,9 +83,7 @@ def _cli_runs() -> None:
         [str(executable), "--help"], capture_output=True, text=True, timeout=120
     )
     if result.returncode != 0:
-        raise CheckFailed(
-            f"the limu console script failed: {result.stderr[-400:]}"
-        )
+        raise CheckFailed(f"the limu console script failed: {result.stderr[-400:]}")
     if "Usage" not in result.stdout:
         raise CheckFailed("the limu console script printed no usage")
 

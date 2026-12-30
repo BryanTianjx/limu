@@ -90,10 +90,14 @@ class NamespaceBinding:
                 f"got {bank_id!r}"
             )
         readers = tuple(
-            sorted({str(x).strip() for x in (data.get("readers") or []) if str(x).strip()})
+            sorted(
+                {str(x).strip() for x in (data.get("readers") or []) if str(x).strip()}
+            )
         )
         writers = tuple(
-            sorted({str(x).strip() for x in (data.get("writers") or []) if str(x).strip()})
+            sorted(
+                {str(x).strip() for x in (data.get("writers") or []) if str(x).strip()}
+            )
         )
         return cls(
             namespace=ns,

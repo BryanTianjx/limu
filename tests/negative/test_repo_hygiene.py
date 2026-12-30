@@ -264,7 +264,6 @@ def test_neg_repo_003_deploy_scripts_do_not_reference_removed_toolkit() -> None:
         assert "toolkit/scripts/hindsight_backup_cron.sh" not in path.read_text()
 
 
-
 def test_neg_repo_003_private_operational_report_is_not_in_product_repo() -> None:
     """Private host-specific evaluation reports stay in the private deployment repo."""
     private_only_paths = ("memory-bank/quality-eval.md",)

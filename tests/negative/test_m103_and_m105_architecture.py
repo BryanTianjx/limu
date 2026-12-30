@@ -50,8 +50,12 @@ def test_m1_03_cli_sdk_and_core_factory_share_guards_and_deployment_mode(
         operations_factory=lambda: object(),
     )
 
-    assert list(cli_ctx.executor.guards._order) == list(sdk_client.executor.guards._order)
-    assert list(core_ctx.executor.guards._order) == list(sdk_client.executor.guards._order)
+    assert list(cli_ctx.executor.guards._order) == list(
+        sdk_client.executor.guards._order
+    )
+    assert list(core_ctx.executor.guards._order) == list(
+        sdk_client.executor.guards._order
+    )
     assert cli_ctx.executor._deployment_mode is sdk_client.executor._deployment_mode
     assert core_ctx.executor._deployment_mode is sdk_client.executor._deployment_mode
 

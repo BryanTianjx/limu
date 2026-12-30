@@ -1067,7 +1067,9 @@ app.add_typer(memory_app, name="memory")
 def memory_recall(
     namespace: str = typer.Option(..., "--namespace", help="Target namespace."),
     query: str = typer.Option(..., "--query", help="Search query."),
-    budget: str = typer.Option("mid", "--budget", help="Recall budget: low | mid | high."),
+    budget: str = typer.Option(
+        "mid", "--budget", help="Recall budget: low | mid | high."
+    ),
     mode: str = typer.Option("basic", "--mode"),
     output: str = _output_option,
     redaction: str = _redaction_option,

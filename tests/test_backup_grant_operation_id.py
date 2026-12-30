@@ -54,9 +54,7 @@ def _context() -> tuple[_Executor, UseCaseContext]:
 
 def test_create_backup_runs_under_grant_bound_operation_id() -> None:
     executor, context = _context()
-    result = create_backup(
-        context, label="rev012-drill", mode="basic", grant_id="g1"
-    )
+    result = create_backup(context, label="rev012-drill", mode="basic", grant_id="g1")
     assert executor.calls[0]["operation_id"] == "op_grant"
     assert result.operation_id == "op_grant"
 

@@ -245,7 +245,9 @@ def discover_executor_use_cases() -> Tuple[str, ...]:
         mod = f"limu.core.application.{path.stem}"
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
-                src = ast.get_source_segment(path.read_text(encoding="utf-8"), node) or ""
+                src = (
+                    ast.get_source_segment(path.read_text(encoding="utf-8"), node) or ""
+                )
                 if ".executor.run(" in src:
                     found.append(f"{mod}:{node.name}")
     return tuple(sorted(found))

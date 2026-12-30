@@ -254,9 +254,7 @@ def test_m108_the_environment_may_still_raise_the_level(tmp_path, monkeypatch):
         tmp_path / "absent.json",
     )
 
-    resolved = resolve_deployment_mode(
-        environ={"LIMU_DEPLOYMENT_MODE": "production"}
-    )
+    resolved = resolve_deployment_mode(environ={"LIMU_DEPLOYMENT_MODE": "production"})
 
     assert resolved.mode.value == "production"
     assert resolved.source is DeploymentModeSource.ENVIRONMENT

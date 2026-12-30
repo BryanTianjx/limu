@@ -813,7 +813,11 @@ def namespace_guard(
         context.metadata.pop("namespace_decision", None)
 
         principal = context.principal
-        if principal is None or principal.trust_level is TrustLevel.UNTRUSTED or not principal.is_verified:
+        if (
+            principal is None
+            or principal.trust_level is TrustLevel.UNTRUSTED
+            or not principal.is_verified
+        ):
             context.guard_reasons["namespace"] = (
                 "caller principal is missing, untrusted, or unverified"
             )

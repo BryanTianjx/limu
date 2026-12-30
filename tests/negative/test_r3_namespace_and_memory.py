@@ -140,7 +140,9 @@ class _FakeMemoryOperations:
     def test_restore(
         self, target: str, *, container_name: str = "hindsight-restore-drill"
     ) -> RestoreResult:
-        return RestoreResult(target=target, container_name=container_name, restore_verified=False)
+        return RestoreResult(
+            target=target, container_name=container_name, restore_verified=False
+        )
 
     def plan_deployment(self, mode: str) -> DeploymentPlan:
         return DeploymentPlan(mode=mode, commands=[], checks=[])
@@ -200,7 +202,12 @@ class _FakeMemoryOperations:
                 "async": async_write,
             }
         )
-        return {"id": memory_id, "bank_id": bank_id, "stored": True, "async": async_write}
+        return {
+            "id": memory_id,
+            "bank_id": bank_id,
+            "stored": True,
+            "async": async_write,
+        }
 
     def update_memory(
         self, *, bank_id: str, memory_id: str, payload: Dict[str, Any]
@@ -400,9 +407,7 @@ def test_namespace_guard_isolation_and_fail_closed(tmp_path: Path) -> None:
     assert ops.calls == []
 
     # Raw bank IDs without namespace prefix are refused.
-    res_raw = mcp.call_tool(
-        "memory_recall", {"namespace": "proj-limu", "query": "*"}
-    )
+    res_raw = mcp.call_tool("memory_recall", {"namespace": "proj-limu", "query": "*"})
     assert res_raw["refused"] is True
     assert res_raw["exit_code"] == int(ExitCode.REFUSED)
     assert ops.calls == []
@@ -470,8 +475,12 @@ def test_r3_multi_agent_shared_memory_and_revocation(tmp_path: Path) -> None:
     ns = "project:limu_alpha"
 
     policy.grant_access(ns, principal_id="agent:hermes:dev", access=("read", "write"))
-    policy.grant_access(ns, principal_id="agent:codex:default", access=("read", "write"))
-    policy.grant_access(ns, principal_id="agent:cursor:default", access=("read", "write"))
+    policy.grant_access(
+        ns, principal_id="agent:codex:default", access=("read", "write")
+    )
+    policy.grant_access(
+        ns, principal_id="agent:cursor:default", access=("read", "write")
+    )
 
     hermes_client, hermes_mcp, hermes_auth = _build_agent_mcp(
         tmp_path, host="hermes", profile="dev", ops=ops, policy_store=policy
@@ -627,7 +636,9 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     cursor_path = tmp_path / ".cursor" / "mcp.json"
     cursor_path.parent.mkdir(parents=True, exist_ok=True)
     cursor_path.write_text(
-        json.dumps({"mcpServers": {"hindsight": {"url": "http://127.0.0.1:8888/mcp/"}}}),
+        json.dumps(
+            {"mcpServers": {"hindsight": {"url": "http://127.0.0.1:8888/mcp/"}}}
+        ),
         encoding="utf-8",
     )
     cursor = host_adapters.CursorAdapter()
@@ -669,7 +680,9 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     assert "server-everything" not in codex_path.read_text(encoding="utf-8")
 
     # Hermes: updates existing hindsight/config.json AND configures config.yaml with limu-mcp.
-    hermes_hindsight = tmp_path / ".hermes" / "profiles" / "alpha" / "hindsight" / "config.json"
+    hermes_hindsight = (
+        tmp_path / ".hermes" / "profiles" / "alpha" / "hindsight" / "config.json"
+    )
     hermes_hindsight.parent.mkdir(parents=True, exist_ok=True)
     hermes_hindsight.write_text(json.dumps({"mode": "embedded"}), encoding="utf-8")
     hermes = host_adapters.HermesAdapter()
@@ -678,7 +691,10 @@ def test_host_adapters_configure_limu_mcp_and_reject_direct_bypass(
     assert hermes_verify["ok"] is True
     assert len(hermes_verify["mcp_configs"]) == 2
     assert any(c["path"].endswith("config.yaml") for c in hermes_verify["mcp_configs"])
-    assert json.loads(hermes_hindsight.read_text(encoding="utf-8"))["api_url"] == "http://127.0.0.1:8888"
+    assert (
+        json.loads(hermes_hindsight.read_text(encoding="utf-8"))["api_url"]
+        == "http://127.0.0.1:8888"
+    )
 
 
 # ── 6. CLI namespace & memory smoke ──────────────────────────────────────
@@ -751,7 +767,10 @@ def test_stdio_server_emits_mcp_call_tool_result_envelope(tmp_path: Path) -> Non
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": "memory_recall", "arguments": {"namespace": "PMem", "query": "x"}},
+            "params": {
+                "name": "memory_recall",
+                "arguments": {"namespace": "PMem", "query": "x"},
+            },
         }
     )
     assert denied is not None

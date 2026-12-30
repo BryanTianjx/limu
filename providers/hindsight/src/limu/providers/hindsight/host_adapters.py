@@ -52,9 +52,7 @@ class ClientAdapter:
     name: str = "generic"
     label: str = "Generic MCP client"
 
-    def __init__(
-        self, name: Optional[str] = None, label: Optional[str] = None
-    ) -> None:
+    def __init__(self, name: Optional[str] = None, label: Optional[str] = None) -> None:
         if name is not None:
             self.name = name
         if label is not None:
@@ -147,7 +145,11 @@ class ClientAdapter:
         if dry_run:
             return {"installed": False, "dry_run": True, "target": str(dest)}
         if not src.is_dir():
-            return {"installed": False, "dry_run": False, "reason": f"missing skill dir {src}"}
+            return {
+                "installed": False,
+                "dry_run": False,
+                "reason": f"missing skill dir {src}",
+            }
         dest_root.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src, dest, dirs_exist_ok=True)
         return {"installed": True, "dry_run": False, "target": str(dest)}
@@ -267,9 +269,11 @@ class HermesAdapter(ClientAdapter):
         version = ""
         pyproject = agent_dir / "pyproject.toml"
         if pyproject.is_file():
-            for line in pyproject.read_text(encoding="utf-8", errors="replace").splitlines():
+            for line in pyproject.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines():
                 if line.strip().startswith("version"):
-                    version = line.split("=", 1)[-1].strip().strip('"\'')
+                    version = line.split("=", 1)[-1].strip().strip("\"'")
                     break
         if not version and (hermes_bin or (HOME / ".hermes").is_dir()):
             version = "installed"
@@ -299,7 +303,10 @@ class HermesAdapter(ClientAdapter):
             p.name
             for p in profiles_root.iterdir()
             if p.is_dir()
-            and ((p / "hindsight" / "config.json").is_file() or (p / "config.yaml").is_file())
+            and (
+                (p / "hindsight" / "config.json").is_file()
+                or (p / "config.yaml").is_file()
+            )
         )
 
     def targets(self) -> List[ConfigTarget]:
@@ -422,7 +429,9 @@ class HermesAdapter(ClientAdapter):
             try:
                 cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
             except yaml.YAMLError as exc:
-                mcp_results.append({"path": str(cfg_path), "ok": False, "error": str(exc)})
+                mcp_results.append(
+                    {"path": str(cfg_path), "ok": False, "error": str(exc)}
+                )
                 continue
             servers = cfg_data.get("mcp_servers") or {}
             if not isinstance(servers, dict):
@@ -430,11 +439,10 @@ class HermesAdapter(ClientAdapter):
             limu_servers = {
                 k: v
                 for k, v in servers.items()
-                if _is_limu_mcp_spec(v, self.name) and v.get("enabled", True) is not False
+                if _is_limu_mcp_spec(v, self.name)
+                and v.get("enabled", True) is not False
             }
-            bypasses = [
-                k for k, v in servers.items() if _is_direct_upstream_bypass(v)
-            ]
+            bypasses = [k for k, v in servers.items() if _is_direct_upstream_bypass(v)]
             all_bypasses.extend(f"{cfg_path}:{k}" for k in bypasses)
             mcp_results.append(
                 {
@@ -554,7 +562,10 @@ class CodexAdapter(ClientAdapter):
             )
             existing = _strip_toml_section(existing, "hindsight")
             prefix = (existing + "\n") if existing else ""
-            path.write_text(prefix + entry.lstrip("\n") if not prefix else prefix + entry, encoding="utf-8")
+            path.write_text(
+                prefix + entry.lstrip("\n") if not prefix else prefix + entry,
+                encoding="utf-8",
+            )
         else:
             path.write_text(entry.lstrip("\n"), encoding="utf-8")
         try:
