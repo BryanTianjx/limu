@@ -58,7 +58,7 @@ def routing_file() -> Path:
 # Provisioning state lives in the user's private state directory. The file
 # itself holds memory metadata (bank ids, seed digests, operation ids), so
 # it must never be readable by another account on the same host (P2-6).
-STATE = Path.home() / ".hindsight/state/provisioning-state.json"
+STATE = Path.home() / ".limu/state/provisioning-state.json"
 STATE_DIR = STATE.parent
 
 # ── file permission policy (P2-6) ──────────────────────────────────────

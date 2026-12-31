@@ -1,11 +1,12 @@
 {
   "schema_version": "1.0",
   "version": 1,
-  "bank_id": "personal",
-  "name": "Personal",
+  "bank_id": "personal-memo",
+  "name": "Personal Memo",
   "purpose": "personal_long_term_context",
   "description": "",
-  "mission": "记录用户的长期上下文：工作范围、偏好、协作方式与跨项目延续性事实。",
+  "mission": "记录用户 Bryan 的长期上下文：工作范围、偏好、协作方式与跨项目延续性事实。",
+  "aligned_with": "hermes personal-memo (2026-12-31)",
   "ownership": {
     "type": "personal",
     "project_id": "private"
@@ -31,7 +32,7 @@
   "provisioning": {
     "bank_policy": "ensure_present",
     "seed": {
-      "enabled": true,
+      "enabled": false,
       "source": "seed.md",
       "mode": "once_per_seed_revision"
     }

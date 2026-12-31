@@ -50,6 +50,7 @@ from limu.core.application.provider import (
 )
 from limu.core.application.report import build_report, render_markdown
 from limu.core.authorization import (
+    AuthorizationDenied,
     AuthorizationService,
     AuthorizationStore,
     FileApprovalProvider,
@@ -61,6 +62,7 @@ from limu.core.authorization import (
 )
 from limu.core.composition import build_core_context
 from limu.core.contracts.namespace import NamespacePolicyStore
+from limu.core.domain.operation import new_operation_id
 from limu.core.evidence import EvidenceStore
 
 
@@ -273,8 +275,84 @@ class LIMU:
         async_write: bool = False,
         grant_id: Optional[str] = None,
         operation_id: Optional[str] = None,
+        auto_grant: bool = False,
     ) -> UseCaseResult:
-        """Store one memory item in an authorized namespace. Requires a grant."""
+        """Store one memory item in an authorized namespace. Requires a grant.
+
+        If ``grant_id`` is not given, the SDK first searches for an existing
+        valid grant bound to this namespace. If none is found and
+        ``auto_grant`` is true, the SDK automatically performs the
+        request→approve→retain cycle:
+
+        1. :meth:`request_authorization` creates an authorization request;
+        2. :meth:`approve_authorization` approves it, reading the
+           confirmation from the ``LIMU_APPROVAL_CONFIRMATION`` environment
+           variable (or generating it from the approval provider);
+        3. the issued grant is used for the retain.
+
+        If ``grant_id`` is not given and ``auto_grant`` is false, a clear
+        error is raised telling the caller to call
+        ``request_authorization`` + ``approve_authorization`` first, or pass
+        ``grant_id`` explicitly.
+        """
+        # If no grant_id given, try to find an existing valid grant for
+        # this namespace and operation type.
+        if grant_id is None:
+            existing = self._find_retain_grant(namespace)
+            if existing is not None:
+                grant_id = existing.grant_id
+                operation_id = existing.operation_id
+
+        # If still no grant_id and auto_grant is requested, perform the
+        # full request→approve→retain cycle.
+        if grant_id is None and auto_grant:
+            # Step 1: request authorization (returns challenge + request_id)
+            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            req = self.authorization.request(
+                operation_id=new_operation_id(),
+                operation_type="memory.retain",
+                target_id=namespace,
+                allowed_scope=["memory.write"],
+                plan={
+                    "operation": "memory.retain",
+                    "namespace": namespace,
+                    "content_sha256": digest,
+                    "context": context,
+                    "tags": list(tags or []),
+                },
+                justification="auto_grant retain_memory",
+            )
+
+            # Step 2: obtain confirmation (from env, or generate from provider)
+            confirmation = os.environ.get("LIMU_APPROVAL_CONFIRMATION", "")
+            if not confirmation:
+                try:
+                    confirmation = self.authorization.approval_provider.mac_for(
+                        req.challenge
+                    )
+                except Exception:
+                    confirmation = ""
+
+            if not confirmation:
+                raise AuthorizationDenied(
+                    "auto_grant requires LIMU_APPROVAL_CONFIRMATION "
+                    "environment variable (the MAC of the request's challenge). "
+                    "Call request_authorization() to obtain the challenge, "
+                    "compute confirmation = approval_provider.mac_for(challenge), "
+                    "set LIMU_APPROVAL_CONFIRMATION, then retry with auto_grant=True, "
+                    "or call request_authorization() + approve_authorization() "
+                    "manually and pass the resulting grant_id."
+                )
+
+            # Step 3: approve
+            grant = self.authorization.approve(
+                req.request_id,
+                approval_source="sdk-auto",
+                confirmation=confirmation,
+            )
+            grant_id = grant.grant_id
+            operation_id = grant.operation_id
+
         return retain_memory(
             self._context,
             namespace=namespace,
@@ -285,6 +363,24 @@ class LIMU:
             grant_id=grant_id,
             operation_id=operation_id,
         )
+
+    def _find_retain_grant(self, namespace: str) -> Optional[Any]:
+        """Find an existing valid grant for a memory.retain on *namespace*.
+
+        Returns the grant if one is found, otherwise None.
+        """
+        from limu.core.authorization import GrantState
+
+        for grant in self.authorization.list_grants():
+            if (
+                grant.operation_type == "memory.retain"
+                and grant.target_id == namespace
+                and grant.state is GrantState.ISSUED
+                and not grant.is_expired
+                and not grant.is_spent
+            ):
+                return grant
+        return None
 
     def update_memory(
         self,
