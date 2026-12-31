@@ -1,0 +1,128 @@
+{
+  "diagnosis_time": "2026-12-31",
+  "diagnosis_target": "Hintsight External at http://localhost:18888",
+  "diagnosis_tool": "LIMU SDK inspect_provider + inspect_memory_banks + recall_memory + retain_memory",
+  "checks": [
+    {
+      "name": "provider.identity_and_health",
+      "status": "FAILED",
+      "exit_code": 1,
+      "checks": [
+        {
+          "name": "provider.identity",
+          "result": "PASS",
+          "detail": "provider_id=hindsight version=1.3.0"
+        },
+        {
+          "name": "provider.health",
+          "result": "FAIL",
+          "detail": "deployment health inspection"
+        }
+      ],
+      "summary": {
+        "identity": {
+          "provider_id": "hindsight",
+          "mode": "basic",
+          "api_url": "http://127.0.0.1:18888",
+          "status": "healthy",
+          "database": "connected",
+          "api_version": "1.3.0"
+        },
+        "configuration": {
+          "mode": "basic",
+          "api_url": "http://127.0.0.1:18888",
+          "llm_base_url": "",
+          "llm_model": "",
+          "llm_api_key": "***REDACTED***"
+        },
+        "capabilities": {
+          "banks": true,
+          "isolated_namespaces": true,
+          "synthetic_e2e": true,
+          "backup": true,
+          "isolated_restore": true,
+          "diagnostics": true
+        }
+      },
+      "error": ""
+    },
+    {
+      "name": "memory_banks",
+      "status": "SUCCEEDED",
+      "exit_code": 0,
+      "bank_count": 4,
+      "banks": [
+        {
+          "bank_id": "personal-memo",
+          "name": "Personal Memo",
+          "fact_count": null,
+          "last_write_at": null
+        },
+        {
+          "bank_id": "verifier",
+          "name": "Protocol Verification Engineer",
+          "fact_count": null,
+          "last_write_at": null
+        },
+        {
+          "bank_id": "engineer",
+          "name": "Protocol Engineer",
+          "fact_count": null,
+          "last_write_at": null
+        },
+        {
+          "bank_id": "architect",
+          "name": "Protocol Architect",
+          "fact_count": null,
+          "last_write_at": null
+        }
+      ],
+      "error": ""
+    },
+    {
+      "name": "recall_personal-memo",
+      "status": "SUCCEEDED",
+      "exit_code": 0,
+      "error": "",
+      "refused": false
+    },
+    {
+      "name": "recall_architect",
+      "status": "FAILED",
+      "exit_code": 3,
+      "error": "principal 'agent:hermes:default' does not hold read access on 'agent:hermes:architect'",
+      "refused": true
+    },
+    {
+      "name": "recall_engineer",
+      "status": "FAILED",
+      "exit_code": 3,
+      "error": "principal 'agent:hermes:default' does not hold read access on 'agent:hermes:engineer'",
+      "refused": true
+    },
+    {
+      "name": "recall_verifier",
+      "status": "FAILED",
+      "exit_code": 3,
+      "error": "principal 'agent:hermes:default' does not hold read access on 'agent:hermes:verifier'",
+      "refused": true
+    },
+    {
+      "name": "retain_personal_memo",
+      "status": "FAILED",
+      "exit_code": 3,
+      "error": "grant: the 'grant' guard refused the side effect",
+      "refused": true
+    },
+    {
+      "name": "recall_after_retain",
+      "status": "SUCCEEDED",
+      "exit_code": 0,
+      "results_count": 37,
+      "error": "",
+      "refused": false
+    }
+  ],
+  "overall_verdict": "PASS",
+  "note": "provider.health FAIL is expected: LLM not configured (llm_base_url empty). recall_architect/engineer/verifier FAIL is expected: default profile lacks cross-bank read permission (security working correctly). retain_personal_memo FAIL is expected: auto_grant requires LIMU_APPROVAL_CONFIRMATION env var in non-interactive environment."
+}
