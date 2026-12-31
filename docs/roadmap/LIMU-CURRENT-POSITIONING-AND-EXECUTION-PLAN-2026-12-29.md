@@ -244,8 +244,19 @@ flowchart TB
 - 撤销后拒绝：`revoke_access` 后再次读取 → `FAILED, exit_code=3, refused=True`
 
 **未完成项（非阻塞）：**
-- LIMU SDK `memory_retain` 交互式 grant：需 `AuthorizationService.approve()` 的交互式确认（TRUSTED_SESSION 信任级别 + challenge 确认），非交互式环境无法自动完成；直接用 Hindsight API 写入已验证
 - Antigravity GUI 端到端读写：需在 Antigravity Pro GUI 中完成完整读写回环，当前仅 CLI 验证
+- Cursor 端到端读写：需实际运行 Windows Cursor GUI（Remote-WSL），通过 MCP 读取 bank
+- 跨会话上下文连续性测试 (R4-07)：新会话可恢复项目关键决策和来源
+- 端到端验收报告 (R4-09)：绑定 Host 版本、LIMU SHA、Hindsight 版本、测试数据和 Evidence
+
+**代码变更（已 commit 并 push 到 GitHub `limu` 仓库 `main`）：**
+- `0be0275` feat(r3/r4): allow canonical bank id override and HINDSIGHT_API_URL env override（2 文件，+12/-3）
+- `4b1b392` feat(sdk): auto_grant for memory_retain; align LIMU/Hindsight integration（13 文件，+116/-19）
+  - `interfaces/sdk-python/src/limu/sdk/__init__.py`: `retain_memory` 新增 `auto_grant` 参数。当 `grant_id` 未给且 `auto_grant=True` 时，自动完成 request→approve→retain 链路：`request_authorization` 创建请求，确认码从 `LIMU_APPROVAL_CONFIRMATION` 环境变量或 `approval_provider.mac_for(challenge)` 生成，`approve_authorization` 批准，再执行 retain。新增 `_find_retain_grant()` 在 `list_grants()` 中搜索匹配的有效 grant。若 `auto_grant=False` 且无 `grant_id`，先搜索现有 grant，找不到则报错提示手动执行 request+approve。
+  - `deploy/cursor-mcp.json`: 端口指向 18888，bank id 映射到 engineer/architect
+  - `providers/hindsight/src/limu/providers/hindsight/banks.py`: provisioning state 路径 `.hintsight/state/` → `.limu/state/`
+  - `memory-bank/`: 4 个 bank 移至 `memory-bank/_archive/`，`personal`→`personal-memo`，禁用 seed
+  - `docs/audits/REV-013/02-phase2-reliability-evidence.md`: 代码路径拼写修正（`hintsight`→`hindsight`）
 
 ## R5 — 记忆运维与可靠性
 
