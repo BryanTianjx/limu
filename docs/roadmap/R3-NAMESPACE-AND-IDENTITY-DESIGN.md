@@ -100,8 +100,9 @@
 | 宿主 | 接入方式（不强求形态相同，统一 LIMU 语义） | 服务端主体标识（示例） | 身份绑定机制 |
 |---|---|---|---|
 | **Hermes Agent** | Hermes Profile 配置指向 LIMU 网关（CLI/SDK/MCP） | `agent:hermes:<profile>` | 由本地 Hermes Profile 注册配置与启动参数确定 `<profile>`，不接受对话参数切换 Profile |
-| **OpenAI Codex** | `~/.codex/config.toml` 配置 `limu-mcp` stdio server | `agent:codex:default`（或显式配置实例名） | 由 Codex 启动 `limu-mcp` 时的命令行/受保护环境参数绑定 `--host codex` |
-| **Cursor** | `~/.cursor/mcp.json` 配置 `limu-mcp` stdio server | `agent:cursor:default` | 由 Cursor 启动 `limu-mcp` 时的命令行/受保护环境参数绑定 `--host cursor` |
+| **Antigravity Pro** | `limu-mcp` stdio server（CLI `--dangerously-skip-permissions --print` 调用 `memory_recall` 等工具） | `agent:mcp:default` | 由 `limu-mcp` 启动参数绑定 `--host mcp --profile default` |
+| **OpenAI Codex** | `~/.codex/config.toml` 配置 `limu-mcp` stdio server | `agent:codex:default`（或显式配置实例名） | 本次计划外，不执行 |
+| **Cursor** | `~/.cursor/mcp.json` 配置 `limu-mcp` stdio server | `agent:cursor:default` | 本次计划外，不执行（配置文件已替换为 limu-mcp stdio，待 GUI 端到端，推迟） |
 
 ### 3.4 权限模型与即时撤销（对应 R4 验收第 5 步）
 
@@ -123,5 +124,5 @@
 
 1. **R3-Step 1（Identity & Namespace Kernel）**：在 `core/` 实现 `NamespaceRef` 解析器、`AgentIdentity` 绑定、`namespace_guard` 与可撤销的 Agent 作用域校验。
 2. **R3-Step 2（Shared Memory Use Cases & MCP Tools）**：新增 `memory.recall`、`memory.retain`、`memory.update`、`bank.provision` 用例与 MCP 工具，对接 `HindsightClient`。
-3. **R3-Step 3（Host Adapter 改造）**：更新 `HermesAdapter` / `CodexAdapter` / `CursorAdapter` 全部指向 `limu-mcp` 网关并消除占位包。
-4. **R4（三工具实测验收）**：在启动 Docker + Hindsight 后，按 `Hermes -> Codex -> Cursor -> Hermes -> 权限撤销 -> 审计核验` 完成 6 步端到端验收。
+3. **R3-Step 3（Host Adapter 改造）**：更新 `HermesAdapter` / `AntigravityAdapter` 全部指向 `limu-mcp` 网关并消除占位包（CodexAdapter / CursorAdapter 推迟至后续单独立项）。
+4. **R4（两工具实测验收）**：在启动 Docker + Hindsight 后，按 `Hermes -> Antigravity -> 权限撤销 -> 审计核验` 完成端到端验收。

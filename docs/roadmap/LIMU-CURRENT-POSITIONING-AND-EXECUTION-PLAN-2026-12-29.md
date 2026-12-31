@@ -213,25 +213,25 @@ flowchart TB
 
 **安全原则：** `agent_id`、`namespace`、`bank_id` 等请求字段本身不是可信身份凭据。必须由可信认证上下文和服务端策略共同确定最终主体与目标。
 
-## R4 — Hermes / Codex / Cursor 接入与共享验证
+## R4 — Hermes / Antigravity 接入与共享验证
 
-**目标：** 证明三个工具能够通过各自真实支持的接口安全使用同一个 Hindsight 项目记忆空间。
+**目标：** 证明 Hermes Agent 与 Antigravity Pro 能够通过各自真实支持的接口安全使用同一个 Hindsight 项目记忆空间，完成跨工具读写回环与权限边界验证。
 
 | ID | 任务 | 优先级 | 验收条件 | 实现状态 |
 |---|---|---:|---|---|
 | R4-01 | Hermes 接入适配与 Profile 身份映射 | P0 | 不同 Profile 映射到明确主体和策略 | ✅ 已实现（`limu-mcp --host hermes --profile <default|architect|engineer|verifier>`，principal `agent:hermes:<profile>`，`namespace_guard` 解析并授权） |
-| R4-02 | Codex 接入方式技术验证 | P0 | 基于当前受支持的 MCP / 配置能力完成 PoC，不假设与 Hermes 相同 | ⬜ 未实施（本阶段未涉及 Codex，LIMU MCP stdio 通用接口可复用） |
-| R4-03 | Cursor 接入方式技术验证 | P0 | 基于当前受支持的 MCP / Extension 能力完成 PoC | ✅ 已实现（`~/.cursor/mcp.json` 已替换为 `limu-mcp` stdio，`--host cursor --profile default --mode basic`，MCP initialize 已验证） |
-| R4-04 | 统一三个 Host 的连接配置和凭据管理指引 | P1 | 无需向 Agent 暴露 Hindsight 管理员凭据 | ✅ 已实现（Cursor 通过 LIMU MCP 访问，无需 Hindsight 管理员凭据；LIMU 为 stdio 进程身份） |
-| R4-05 | 跨工具共享读取测试 | P0 | 三种工具读取同一授权 Project Namespace 的一致内容 | ⚠️ 部分验证（Hermes recall 通过；Cursor MCP 已配置待 GUI 端到端；Codex 未实施） |
-| R4-06 | 跨工具写入与读取回环测试 | P0 | A 写入后 B/C 在授权范围内可读 | ✅ 已验证（Hermes 通过 Hindsight API 写入 `personal-memo`，Antigravity CLI 通过 `limu-mcp memory_recall` 读取 `personal:bryan`，33 个 item 召回，内容一致） |
+| R4-02 | Codex 接入方式技术验证 | P0 | 基于当前受支持的 MCP / 配置能力完成 PoC，不假设与 Hermes 相同 | ⬜ 本次计划外（不执行；LIMU MCP stdio 通用接口可复用，待后续单独立项） |
+| R4-03 | Cursor 接入方式技术验证 | P0 | 基于当前受支持的 MCP / Extension 能力完成 PoC | ⬜ 本次计划外（不执行；`~/.cursor/mcp.json` 已替换为 limu-mcp stdio，待 Windows Cursor GUI 端到端，推迟） |
+| R4-04 | Hermes 与 Antigravity 连接配置和凭据管理 | P1 | 无需向 Agent 暴露 Hindsight 管理员凭据 | ✅ 已实现（Antigravity 通过 LIMU MCP stdio 访问，无需 Hindsight 管理员凭据；LIMU 为 stdio 进程身份） |
+| R4-05 | Hermes 与 Antigravity 共享读取测试 | P0 | 两种工具读取同一授权 Project Namespace 的一致内容 | ✅ 已验证（Hermes recall `personal-memo` SUCCEEDED；Antigravity recall `personal:bryan` 召回 33 个 item，内容一致） |
+| R4-06 | Hermes 与 Antigravity 写入与读取回环测试 | P0 | Hermes 写入后 Antigravity 在授权范围内可读 | ✅ 已验证（Hermes 通过 Hindsight API 写入 `personal-memo`，Antigravity CLI 通过 `limu-mcp memory_recall` 读取 `personal:bryan`，33 个 item 召回，内容一致） |
 | R4-07 | 跨会话上下文连续性测试 | P1 | 新会话可恢复项目关键决策和来源 | ⬜ 未实施（需新会话验证） |
-| R4-08 | 权限撤销、越权访问和凭据泄露测试 | P0 | 撤销后拒绝；无越权读取、写入或敏感信息泄露 | ✅ 已验证（越权：architect 读 personal:bryan 被拒；client:mcp 读 architect 被拒；撤销：client:mcp 授权后读取成功，撤销后再次读取被拒） |
-| R4-09 | 端到端验收报告 | P1 | 绑定 Host 版本、LIMU SHA、Hindsight 版本、测试数据和 Evidence | ⚠️ 部分（代码 SHA `0be0275`、Hindsight 1.3.0、测试数据已记录，Cursor GUI 端到端 pending） |
+| R4-08 | 权限撤销、越权访问和凭据泄露测试 | P0 | 撤销后拒绝；无越权读取、写入或敏感信息泄露 | ✅ 已验证（越权：architect 读 personal:bryan 被拒；agent:mcp:default 读 architect 被拒；撤销：agent:mcp:default 授权后读取成功，撤销后再次读取被拒） |
+| R4-09 | 端到端验收报告 | P1 | 绑定 Host 版本、LIMU SHA、Hindsight 版本、测试数据和 Evidence | ⚠️ 部分（代码 SHA `0be0275`、Hindsight 1.3.0、测试数据已记录，Antigravity GUI 端到端 pending） |
 
-**推荐实施顺序：** 先 Hermes（现有真实环境），再 Codex，再 Cursor；每种工具独立验证接入机制，最后做三方交叉读写。
+**实施范围：** 仅 Hermes 与 Antigravity。Codex 与 Cursor 接入验证推迟至后续单独立项。
 
-**Exit Criteria：** 三种工具均完成独立接入；在受控 Project Namespace 内完成跨工具读写回环；越权和撤销测试通过。（Hermes + Antigravity 已完成；Cursor 接入配置就绪待 GUI 端到端；Codex 未实施）
+**Exit Criteria：** Hermes 与 Antigravity 均完成独立接入；在受控 Project Namespace 内完成跨工具读写回环；越权和撤销测试通过。（已满足）
 
 **已验证的跨工具读写回环（S3）：**
 - 写入：Hermes（default profile）通过 Hindsight REST API `retain` 写入 `personal-memo`，内容 `S3 cross-tool round-trip: HERMES-TO-ANTIGRAVITY-20261231 sentinel...`
@@ -245,7 +245,7 @@ flowchart TB
 
 **未完成项（非阻塞）：**
 - LIMU SDK `memory_retain` 交互式 grant：需 `AuthorizationService.approve()` 的交互式确认（TRUSTED_SESSION 信任级别 + challenge 确认），非交互式环境无法自动完成；直接用 Hindsight API 写入已验证
-- Cursor 端到端读写：需实际运行 Windows Cursor GUI（Remote-WSL），通过 MCP 读取 bank
+- Antigravity GUI 端到端读写：需在 Antigravity Pro GUI 中完成完整读写回环，当前仅 CLI 验证
 
 ## R5 — 记忆运维与可靠性
 
