@@ -34,7 +34,17 @@ from limu.core.contracts.store import atomic_write_text
 #: ``providers/hindsight/src/limu/providers/hindsight/settings.py``,
 #: so the repository root is six levels up.
 REPO_ROOT = Path(__file__).resolve().parents[6]
-COMPOSE_ROOT = REPO_ROOT / "deploy" / "compose"
+
+#: The deployment tree root. Defaults to the repository's own ``deploy/``
+#: tree, so a self-contained checkout works without configuration.
+#:
+#: A deployment that keeps its Compose files outside the repository -- for
+#: example a private host directory holding the real ``.env`` -- points this
+#: at that tree. The override is an *input*, not a trust root: it says where
+#: the files are, and the deployment mode (the trust root) is resolved
+#: separately in :mod:`limu.core.execution.deployment_mode`.
+DEPLOY_ROOT = Path(os.environ.get("LIMU_DEPLOY_ROOT") or (REPO_ROOT / "deploy"))
+COMPOSE_ROOT = DEPLOY_ROOT / "compose"
 
 #: Optional override for wheel installations that keep ``deploy/`` outside
 #: site-packages.
@@ -81,15 +91,24 @@ class ProviderSettings:
         """Switch to the *mode* deployment profile.
 
         The two profiles use different ports, so they can coexist on one
-        machine.
+        machine. An explicit ``LIMU_API_URL`` or ``HINDSIGHT_API_URL``
+        override takes precedence so an existing external/forwarded
+        instance can be inspected without changing the compose defaults.
         """
         if mode not in {"basic", "production"}:
             raise ValueError(f"unknown deployment mode: {mode}")
         self.mode = mode
-        if mode == "production":
+        override = (
+            os.environ.get("LIMU_API_URL")
+            or os.environ.get("HINDSIGHT_API_URL")
+            or ""
+        ).strip()
+        if override:
+            self.api_url = override
+        elif mode == "production":
             self.api_url = "http://127.0.0.1:8889"
         else:
-            self.api_url = "http://127.0.0.1:8888"
+            self.api_url = "http://localhost:18888"
         return self
 
     def env_file(self) -> Path:

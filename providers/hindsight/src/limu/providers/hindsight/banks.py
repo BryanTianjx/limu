@@ -26,7 +26,15 @@ except ImportError:  # pragma: no cover - the branch depends on the platform
 # ``providers/hindsight/src/limu/providers/hindsight/banks.py``,
 # so the root is six levels up. (The same rule as settings.py.)
 ROOT = Path(__file__).resolve().parents[6]
-MANIFEST_ROOT = ROOT / "memory-bank"
+
+# The manifest tree root. Defaults to the repository's own ``memory-bank/``
+# tree, which holds the shipped template declarations. A deployment that
+# keeps its real bank declarations -- with real bank ids, missions and
+# seeds -- outside the repository points this at that tree, so the
+# personal mapping never has to be committed to a shared repository.
+MANIFEST_ROOT = Path(
+    os.environ.get("LIMU_MANIFEST_ROOT") or (ROOT / "memory-bank")
+)
 SCHEMA = MANIFEST_ROOT / "manifest.schema.json"
 MEMORY_BANK_DIR_ENV = "LIMU_MEMORY_BANK_DIR"
 

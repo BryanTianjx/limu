@@ -39,6 +39,7 @@ def run_health(
     llm_base_url: Optional[str] = None,
     llm_api_key: Optional[str] = None,
     llm_model: Optional[str] = None,
+    client: Optional[object] = None,
 ) -> HealthReport:
     """Run the deployment health checks.
 
@@ -47,7 +48,7 @@ def run_health(
     the health check must probe the provider the deployment actually
     uses, not a hard-coded default.
     """
-    monitor = HealthMonitor(mode=mode)
+    monitor = HealthMonitor(mode=mode, client=client)  # type: ignore[arg-type]
     if check_llm and llm_base_url is None:
         env = llm_settings(mode=mode)
         llm_base_url = env.get("base_url") or None

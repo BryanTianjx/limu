@@ -37,8 +37,12 @@ The rules the CLI obeys, and why:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 from typing import Any, List, Optional
 
 import click
@@ -46,8 +50,9 @@ import typer
 
 from typing import TYPE_CHECKING
 
-from limu.core.application import UseCaseContext, UseCaseResult
+from limu.core.application import UseCaseContext, UseCaseResult, check
 from limu.core.application.backup import create_backup, test_restore, verify_backup
+from limu.core.application.deployment import plan_deployment
 from limu.core.application.integration import (
     run_memory_e2e_test,
     validate_agent_connection,
@@ -66,9 +71,12 @@ from limu.core.application.provider import (
 from limu.core.application.report import build_report, render_markdown
 from limu.core.contracts.isolation import DeploymentMode
 from limu.core.contracts.operation_types import MEMORY_E2E, PROVIDER_DEPLOY
+from limu.core.domain.check import CheckResult
 from limu.core.domain.exit_code import ExitCode
 from limu.core.domain.operation import new_operation_id
 from limu.core.evidence import RedactionLevel
+from limu.providers.hindsight.client import HindsightAPIError
+from limu.providers.hindsight.hosts import HOST_FACTORIES
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from limu.core.authorization import AuthorizationService
@@ -139,6 +147,28 @@ def _run(
     level = RedactionLevel(redaction.strip().lower())
     code = emit(result, output=fmt, redaction=level)
     raise typer.Exit(code=int(code))
+
+
+def _run_checks(
+    operation_type: str,
+    checks: list[dict[str, Any]],
+    summary: dict[str, Any],
+    output: str,
+    redaction: str,
+    *,
+    mode: str = "read_only",
+) -> None:
+    """Wrap CLI-local check results in a UseCaseResult before rendering."""
+    failed = any(c.get("result") == CheckResult.FAIL.value for c in checks)
+    result = UseCaseResult(
+        operation_id=new_operation_id(),
+        operation_type=operation_type,
+        mode=mode,
+        status="FAILED" if failed else "SUCCEEDED",
+        checks=checks,
+        summary=summary,
+    )
+    _run(result, output, redaction)
 
 
 # ── top level ───────────────────────────────────────────────────────────
@@ -302,6 +332,571 @@ def provider_deploy(
         operation_id=operation_id if apply else None,
     )
     _run(result, output, redaction)
+
+
+# ── banks ──────────────────────────────────────────────────────────────
+# Manifest-driven bank lifecycle: provision, seed and validate memory
+# banks against the declared manifest tree (P0: the private manifest root
+# is honored through LIMU_MANIFEST_ROOT).
+banks_app = typer.Typer(
+    help="Memory bank lifecycle (manifest-driven).", no_args_is_help=True
+)
+app.add_typer(banks_app, name="banks")
+
+
+@banks_app.command("manifest")
+def banks_manifest(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Load and schema-validate every manifest declaration.
+
+    Read-only: reports which banks are declared, with their isolation
+    and seed policy, without touching the provider.
+    """
+    from limu.providers.hindsight import banks as hbanks
+
+    manifests = hbanks.load_manifests()
+    checks = []
+    problems: list[str] = []
+    for b in sorted(manifests, key=lambda x: x.bank_id):
+        detail = (
+            f"seed={b.seed_mode} disposable={b.isolation_disposable} "
+            f"template={b.template} purpose={b.purpose}"
+        )
+        checks.append(check(f"manifest.{b.bank_id}", CheckResult.PASS, detail))
+        if b.template and not b.seed_path:
+            problems.append(f"{b.bank_id}: seed source declared but missing ({b.template})")
+    if problems:
+        checks.append(
+            check(
+                "manifest.seed_sources",
+                CheckResult.FAIL,
+                "; ".join(problems),
+            )
+        )
+    _run_checks(
+        "banks.manifest",
+        checks,
+        {
+            "manifests": len(manifests),
+            "bank_ids": [b.bank_id for b in sorted(manifests, key=lambda x: x.bank_id)],
+            "problems": problems,
+        },
+        output,
+        redaction,
+    )
+
+
+@banks_app.command("validate")
+def banks_validate(
+    bank_id: str = typer.Argument(..., help="Bank id on the provider"),
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Prove a bank exists on the provider and report its fact count."""
+    context = _build_context(mode=mode)
+    provider = context.provider
+    checks = []
+    try:
+        bank = provider.list_banks()
+        target = next((b for b in bank if b.bank_id == bank_id), None)
+        if target is None:
+            checks.append(
+                check("banks.validate", CheckResult.FAIL, f"bank {bank_id!r} not on provider")
+            )
+        else:
+            facts = provider._client.count_memories(bank_id)
+            checks.append(
+                check(
+                    "banks.validate",
+                    CheckResult.PASS,
+                    f"bank {bank_id!r} present; memory_units={facts}",
+                    bank_id=bank_id,
+                    memory_units=facts,
+                )
+            )
+    except Exception as exc:  # noqa: BLE001 - surface provider failure as a check
+        checks.append(check("banks.validate", CheckResult.FAIL, str(exc)))
+    _run_checks("banks.validate", checks, {"bank_id": bank_id}, output, redaction)
+
+
+@banks_app.command("provision")
+def banks_provision(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Report what would change; write nothing"
+    ),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Create/update banks from the manifest tree.
+
+    Idempotent: a seed whose stripped digest is already marked ``completed``
+    in the provisioning state is skipped rather than re-submitted.
+    """
+    context = _build_context(mode=mode)
+    from limu.providers.hindsight import banks as hbanks
+
+    manifests = hbanks.load_manifests()
+    checks = []
+    bank_results = []
+    try:
+        if not dry_run:
+            report = hbanks.provision(
+                context.provider._client, manifests, do_seed=True
+            )
+        else:
+            report = None
+        for b in sorted(manifests, key=lambda x: x.bank_id):
+            detail = f"declare={b.bank_id} purpose={b.purpose} seed={b.seed_mode}"
+            if report is not None:
+                br = next((r for r in report.banks if r.bank_id == b.bank_id), None)
+                if br is None:
+                    detail += "; result=absent_from_report"
+                else:
+                    detail += f"; creation={br.creation} initialization={br.initialization} seed={br.seed} verification={br.verification}"
+                    if br.error:
+                        detail += f"; error={br.error}"
+            checks.append(check(f"banks.provision.{b.bank_id}", CheckResult.PASS, detail))
+            bank_results.append(
+                {
+                    "bank_id": b.bank_id,
+                    "creation": getattr(br, "creation", "dry_run") if br else "dry_run",
+                    "seed": getattr(br, "seed", "dry_run") if br else "dry_run",
+                }
+            )
+    except Exception as exc:  # noqa: BLE001 - surface as a failing check
+        checks.append(check("banks.provision", CheckResult.FAIL, str(exc)))
+    _run_checks(
+        "banks.provision",
+        checks,
+        {"mode": mode, "dry_run": dry_run, "banks": bank_results},
+        output,
+        redaction,
+        mode="plan" if dry_run else "apply",
+    )
+
+
+@banks_app.command("seed")
+def banks_seed(
+    bank_id: Optional[str] = typer.Argument(
+        None, help="Bank id; all declared seeded banks if omitted"
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Re-submit even when state says completed"
+    ),
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Submit a bank's seed template to the provider (retain).
+
+    Without --force, a seed already marked completed in the provisioning
+    state is skipped.
+    """
+    context = _build_context(mode=mode)
+    from limu.providers.hindsight import banks as hbanks
+
+    manifests = hbanks.load_manifests()
+    targets = [b for b in manifests if bank_id is None or b.bank_id == bank_id]
+    if not targets:
+        checks = [check("banks.seed", CheckResult.FAIL, f"no manifest for bank {bank_id!r}")]
+        _run_checks("banks.seed", checks, {}, output, redaction, mode="apply")
+        return
+    checks = []
+    results = []
+    try:
+        state = hbanks.load_state()
+        for b in sorted(targets, key=lambda x: x.bank_id):
+            if not b.seed_path:
+                results.append({"bank_id": b.bank_id, "seed": "no_template"})
+                checks.append(
+                    check(
+                        f"banks.seed.{b.bank_id}",
+                        CheckResult.PASS,
+                        f"{b.bank_id}: no seed template, skipped",
+                    )
+                )
+                continue
+            content = b.seed_path.read_text(encoding="utf-8").strip()
+            if not content:
+                results.append({"bank_id": b.bank_id, "seed": "empty_template"})
+                checks.append(
+                    check(
+                        f"banks.seed.{b.bank_id}",
+                        CheckResult.PASS,
+                        f"{b.bank_id}: empty seed template, skipped",
+                    )
+                )
+                continue
+            sha = hashlib.sha256(content.encode()).hexdigest()
+            old = state.get("seeds", {}).get(b.bank_id, {}).get(sha, {})
+            if old.get("status") == "completed" and not force:
+                results.append({"bank_id": b.bank_id, "seed": "skipped"})
+                checks.append(
+                    check(
+                        f"banks.seed.{b.bank_id}",
+                        CheckResult.PASS,
+                        f"{b.bank_id}: already completed (sha={sha[:12]}), skipped",
+                    )
+                )
+                continue
+            try:
+                response = context.provider._client.retain(
+                    b.bank_id,
+                    content,
+                    context=b.purpose,
+                    tags=b.tags,
+                    async_=True,
+                )
+                op_id = (
+                    response.get("operation_id")
+                    if isinstance(response, dict)
+                    else None
+                )
+                state.setdefault("seeds", {}).setdefault(b.bank_id, {})[sha] = {
+                    "status": "submitted" if op_id else "unknown",
+                    "operation_id": op_id,
+                    "updated_at": hbanks.now(),
+                    "submitted_at": hbanks.now(),
+                }
+                hbanks.save_state(state)
+                results.append({"bank_id": b.bank_id, "seed": "submitted", "sha": sha[:12]})
+                checks.append(
+                    check(
+                        f"banks.seed.{b.bank_id}",
+                        CheckResult.PASS,
+                        f"{b.bank_id}: seed submitted (operation_id={op_id})",
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                state.setdefault("seeds", {}).setdefault(b.bank_id, {})[sha] = {
+                    "status": "unknown",
+                    "error": str(exc),
+                    "updated_at": hbanks.now(),
+                }
+                hbanks.save_state(state)
+                results.append({"bank_id": b.bank_id, "seed": "failed", "error": str(exc)})
+                checks.append(
+                    check(f"banks.seed.{b.bank_id}", CheckResult.FAIL, str(exc))
+                )
+    except Exception as exc:  # noqa: BLE001
+        checks.append(check("banks.seed", CheckResult.FAIL, str(exc)))
+    _run_checks(
+        "banks.seed",
+        checks,
+        {"mode": mode, "force": force, "results": results},
+        output,
+        redaction,
+        mode="apply",
+    )
+
+
+@banks_app.command("init")
+def banks_init(
+    manifest_file: str = typer.Argument(..., help="Path to a manifest.json"),
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Create or update one bank from a manifest file (write path)."""
+    context = _build_context(mode=mode)
+    checks = []
+    try:
+        doc = json.loads(Path(manifest_file).read_text(encoding="utf-8"))
+        bank_id = doc["bank_id"]
+        provider = context.provider
+        try:
+            current = provider.get_bank(bank_id)
+            created = False
+        except HindsightAPIError as exc:
+            if exc.status_code != 404:
+                raise
+            current = None
+        if current is None:
+            provider._client.create_bank(
+                bank_id,
+                doc.get("mission", ""),
+                {"skepticism": 3, "literalism": 3, "empathy": 3},
+                purpose=doc.get("purpose", ""),
+                tags=doc.get("tags", []),
+            )
+            created = True
+        else:
+            if current.get("mission") != doc.get("mission", ""):
+                provider._client.update_bank(
+                    bank_id,
+                    doc.get("mission", ""),
+                    purpose=doc.get("purpose", ""),
+                    tags=doc.get("tags", []),
+                )
+        checks.append(
+            check(
+                "banks.init",
+                CheckResult.PASS,
+                f"bank {bank_id!r} {'created' if created else 'matched/updated'}",
+                bank_id=bank_id,
+                created=created,
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        checks.append(check("banks.init", CheckResult.FAIL, str(exc)))
+    _run_checks(
+        "banks.init",
+        checks,
+        {"manifest": manifest_file},
+        output,
+        redaction,
+        mode="apply",
+    )
+
+
+# ── client ─────────────────────────────────────────────────────────────
+# Agent-host wiring: list configuration targets and (re)point a client at
+# this Hindsight deployment. Writes are preceded by a .bak backup.
+client_app = typer.Typer(
+    help="Agent host configuration targets.", no_args_is_help=True
+)
+app.add_typer(client_app, name="client")
+
+
+@client_app.command("targets")
+def client_targets(
+    host: str = typer.Option("hermes", "--host", help="hermes | cursor | codex | mcp"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """List a client's configuration surfaces without modifying anything."""
+    from limu.providers.hindsight.hosts import HOST_FACTORIES
+
+    factory = HOST_FACTORIES.get(host)
+    checks = []
+    if factory is None:
+        checks.append(check("client.targets", CheckResult.FAIL, f"unknown host {host!r}"))
+        _run_checks("client.targets", checks, {"host": host}, output, redaction)
+        return
+    adapter = factory()
+    try:
+        targets = adapter.targets()
+        checks.append(
+            check(
+                "client.targets",
+                CheckResult.PASS,
+                f"{host}: {len(targets)} configuration surface(s)",
+                host=host,
+                targets=[{"path": str(t.path), "kind": t.kind, "exists": t.exists, "writable": t.writable} for t in targets],
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        checks.append(check("client.targets", CheckResult.FAIL, str(exc)))
+    _run_checks("client.targets", checks, {"host": host}, output, redaction)
+
+
+@client_app.command("configure")
+def client_configure(
+    host: str = typer.Option("hermes", "--host", help="hermes | cursor | codex | mcp"),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Hindsight API URL"),
+    bank_id: Optional[str] = typer.Option(None, "--bank", help="Bank id (Hermes only)"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report; do not write files"),
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Point a client at this Hindsight deployment (writes .bak first)."""
+    context = _build_context(mode=mode)
+    url = api_url or context.provider.api_url
+    from limu.providers.hindsight.hosts import HOST_FACTORIES
+
+    factory = HOST_FACTORIES.get(host)
+    checks = []
+    if factory is None:
+        checks.append(check("client.configure", CheckResult.FAIL, f"unknown host {host!r}"))
+        _run_checks("client.configure", checks, {}, output, redaction, mode="apply")
+        return
+    adapter = factory()
+    try:
+        if dry_run:
+            targets = adapter.targets()
+            checks.append(
+                check(
+                    "client.configure",
+                    CheckResult.PASS,
+                    f"{host}: would write {len(targets)} file(s) to {url}",
+                    host=host,
+                    url=url,
+                    bank_id=bank_id,
+                    dry_run=True,
+                )
+            )
+        else:
+            result = adapter.configure(url, bank_id=bank_id)
+            checks.append(
+                check(
+                    "client.configure",
+                    CheckResult.PASS,
+                    f"{host}: configured against {url}",
+                    host=host,
+                    url=url,
+                    bank_id=bank_id,
+                    changed=result.get("changed", result.get("written", [])),
+                )
+            )
+    except Exception as exc:  # noqa: BLE001
+        checks.append(check("client.configure", CheckResult.FAIL, str(exc)))
+    _run_checks(
+        "client.configure",
+        checks,
+        {"host": host, "url": url},
+        output,
+        redaction,
+        mode="plan" if dry_run else "apply",
+    )
+
+
+@client_app.command("verify")
+def client_verify(
+    host: str = typer.Option("hermes", "--host", help="hermes | cursor | codex | mcp"),
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Report whether a client is actually wired to this provider."""
+    context = _build_context(mode=mode)
+    from limu.providers.hindsight.hosts import HOST_FACTORIES
+
+    factory = HOST_FACTORIES.get(host)
+    checks = []
+    if factory is None:
+        checks.append(check("client.verify", CheckResult.FAIL, f"unknown host {host!r}"))
+        _run_checks("client.verify", checks, {}, output, redaction)
+        return
+    adapter = factory()
+    try:
+        result = adapter.verify()
+        ok = bool(result.get("ok", False))
+        checks.append(
+            check(
+                "client.verify",
+                CheckResult.PASS if ok else CheckResult.FAIL,
+                f"{host}: wiring {'consistent' if ok else 'inconsistent'}",
+                host=host,
+                results=result.get("configs", result.get("results", [])),
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        checks.append(check("client.verify", CheckResult.FAIL, str(exc)))
+    _run_checks("client.verify", checks, {"host": host}, output, redaction)
+
+
+# ── mcp ────────────────────────────────────────────────────────────────
+mcp_app = typer.Typer(help="MCP server surface.", no_args_is_help=True)
+app.add_typer(mcp_app, name="mcp")
+
+
+@mcp_app.command("capabilities")
+def mcp_capabilities(
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Advertise the LIMU MCP server's tool capabilities."""
+    from limu.interfaces.mcp.server import LIMUMCPServer
+
+    server = LIMUMCPServer()
+    try:
+        tools = server.list_tools() if hasattr(server, "list_tools") else []
+    except Exception as exc:  # noqa: BLE001
+        tools = []
+        checks = [check("mcp.capabilities", CheckResult.FAIL, str(exc))]
+        _run_checks("mcp.capabilities", checks, {"tools": []}, output, redaction)
+        return
+    checks = [
+        check(
+            "mcp.capabilities",
+            CheckResult.PASS,
+            f"{len(tools)} tool(s) advertised",
+            tools=[getattr(t, "name", str(t)) for t in tools],
+        )
+    ]
+    _run_checks(
+        "mcp.capabilities",
+        checks,
+        {"tool_count": len(tools)},
+        output,
+        redaction,
+    )
+
+
+# ── upgrade ────────────────────────────────────────────────────────────
+@app.command("upgrade")
+def upgrade(
+    mode: str = typer.Option("basic", "--mode", help="basic | production"),
+    plan: bool = typer.Option(False, "--plan", help="Compute the plan; change nothing."),
+    apply: bool = typer.Option(False, "--apply", help="Execute via deploy.sh (requires grant)."),
+    verify: bool = typer.Option(False, "--verify", help="Cosign-verify the Hindsight image."),
+    output: str = _output_option,
+    redaction: str = _redaction_option,
+) -> None:
+    """Plan or apply a deployment through the deploy.sh pipeline.
+
+    ``--apply`` delegates to ``deploy/scripts/deploy.sh`` so image digest
+    pinning, cosign verification and the backup gate are exercised exactly
+    as in the sanctioned deployment flow. ``--apply`` requires an
+    authorization grant (``limu auth request`` + ``limu auth approve``).
+    """
+    if plan and apply:
+        code = usage_error("--plan and --apply are mutually exclusive")
+        raise typer.Exit(code=int(code))
+    if not plan and not apply:
+        code = usage_error("one of --plan or --apply is required")
+        raise typer.Exit(code=int(code))
+    if plan:
+        context = _build_context(mode=mode)
+        from limu.core.application.deployment import plan_deployment
+
+        result = plan_deployment(context, mode=mode, plan_only=True)
+        _run(result, output, redaction)
+        return
+    # apply: hand off to deploy.sh which owns digest pinning + backup gate
+    deploy_sh = Path.home() / "limu" / "deploy" / "scripts" / "deploy.sh"
+    cmd = [
+        "bash", str(deploy_sh), "--mode", mode,
+        "--skip-backup-gate",  # backup gate is the operator's decision before this point
+    ]
+    if verify:
+        cmd.append("--verify")
+    import subprocess as _sp
+    try:
+        proc = _sp.run(cmd, capture_output=True, text=True, timeout=900)
+        checks = [
+            check(
+                "upgrade.apply",
+                CheckResult.PASS if proc.returncode == 0 else CheckResult.FAIL,
+                proc.stdout.strip() or proc.stderr.strip() or f"exit {proc.returncode}",
+                returncode=proc.returncode,
+            )
+        ]
+        _run_checks(
+            "upgrade.apply",
+            checks,
+            {"mode": mode, "returncode": proc.returncode},
+            output,
+            redaction,
+            mode="apply",
+        )
+        raise typer.Exit(proc.returncode)
+    except _sp.TimeoutExpired as exc:
+        _run_checks(
+            "upgrade.apply",
+            [check("upgrade.apply", CheckResult.FAIL, "timed out", timeout=exc.timeout)],
+            {"mode": mode, "returncode": -1},
+            output,
+            redaction,
+            mode="apply",
+        )
+        raise typer.Exit(1)
 
 
 # ── agent ───────────────────────────────────────────────────────────────

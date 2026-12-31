@@ -186,7 +186,9 @@ class HindsightProvider(ProviderPort):
         from .health import run_health
 
         try:
-            report = run_health(mode=self.mode, check_llm=check_llm)
+            report = run_health(
+                mode=self.mode, check_llm=check_llm, client=self._client
+            )
         except Exception as exc:  # noqa: BLE001 - adapter boundary
             return ProviderHealth(
                 result=CheckResult.FAIL,
