@@ -21,12 +21,12 @@
 | 数据导入 | ✅ fact_count 从 0 增长至 18049（备份 manifest 11034，含重新提取/统计差异） |
 | mission 恢复 | ✅ "记录用户 Bryan 的长期上下文..."（bank_config 恢复） |
 | recall 可查询 | ✅ 3 条关键查询返回 44/46/51 条（Hindsight 备份 / limu backup verify / personal memo 记忆） |
-| 操作 completed | ⏳ 仍 processing（updated_at 固定 06:50:49），数据已完整可用（fact_count 18049，recall 44-51 条） |
+| 操作 completed | ✅ completed（completed_at 2026-12-31T07:48:09Z，背景轮询 ~12 min） |
 
 **关键发现：**
 - `transfer/import` 的 `restore` 模式要求目标 bank 新建（不能 merge），path bank_id 用源 bank（personal-memo），`target_bank_id` 指定隔离目标（自动创建）
 - memories bank 用 `PUT /v1/default/banks/{bank_id}` 创建（不是 `/v1/default/knowledge-banks`）；knowledge bank 不能用 memories import
-- import_bank 异步处理耗时较长（fact_count 持续增长 11034→18049，含 observations/entities/mental models 提取），操作状态 processing 但数据完整可查询
+- import_bank 异步处理耗时较长（fact_count 持续增长 11034→18049，含 observations/entities/mental models 提取），操作 processing 约 12 min 后 completed，数据完整可查询
 - 隔离 recall 返回的是**历史记忆**（含旧备份脚本/旧目录记录），属正常（备份含 personal-memo 完整历史）
 
 ## 三、恢复步骤（可复现）
