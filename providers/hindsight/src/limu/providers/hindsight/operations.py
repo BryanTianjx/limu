@@ -18,6 +18,7 @@ The conversions are deliberate:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -51,6 +52,15 @@ class HindsightOperations:
             if mode in {"basic", "production"}
             else settings.api_url
         )
+        # Allow environment override for external/forwarded Hindsight instances
+        # running on a non-default port (e.g. 18888 instead of 8888).
+        override = (
+            os.environ.get("HINDSIGHT_API_URL")
+            or os.environ.get("LIMU_API_URL")
+            or ""
+        ).strip()
+        if override:
+            self.api_url = override
 
     # ── backup ───────────────────────────────────────────────────────────
     def create_backup(self, *, label: Optional[str] = None) -> BackupResult:

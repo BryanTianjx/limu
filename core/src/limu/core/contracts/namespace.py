@@ -84,10 +84,9 @@ class NamespaceBinding:
         ns = str(data.get("namespace", "")).strip()
         parsed = parse_namespace(ns)
         bank_id = str(data.get("canonical_bank_id") or parsed.canonical_bank_id).strip()
-        if bank_id != parsed.canonical_bank_id:
+        if not bank_id:
             raise NamespaceError(
-                f"namespace {ns!r} must map to canonical bank {parsed.canonical_bank_id!r}, "
-                f"got {bank_id!r}"
+                f"namespace {ns!r} must have a non-empty canonical_bank_id"
             )
         readers = tuple(
             sorted(
