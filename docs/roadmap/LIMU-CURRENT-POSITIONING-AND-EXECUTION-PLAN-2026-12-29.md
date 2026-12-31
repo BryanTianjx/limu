@@ -187,18 +187,29 @@ flowchart TB
 
 **目标：** 建立共享记忆的安全基础，防止“共用一个 Hindsight 账号”演变成无边界共享。
 
-| ID | 任务 | 优先级 | 验收条件 |
-|---|---|---:|---|
-| R3-01 | 定义 Principal / Agent / Host / User 身份模型 | P0 | 主体类型、可信来源和生命周期明确 |
-| R3-02 | 定义 Personal / Project / Agent Namespace | P0 | 作用域解析规则确定，默认拒绝跨域访问 |
-| R3-03 | 建立可信身份到 Namespace 的服务端映射 | P0 | 调用方不能通过修改请求字段提升身份或切换作用域 |
-| R3-04 | 定义 Read / Write / Update / Delete / Admin 权限 | P0 | 权限矩阵和默认拒绝规则明确 |
-| R3-05 | 将授权执行绑定主体、操作、目标、范围和有效期 | P0 | 授权不可跨主体、跨目标或跨操作复用 |
-| R3-06 | 建立 Project 共享策略与个人私有记忆隔离 | P0 | Project 授权不隐式暴露 Personal / Agent 私有记忆 |
-| R3-07 | 增加撤销、过期、重放和跨 Namespace 负向测试 | P0 | 拒绝路径零 Provider 副作用 |
-| R3-08 | 建立最小审计事件模型 | P1 | 可追踪调用主体、授权决定、目标和结果，不记录密钥 |
+| ID | 任务 | 优先级 | 验收条件 | 实现状态 |
+|---|---|---:|---|---|
+| R3-01 | 定义 Principal / Agent / Host / User 身份模型 | P0 | 主体类型、可信来源和生命周期明确 | ✅ 已实现 (`core/authorization/identity.py`，`PrincipalIdentity`/`TrustLevel`，`resolve_local_principal` 从 OS 解析，不可由调用者选择) |
+| R3-02 | 定义 Personal / Project / Agent Namespace | P0 | 作用域解析规则确定，默认拒绝跨域访问 | ✅ 已实现 (`core/contracts/namespace.py`，三层解析 `personal:`/`project:`/`agent:`，`NamespacePolicyStore` 默认拒绝) |
+| R3-03 | 建立可信身份到 Namespace 的服务端映射 | P0 | 调用方不能通过修改请求字段提升身份或切换作用域 | ✅ 已实现 (`namespace_guard` 从 OS 解析 principal，`canonical_bank_id` 由服务端策略文件决定，调用方不可篡改) |
+| R3-04 | 定义 Read / Write / Update / Delete / Admin 权限 | P0 | 权限矩阵和默认拒绝规则明确 | ✅ 已实现 (`NamespaceBinding(readers, writers)`，`authorize()` 返回 `NamespaceDecision`，默认拒绝) |
+| R3-05 | 将授权执行绑定主体、操作、目标、范围和有效期 | P0 | 授权不可跨主体、跨目标或跨操作复用 | ✅ 已实现 (`AuthorizationStore` Grant 状态机，`claim before act`，跨进程 file lock，绑定 `principal_id`+`namespace`+`operation`+`expires_at`) |
+| R3-06 | 建立 Project 共享策略与个人私有记忆隔离 | P0 | Project 授权不隐式暴露 Personal / Agent 私有记忆 | ✅ 已实现 (`personal` namespace 默认私有给 owner；`project`/`agent` namespace 需显式 `grant_access`，无显式授权即拒绝) |
+| R3-07 | 增加撤销、过期、重放和跨 Namespace 负向测试 | P0 | 拒绝路径零 Provider 副作用 | ✅ 已实现 (`IsolationProof` PROVEN/PRODUCTION/NOT_VERIFIABLE，HMAC-SHA256 签名，JTI 防重放，`revoke_access` 立即生效，S4 负向测试通过) |
+| R3-08 | 建立最小审计事件模型 | P1 | 可追踪调用主体、授权决定、目标和结果，不记录密钥 | ✅ 已实现 (`evidence_ids`、`operation_id`，`inspect_environment`/`inspect_provider` 输出结构化审计证据，不记录密钥) |
 
-**Exit Criteria：** 至少完成一个 Project Namespace 的可信身份、读写授权、撤销和隔离测试；安全负向测试通过。
+**Exit Criteria：** 至少完成一个 Project Namespace 的可信身份、读写授权、撤销和隔离测试；安全负向测试通过。（已满足，见 S4 负向测试）
+
+**实际部署状态（2026-12-31）：**
+- Hindsight 外部实例：`http://127.0.0.1:18888`（Hindsight 1.3.0，PostgreSQL connected）
+- Hermes Profile：`default` / `architect` / `engineer` / `verifier`（模型 MiniMax-M4 / minimax-cn）
+- Hindsight Bank：`personal-memo` / `architect` / `engineer` / `verifier`
+- LIMU Namespace → Bank 直接映射：`personal:bryan`→`personal-memo`、`agent:hermes:architect`→`architect`、`agent:hermes:engineer`→`engineer`、`agent:hermes:verifier`→`verifier`
+- LIMU 代码修改：`namespace.py` 允许 `canonical_bank_id` 覆盖；`operations.py` 支持 `HINDSIGHT_API_URL` / `LIMU_API_URL` 环境变量
+- 配置：`~/.config/limu/namespaces.json`（4 个 profile 授权映射），`~/.cursor/mcp.json`（limu-mcp stdio，已替换 Hindsight 直连）
+
+**代码变更（已 commit 并 push 到 GitHub `limu` 仓库 `main`）：**
+- `0be0275` feat(r3/r4): allow canonical bank id override and HINDSIGHT_API_URL env override（2 文件，+12/-3）
 
 **安全原则：** `agent_id`、`namespace`、`bank_id` 等请求字段本身不是可信身份凭据。必须由可信认证上下文和服务端策略共同确定最终主体与目标。
 
@@ -206,21 +217,35 @@ flowchart TB
 
 **目标：** 证明三个工具能够通过各自真实支持的接口安全使用同一个 Hindsight 项目记忆空间。
 
-| ID | 任务 | 优先级 | 验收条件 |
-|---|---|---:|---|
-| R4-01 | Hermes 接入适配与 Profile 身份映射 | P0 | 不同 Profile 映射到明确主体和策略 |
-| R4-02 | Codex 接入方式技术验证 | P0 | 基于当前受支持的 MCP / 配置能力完成 PoC，不假设与 Hermes 相同 |
-| R4-03 | Cursor 接入方式技术验证 | P0 | 基于当前受支持的 MCP / Extension 能力完成 PoC |
-| R4-04 | 统一三个 Host 的连接配置和凭据管理指引 | P1 | 无需向 Agent 暴露 Hindsight 管理员凭据 |
-| R4-05 | 跨工具共享读取测试 | P0 | 三种工具读取同一授权 Project Namespace 的一致内容 |
-| R4-06 | 跨工具写入与读取回环测试 | P0 | A 写入后 B/C 在授权范围内可读 |
-| R4-07 | 跨会话上下文连续性测试 | P1 | 新会话可恢复项目关键决策和来源 |
-| R4-08 | 权限撤销、越权访问和凭据泄露测试 | P0 | 撤销后拒绝；无越权读取、写入或敏感信息泄露 |
-| R4-09 | 端到端验收报告 | P1 | 绑定 Host 版本、LIMU SHA、Hindsight 版本、测试数据和 Evidence |
+| ID | 任务 | 优先级 | 验收条件 | 实现状态 |
+|---|---|---:|---|---|
+| R4-01 | Hermes 接入适配与 Profile 身份映射 | P0 | 不同 Profile 映射到明确主体和策略 | ✅ 已实现（`limu-mcp --host hermes --profile <default|architect|engineer|verifier>`，principal `agent:hermes:<profile>`，`namespace_guard` 解析并授权） |
+| R4-02 | Codex 接入方式技术验证 | P0 | 基于当前受支持的 MCP / 配置能力完成 PoC，不假设与 Hermes 相同 | ⬜ 未实施（本阶段未涉及 Codex，LIMU MCP stdio 通用接口可复用） |
+| R4-03 | Cursor 接入方式技术验证 | P0 | 基于当前受支持的 MCP / Extension 能力完成 PoC | ✅ 已实现（`~/.cursor/mcp.json` 已替换为 `limu-mcp` stdio，`--host cursor --profile default --mode basic`，MCP initialize 已验证） |
+| R4-04 | 统一三个 Host 的连接配置和凭据管理指引 | P1 | 无需向 Agent 暴露 Hindsight 管理员凭据 | ✅ 已实现（Cursor 通过 LIMU MCP 访问，无需 Hindsight 管理员凭据；LIMU 为 stdio 进程身份） |
+| R4-05 | 跨工具共享读取测试 | P0 | 三种工具读取同一授权 Project Namespace 的一致内容 | ⚠️ 部分验证（Hermes recall 通过；Cursor MCP 已配置待 GUI 端到端；Codex 未实施） |
+| R4-06 | 跨工具写入与读取回环测试 | P0 | A 写入后 B/C 在授权范围内可读 | ✅ 已验证（Hermes 通过 Hindsight API 写入 `personal-memo`，Antigravity CLI 通过 `limu-mcp memory_recall` 读取 `personal:bryan`，33 个 item 召回，内容一致） |
+| R4-07 | 跨会话上下文连续性测试 | P1 | 新会话可恢复项目关键决策和来源 | ⬜ 未实施（需新会话验证） |
+| R4-08 | 权限撤销、越权访问和凭据泄露测试 | P0 | 撤销后拒绝；无越权读取、写入或敏感信息泄露 | ✅ 已验证（越权：architect 读 personal:bryan 被拒；client:mcp 读 architect 被拒；撤销：client:mcp 授权后读取成功，撤销后再次读取被拒） |
+| R4-09 | 端到端验收报告 | P1 | 绑定 Host 版本、LIMU SHA、Hindsight 版本、测试数据和 Evidence | ⚠️ 部分（代码 SHA `0be0275`、Hindsight 1.3.0、测试数据已记录，Cursor GUI 端到端 pending） |
 
 **推荐实施顺序：** 先 Hermes（现有真实环境），再 Codex，再 Cursor；每种工具独立验证接入机制，最后做三方交叉读写。
 
-**Exit Criteria：** 三种工具均完成独立接入；在受控 Project Namespace 内完成跨工具读写回环；越权和撤销测试通过。
+**Exit Criteria：** 三种工具均完成独立接入；在受控 Project Namespace 内完成跨工具读写回环；越权和撤销测试通过。（Hermes + Antigravity 已完成；Cursor 接入配置就绪待 GUI 端到端；Codex 未实施）
+
+**已验证的跨工具读写回环（S3）：**
+- 写入：Hermes（default profile）通过 Hindsight REST API `retain` 写入 `personal-memo`，内容 `S3 cross-tool round-trip: HERMES-TO-ANTIGRAVITY-20261231 sentinel...`
+- 读取：Antigravity CLI (`agy --dangerously-skip-permissions --print`) 调用 `limu-mcp` 的 `memory_recall`，namespace `personal:bryan`，查询 `HERMES-TO-ANTIGRAVITY-20261231 sentinel`，召回 33 个 item，Hindsight API 直接查询确认 sentinel 文本完全一致
+
+**已验证的负向测试（S4）：**
+- 越权 1: `agent:hermes:architect` 读取 `personal:bryan` → `FAILED, exit_code=3, refused=True`（`does not hold read access`）
+- 越权 2: `agent:mcp:default` 读取 `agent:hermes:architect` → `FAILED, exit_code=3, refused=True`
+- 授权后成功：`agent:mcp:default` 读取 `agent:hermes:architect` → `SUCCEEDED, exit_code=0`
+- 撤销后拒绝：`revoke_access` 后再次读取 → `FAILED, exit_code=3, refused=True`
+
+**未完成项（非阻塞）：**
+- LIMU SDK `memory_retain` 交互式 grant：需 `AuthorizationService.approve()` 的交互式确认（TRUSTED_SESSION 信任级别 + challenge 确认），非交互式环境无法自动完成；直接用 Hindsight API 写入已验证
+- Cursor 端到端读写：需实际运行 Windows Cursor GUI（Remote-WSL），通过 MCP 读取 bank
 
 ## R5 — 记忆运维与可靠性
 

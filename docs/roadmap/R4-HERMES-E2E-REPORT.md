@@ -1,5 +1,7 @@
 # R4 Hermes 实机联调与 E2E 测试报告（Task 5）
 
+> **状态说明**：本文为 **2026-12-29 历史版本**，记录的是旧环境（6 个 Hermes profile、端口 8888、隔离 HERMES_HOME）的联调结果。**当前生产环境已迁移至 WSL2 + 单主机架构**，端口 `18888`，Hermes 四个 Profile（`default`/`architect`/`engineer`/`verifier`），Hintsight Bank 四个（`personal-memo`/`architect`/`engineer`/`verifier`）。当前阶段的实际验证结果已记录在 [`LIMU-CURRENT-POSITIONING-AND-EXECUTION-PLAN-2026-12-29.md`](./LIMU-CURRENT-POSITIONING-AND-EXECUTION-PLAN-2026-12-29.md) 的 R3/R4 章节中，包括代码变更（commit `0be0275`）、配置映射、跨工具读写回环（S3）与负向测试（S4）的完整证据。
+
 - **日期**：2026-12-29
 - **目标环境**：
   - Docker Hindsight 实例：`hindsight-app`（`ghcr.io/vectorize-io/hindsight:1.3.0`，`127.0.0.1:8888->8888/tcp`，PostgreSQL `connected`）

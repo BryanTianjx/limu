@@ -23,10 +23,23 @@
 
 | 逻辑 Namespace | `ownership.type` | Canonical Bank ID 命名规范 | 默认访问规则 | 典型用途 |
 |---|---|---|---|---|
-| **Personal** | `personal` | `personal-<principal_slug>` | 仅归属个人用户（或经显式授权的指定主 Agent）可读写；严禁项目或其它 Agent 越权写入 | 用户偏好、跨项目个人经验 |
+| **Personal** | `personal` | `personal-<principal_slug>`（实际部署：`personal-memo`） | 仅归属个人用户（或经显式授权的指定主 Agent）可读写；严禁项目或其它 Agent 越权写入 | 用户偏好、跨项目个人经验 |
 | **Project** | `project` | `proj-<project_id>` | **默认只读或无权限**；仅经操作员显式授权的指定 Agent（Hermes / Codex / Cursor）可 `recall` 与受控 `retain/update` | 跨工具共享的技术决策、实现记录、开发进度 |
-| **Agent** | `agent` | `agent-<host>-<profile_or_agent>` | **默认严格隔离**：仅对应已验证 Agent 主体自身可读写；其他 Agent 不可读不可写 | Agent 私有工作笔记、会话草稿、工具内部记忆 |
+| **Agent** | `agent` | `agent-<host>-<profile_or_agent>`（实际部署：Hermes profile 直接映射到既有 Hindsight Bank，见下表） | **默认严格隔离**：仅对应已验证 Agent 主体自身可读写；其他 Agent 不可读不可写 | Agent 私有工作笔记、会话草稿、工具内部记忆 |
 | **Synthetic（保留）** | `synthetic`（`isolation.disposable: true`） | 如 `limu-e2e-test` | 仅限 `ISOLATED_TEST` 合成探针使用；严禁进入常规 Agent 路由表 | 端到端健康与清理探针（`ADR-020` / `ADR-032`） |
+
+### 2.2.1 Hermes Profile → Hindsight Bank 直接映射（实际部署，2026-12-31）
+
+为避免引入不存在的 `agent-hermes-<profile>` Bank，实际部署采用 LIMU `canonical_bank_id` 覆盖机制（`core/contracts/namespace.py` 已修改，允许策略文件显式指定 `canonical_bank_id`），将 Hermes 四个 Profile 直接映射到既有 Hindsight Bank：
+
+| Hermes Profile | LIMU Namespace | Canonical Bank ID | Hindsight Bank | 读写权限 |
+|---|---|---|---|---|
+| `default` | `personal:bryan` | `personal-memo` | `personal-memo` | read + write |
+| `architect` | `agent:hermes:architect` | `architect` | `architect` | read + write |
+| `engineer` | `agent:hermes:engineer` | `engineer` | `engineer` | read + write |
+| `verifier` | `agent:hermes:verifier` | `verifier` | `verifier` | read（原则上只读） |
+
+策略文件：`~/.config/limu/namespaces.json`（已持久化，包含 4 个 profile 的 `readers`/`writers` 授权映射）。
 
 ### 2.2 Manifest 与路由规则扩展（向后兼容 `manifest.schema.json` 1.0）
 
